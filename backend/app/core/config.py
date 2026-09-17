@@ -39,7 +39,7 @@ class Settings(BaseSettings):
 
     environment: str = "development"
     log_level: str = "INFO"
-    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,https://ojt-5-test.vercel.app"
     model_path: str | None = None
     model_version: str | None = None
 

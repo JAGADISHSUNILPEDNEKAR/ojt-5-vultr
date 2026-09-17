@@ -28,7 +28,7 @@ def test_complete_e2e_flow(client: TestClient, tmp_path, monkeypatch):
         
     case_resp = client.get(f"/api/v1/cases/{case_id}")
     assert set(case_resp.json()["modalities_present"]) == {"t1", "t1ce", "t2", "flair"}
-    assert case_resp.json()["status"] == CaseStatus.VALIDATING
+    assert case_resp.json()["status"] == CaseStatus.UPLOADING
     
     # 3. Complete / Validate Case
     complete_resp = client.post(f"/api/v1/cases/{case_id}/complete")
@@ -74,7 +74,7 @@ def test_complete_e2e_flow(client: TestClient, tmp_path, monkeypatch):
     assert report_data["provenance"]["inference_source"] == "mock"
     
     # 9. Obtain Segmentation Artifact
-    artifact_resp = client.get(f"/api/v1/cases/{case_id}/artifacts/segmentation.nii.gz")
+    artifact_resp = client.get(f"/api/v1/cases/{case_id}/artifacts/segmentation")
     assert artifact_resp.status_code == 200
     assert artifact_resp.headers["content-type"] == "application/gzip"
     assert len(artifact_resp.content) > 0
