@@ -16,6 +16,7 @@ LIMITATIONS (documented, acceptable for Phase 3):
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import threading
 from pathlib import Path
@@ -231,6 +232,7 @@ class JobQueue:
                         case_id=item.case_id,
                         has_ground_truth=item.has_ground_truth,
                     )
+                gc.collect()
 
                 job_svc.update_progress(item.job_id, 80)
                 session.commit()
@@ -274,6 +276,10 @@ class JobQueue:
                             ground_truth=gt_data,
                             spacing=spacing,
                         )
+                        del gt_data
+
+                del seg_data
+                gc.collect()
 
                 # Persist result
                 result_svc.create_result(

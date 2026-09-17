@@ -96,11 +96,9 @@ class MockInferenceService:
         # 1. Validate modalities exist
         reference_path = self._validate_modalities(case_dir, case_id)
 
-        # 2. Load reference volume for shape/affine
+        # 2. Load reference volume for shape/affine without reading voxel data
         reference_img = nib.load(str(reference_path))
-        reference_data = np.asanyarray(reference_img.dataobj)
-        reference_data = np.squeeze(reference_data)
-        shape = reference_data.shape
+        shape = tuple(int(s) for s in reference_img.shape[:3])
         affine = np.asarray(reference_img.affine, dtype=np.float64)
         spacing = tuple(float(z) for z in reference_img.header.get_zooms()[:3])
 
@@ -195,38 +193,39 @@ class MockInferenceService:
         be confused with a real tumor prediction.
         """
         mask = np.zeros(shape, dtype=np.int16)
-        center = np.array([s / 2.0 for s in shape])
+        center = [s / 2.0 for s in shape]
 
         # Radii as fractions of each axis dimension
         # ED: 20% of each axis
         # NCR: 12% of each axis
         # ET: 6% of each axis
-        radii_ed = np.array([s * 0.20 for s in shape])
-        radii_ncr = np.array([s * 0.12 for s in shape])
-        radii_et = np.array([s * 0.06 for s in shape])
+        radii_ed = [max(s * 0.20, 1e-6) for s in shape]
+        radii_ncr = [max(s * 0.12, 1e-6) for s in shape]
+        radii_et = [max(s * 0.06, 1e-6) for s in shape]
 
-        # Create coordinate grids
-        coords = np.mgrid[tuple(slice(0, s) for s in shape)]
-        # Normalized distance from center for each axis
-        dist_sq = sum(
-            ((coords[i] - center[i]) / max(radii_ed[i], 1e-6)) ** 2
-            for i in range(len(shape))
-        )
+        # Precompute 2D grid squared distances for (x, y) to minimize memory
+        x_ed = ((np.arange(shape[0], dtype=np.float64) - center[0]) / radii_ed[0]) ** 2
+        y_ed = ((np.arange(shape[1], dtype=np.float64) - center[1]) / radii_ed[1]) ** 2
+        xy_ed = x_ed[:, None] + y_ed[None, :]
 
-        # Build shells from outside in
-        mask[dist_sq <= 1.0] = INTERNAL_ED
+        x_ncr = ((np.arange(shape[0], dtype=np.float64) - center[0]) / radii_ncr[0]) ** 2
+        y_ncr = ((np.arange(shape[1], dtype=np.float64) - center[1]) / radii_ncr[1]) ** 2
+        xy_ncr = x_ncr[:, None] + y_ncr[None, :]
 
-        dist_ncr = sum(
-            ((coords[i] - center[i]) / max(radii_ncr[i], 1e-6)) ** 2
-            for i in range(len(shape))
-        )
-        mask[dist_ncr <= 1.0] = INTERNAL_NCR
+        x_et = ((np.arange(shape[0], dtype=np.float64) - center[0]) / radii_et[0]) ** 2
+        y_et = ((np.arange(shape[1], dtype=np.float64) - center[1]) / radii_et[1]) ** 2
+        xy_et = x_et[:, None] + y_et[None, :]
 
-        dist_et = sum(
-            ((coords[i] - center[i]) / max(radii_et[i], 1e-6)) ** 2
-            for i in range(len(shape))
-        )
-        mask[dist_et <= 1.0] = INTERNAL_ET
+        # Slice-by-slice 3D assignment: keeps peak memory bounded to a few MB
+        for k in range(shape[2]):
+            z_ed = ((k - center[2]) / radii_ed[2]) ** 2
+            z_ncr = ((k - center[2]) / radii_ncr[2]) ** 2
+            z_et = ((k - center[2]) / radii_et[2]) ** 2
+
+            slice_mask = mask[:, :, k]
+            slice_mask[xy_ed + z_ed <= 1.0] = INTERNAL_ED
+            slice_mask[xy_ncr + z_ncr <= 1.0] = INTERNAL_NCR
+            slice_mask[xy_et + z_et <= 1.0] = INTERNAL_ET
 
         return mask
 

@@ -6,17 +6,24 @@ import {
   FileX,
   FileText,
   Loader2,
+  RotateCcw,
   TestTube2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
-import { fetchJob, fetchResult } from "../lib/api";
+import { fetchJob, fetchResult, predictCase } from "../lib/api";
 import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
 
 /** Milliseconds between job-status polls while a job is QUEUED or RUNNING. */
 const POLL_INTERVAL_MS = 1000;
+
+/** Milliseconds to wait before retrying after a transient network / server error. */
+const RETRY_INTERVAL_MS = 2000;
+
+/** Maximum consecutive transient network errors before declaring connectivity failure. */
+const MAX_CONSECUTIVE_RETRIES = 5;
 
 /** Terminal job states: polling stops once one of these is reached. */
 const TERMINAL_STATUSES = new Set(["COMPLETED", "FAILED"]);
@@ -43,16 +50,22 @@ export function ResultsPage() {
   const [job, setJob] = useState<JobStatusResponse | null>(null);
   const [result, setResult] = useState<ResultResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pollKey, setPollKey] = useState(0);
+  const [isRerunning, setIsRerunning] = useState(false);
+  const [rerunError, setRerunError] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!jobId) return;
     let cancelled = false;
+    let consecutiveErrors = 0;
 
     async function poll() {
       try {
         const data = await fetchJob(jobId!);
         if (cancelled) return;
+        consecutiveErrors = 0;
+        setError(null);
         setJob(data);
 
         if (data.status === "COMPLETED" && data.result_id) {
@@ -65,11 +78,17 @@ export function ResultsPage() {
         timerRef.current = setTimeout(poll, POLL_INTERVAL_MS);
       } catch (err) {
         if (cancelled) return;
-        setError(
-          err instanceof ApiError
-            ? err.message
-            : "Could not reach the analysis service. Check that the backend is running, then reload.",
-        );
+        consecutiveErrors++;
+        if (consecutiveErrors <= MAX_CONSECUTIVE_RETRIES) {
+          // Tolerate transient 502 / network interruption by retrying with backoff
+          timerRef.current = setTimeout(poll, RETRY_INTERVAL_MS);
+        } else {
+          setError(
+            err instanceof ApiError
+              ? err.message
+              : "Could not reach the analysis service. Check that the backend is running, then reload or retry.",
+          );
+        }
       }
     }
 
@@ -78,7 +97,25 @@ export function ResultsPage() {
       cancelled = true;
       if (timerRef.current !== null) clearTimeout(timerRef.current);
     };
-  }, [jobId]);
+  }, [jobId, pollKey]);
+
+  async function handleRerun() {
+    if (!caseId || isRerunning) return;
+    setIsRerunning(true);
+    setRerunError(null);
+    try {
+      const resp = await predictCase(caseId);
+      navigate(`/cases/${caseId}/jobs/${resp.job_id}`);
+    } catch (err) {
+      setRerunError(
+        err instanceof ApiError
+          ? err.message
+          : "Failed to restart analysis. Please try again.",
+      );
+    } finally {
+      setIsRerunning(false);
+    }
+  }
 
   if (!jobId) {
     return (
@@ -130,9 +167,21 @@ export function ResultsPage() {
         >
           <FileX className="h-10 w-10 text-red-600" aria-hidden />
           <div>
-            <h2 className="font-semibold text-red-800">Could not load this job</h2>
+            <h2 className="font-semibold text-red-800">Could not reach the analysis service</h2>
             <p className="mt-1 text-sm text-red-700">{error}</p>
           </div>
+          <button
+            type="button"
+            id="retry-connection-btn"
+            onClick={() => {
+              setError(null);
+              setPollKey((k) => k + 1);
+            }}
+            className="inline-flex items-center gap-2 rounded-lg bg-accent-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-accent-600"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden />
+            Retry connection
+          </button>
         </div>
       ) : !job ? (
         <div className="flex flex-col items-center justify-center space-y-3 rounded-lg border border-slate-200 bg-white p-12">
@@ -210,12 +259,42 @@ export function ResultsPage() {
               )}
             </dl>
 
-            {job.status === "FAILED" && job.error_message && (
-              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4">
-                <p className="text-sm font-semibold text-red-800">
-                  Error: {job.error_code}
-                </p>
-                <p className="mt-1 text-sm text-red-700">{job.error_message}</p>
+            {job.status === "FAILED" && (
+              <div role="alert" className="space-y-4 rounded-lg border border-red-200 bg-red-50 p-5">
+                <div>
+                  <h3 className="text-base font-semibold text-red-900">Analysis failed</h3>
+                  {job.error_code && (
+                    <p className="mt-0.5 text-xs font-mono font-medium text-red-700">
+                      Error: {job.error_code}
+                    </p>
+                  )}
+                  <p className="mt-1 text-sm text-red-700">
+                    {job.error_message || "The analysis job encountered an error while processing."}
+                  </p>
+                </div>
+                {rerunError && (
+                  <p className="text-xs font-medium text-red-700">
+                    {rerunError}
+                  </p>
+                )}
+                {caseId && (
+                  <div>
+                    <button
+                      type="button"
+                      id="rerun-analysis-btn"
+                      disabled={isRerunning}
+                      onClick={handleRerun}
+                      className="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {isRerunning ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                      ) : (
+                        <RotateCcw className="h-4 w-4" aria-hidden />
+                      )}
+                      <span>{isRerunning ? "Starting analysis…" : "Rerun analysis"}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </section>
