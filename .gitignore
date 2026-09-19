@@ -32,9 +32,9 @@ models/*.pt
 models/*.ckpt
 models/*.onnx
 !models/.gitkeep
-data/
-uploads/
-results/
+/data/
+/uploads/
+/results/
 
 # OS / IDE
 .DS_Store
