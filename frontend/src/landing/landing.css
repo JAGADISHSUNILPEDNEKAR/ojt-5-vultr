@@ -2621,7 +2621,7 @@
   .final-section { min-height: 560px; padding: 90px 20px 110px; }
   .final-copy h2 { font-size: 50px; }
   .final-mark { height: 320px; opacity: .28; right: -32%; width: 320px; }
-  .landing-root footer { align-items: flex-start; flex-direction: column; gap: 12px; padding: 27px 20px 110px; }
+  :where(.landing-root) footer { align-items: flex-start; flex-direction: column; gap: 12px; padding: 27px 20px 110px; }
 
   .persistent-disclaimer {
     flex-wrap: wrap;
