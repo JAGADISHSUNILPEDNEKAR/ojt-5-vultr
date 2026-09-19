@@ -1,6 +1,6 @@
 import { Suspense, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
+import { OrbitControls, useGLTF } from "@react-three/drei";
 import { Loader2, AlertTriangle, Box, RotateCw } from "lucide-react";
 import * as THREE from "three";
 
@@ -12,6 +12,8 @@ import type {
 import { REGION_CONFIG, FOREGROUND_LABELS } from "../../types/viewer";
 import { generateAllMeshes } from "../../lib/meshGeneration";
 
+const BRAIN_MODEL = "/models/brain-lo.glb";
+
 interface Tumor3DViewerProps {
   segVolume: NiftiVolume | null;
   regionVisibility: RegionVisibilityType;
@@ -20,134 +22,343 @@ interface Tumor3DViewerProps {
   onClose: () => void;
 }
 
-/** Region mesh with premium material — clearcoat, emissive edge glow. */
-function RegionMesh({ mesh }: { mesh: MeshData }) {
-  const meshRef = useRef<THREE.Mesh>(null);
+/* ------------------------------------------------------------------ shading */
 
+/** Shared analytic lighting rig (ported from landing page BrainScene). */
+const LIGHT_RIG = /* glsl */ `
+  const vec3 KEY_DIR = normalize(vec3( 0.55, 0.75, 0.75));
+  const vec3 FILL_DIR = normalize(vec3(-0.85, 0.25, 0.55));
+  const vec3 BACK_DIR = normalize(vec3( 0.15,-0.50,-0.90));
+  const vec3 KEY_COL = vec3(1.000, 0.985, 0.955);
+  const vec3 FILL_COL = vec3(0.680, 0.820, 0.920);
+
+  vec3 rigLight(vec3 n, vec3 v, vec3 albedo, float wrap, float gloss) {
+    float key = pow(clamp((dot(n, KEY_DIR) + wrap) / (1.0 + wrap), 0.0, 1.0), 1.25);
+    float fill = clamp((dot(n, FILL_DIR) + 0.80) / 1.80, 0.0, 1.0);
+    float back = clamp((dot(n, BACK_DIR) + 0.70) / 1.70, 0.0, 1.0);
+    vec3 lit = albedo * (0.36 + 0.88 * key * KEY_COL + 0.42 * fill * FILL_COL);
+    lit += albedo * 0.22 * pow(back, 2.0);
+    vec3 h = normalize(KEY_DIR + v);
+    lit += KEY_COL * pow(clamp(dot(n, h), 0.0, 1.0), 36.0) * gloss;
+    return lit;
+  }
+`;
+
+const CORTEX_VERT = /* glsl */ `
+  attribute vec4 aCurvature;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  varying vec3 vCurvature;
+  varying vec3 vLocal;
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vNormal = normalize(normalMatrix * normal);
+    vView = normalize(-mv.xyz);
+    vCurvature = aCurvature.rgb;
+    vLocal = position;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const CORTEX_FRAG = /* glsl */ `
+  uniform vec3 uTissue;
+  uniform vec3 uSulcus;
+  uniform float uOpacity;
+  uniform float uRim;
+  uniform float uFacing;
+  uniform float uGloss;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  varying vec3 vCurvature;
+  varying vec3 vLocal;
+  ${LIGHT_RIG}
+  void main() {
+    vec3 n = normalize(vNormal) * uFacing;
+    vec3 v = normalize(vView);
+    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
+
+    float fine = (vCurvature.r - 0.5) * 2.0;
+    float sulcal = (vCurvature.g - 0.5) * 2.0;
+    float lobar = (vCurvature.b - 0.5) * 2.0;
+    float cavity = clamp(0.5 * fine + 0.78 * sulcal + 0.46 * lobar, -1.0, 1.0);
+
+    vec3 albedo = mix(uTissue, uSulcus, smoothstep(-0.30, 0.60, cavity));
+    vec3 lit = rigLight(n, v, albedo, 0.55, uGloss);
+    lit += vec3(0.72, 0.85, 0.94) * fresnel * uRim * 0.45;
+
+    float baseAlpha = uOpacity * (0.95 + 0.35 * smoothstep(-0.35, 0.55, cavity));
+    float alpha = baseAlpha + fresnel * uRim * 0.40;
+    if (alpha < 0.004) discard;
+    gl_FragColor = vec4(lit, clamp(alpha * 2.0, 0.0, 1.0));
+  }
+`;
+
+const LESION_VERT = /* glsl */ `
+  varying vec3 vNormal;
+  varying vec3 vView;
+  varying vec3 vLocal;
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vNormal = normalize(normalMatrix * normal);
+    vView = normalize(-mv.xyz);
+    vLocal = position;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const LESION_FRAG = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  uniform float uRim;
+  uniform float uFacing;
+  uniform float uGloss;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  varying vec3 vLocal;
+  ${LIGHT_RIG}
+  void main() {
+    vec3 n = normalize(vNormal) * uFacing;
+    vec3 v = normalize(vView);
+    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.0);
+    vec3 albedo = uColor;
+    vec3 lit = rigLight(n, v, albedo, 0.75, uGloss);
+    lit += uColor * 0.6 * fresnel;
+    float alpha = uOpacity + fresnel * uRim * 0.45;
+    if (alpha < 0.004) discard;
+    gl_FragColor = vec4(lit, clamp(alpha * 2.0, 0.0, 1.0));
+  }
+`;
+
+/* ------------------------------------------------------------------ geometry helpers */
+
+/** Prepare brain GLB geometry — apply dequantization transforms and extract curvature. */
+const preparedCache = new WeakMap<THREE.Object3D, THREE.BufferGeometry | null>();
+
+function prepareBrainGeometry(root: THREE.Object3D): THREE.BufferGeometry | null {
+  if (preparedCache.has(root)) return preparedCache.get(root)!;
+  
+  let result: THREE.BufferGeometry | null = null;
+  root.updateMatrixWorld(true);
+  
+  root.traverse((child) => {
+    if (result) return;
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+
+    const posAttr = mesh.geometry.attributes.position;
+    if (!posAttr) return;
+
+    const floatPos = new Float32Array(posAttr.count * 3);
+    for (let i = 0; i < posAttr.count; i++) {
+      floatPos[i * 3] = posAttr.getX(i);
+      floatPos[i * 3 + 1] = posAttr.getY(i);
+      floatPos[i * 3 + 2] = posAttr.getZ(i);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(floatPos, 3));
+    if (mesh.geometry.index) {
+      geometry.setIndex(mesh.geometry.index.clone());
+    }
+
+    const normAttr = mesh.geometry.attributes.normal;
+    if (normAttr) {
+      const floatNorm = new Float32Array(normAttr.count * 3);
+      for (let i = 0; i < normAttr.count; i++) {
+        floatNorm[i * 3] = normAttr.getX(i);
+        floatNorm[i * 3 + 1] = normAttr.getY(i);
+        floatNorm[i * 3 + 2] = normAttr.getZ(i);
+      }
+      geometry.setAttribute("normal", new THREE.BufferAttribute(floatNorm, 3));
+    }
+
+    const colAttr = mesh.geometry.attributes.color;
+    if (colAttr) {
+      const floatCol = new Float32Array(colAttr.count * 4);
+      for (let i = 0; i < colAttr.count; i++) {
+        floatCol[i * 4] = colAttr.getX(i);
+        floatCol[i * 4 + 1] = colAttr.getY(i);
+        floatCol[i * 4 + 2] = colAttr.getZ(i);
+        floatCol[i * 4 + 3] = (colAttr as THREE.BufferAttribute).itemSize >= 4 ? colAttr.getW(i) : 1;
+      }
+      geometry.setAttribute("aCurvature", new THREE.BufferAttribute(floatCol, 4));
+    }
+
+    geometry.applyMatrix4(mesh.matrixWorld);
+    if (!geometry.attributes.normal) geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    result = geometry;
+  });
+
+  preparedCache.set(root, result);
+  return result;
+}
+
+/* ------------------------------------------------------------------ cortex surface */
+
+function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
+  const hasCurvature = !!geometry.attributes.aCurvature;
+
+  const frontUniforms = useMemo(() => ({
+    uOpacity: { value: 0.22 },
+    uTissue: { value: new THREE.Color("#e0cdca") },
+    uSulcus: { value: new THREE.Color("#8a5a54") },
+    uRim: { value: 0.4 },
+    uFacing: { value: 1 },
+    uGloss: { value: 0.085 },
+  }), []);
+
+  const backUniforms = useMemo(() => ({
+    uOpacity: { value: 0.11 },
+    uTissue: { value: new THREE.Color("#e0cdca") },
+    uSulcus: { value: new THREE.Color("#8a5a54") },
+    uRim: { value: 0.18 },
+    uFacing: { value: -1 },
+    uGloss: { value: 0.0 },
+  }), []);
+
+  const frontMat = useMemo(() => {
+    if (hasCurvature) {
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: CORTEX_VERT,
+        fragmentShader: CORTEX_FRAG,
+        uniforms: frontUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+        side: THREE.FrontSide,
+      });
+      return mat;
+    }
+    // Fallback: no curvature attribute
+    return new THREE.MeshPhysicalMaterial({
+      color: "#d4bbb5",
+      transparent: true,
+      opacity: 0.18,
+      roughness: 0.5,
+      metalness: 0.0,
+      side: THREE.FrontSide,
+      depthWrite: false,
+    });
+  }, [hasCurvature, frontUniforms]);
+
+  const backMat = useMemo(() => {
+    if (hasCurvature) {
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: CORTEX_VERT,
+        fragmentShader: CORTEX_FRAG,
+        uniforms: backUniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+        side: THREE.BackSide,
+      });
+      return mat;
+    }
+    return new THREE.MeshPhysicalMaterial({
+      color: "#d4bbb5",
+      transparent: true,
+      opacity: 0.08,
+      roughness: 0.6,
+      metalness: 0.0,
+      side: THREE.BackSide,
+      depthWrite: false,
+    });
+  }, [hasCurvature, backUniforms]);
+
+  return (
+    <>
+      <mesh geometry={geometry} material={backMat} renderOrder={10} />
+      <mesh geometry={geometry} material={frontMat} renderOrder={70} />
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ region surfaces */
+
+const REGION_RENDER: Record<number, { opacity: number; rim: number; gloss: number; renderBack: number; renderFront: number }> = {
+  2: { opacity: 0.35, rim: 0.28, gloss: 0.03, renderBack: 20, renderFront: 60 },   // ED (edema)
+  4: { opacity: 0.55, rim: 0.32, gloss: 0.03, renderBack: 30, renderFront: 50 },   // ET (enhancing)
+  1: { opacity: 0.85, rim: 0.12, gloss: 0.05, renderBack: 40, renderFront: 40 },   // NCR (core)
+};
+
+function TumorRegion({ mesh, brainCenter }: { mesh: MeshData; brainCenter: THREE.Vector3 }) {
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(mesh.vertices, 3));
     geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
     geo.computeVertexNormals();
-
-    // Smooth normals for less faceted appearance
-    const positions = geo.getAttribute("position");
-    const normals = geo.getAttribute("normal");
-    if (positions && normals) {
-      const normalMap = new Map<string, THREE.Vector3>();
-      const tempNormal = new THREE.Vector3();
-      
-      for (let i = 0; i < positions.count; i++) {
-        const key = `${positions.getX(i).toFixed(2)},${positions.getY(i).toFixed(2)},${positions.getZ(i).toFixed(2)}`;
-        tempNormal.set(normals.getX(i), normals.getY(i), normals.getZ(i));
-        
-        if (normalMap.has(key)) {
-          normalMap.get(key)!.add(tempNormal);
-        } else {
-          normalMap.set(key, tempNormal.clone());
-        }
-      }
-      
-      for (let i = 0; i < positions.count; i++) {
-        const key = `${positions.getX(i).toFixed(2)},${positions.getY(i).toFixed(2)},${positions.getZ(i).toFixed(2)}`;
-        const smoothNormal = normalMap.get(key);
-        if (smoothNormal) {
-          const normalized = smoothNormal.clone().normalize();
-          normals.setXYZ(i, normalized.x, normalized.y, normalized.z);
-        }
-      }
-      normals.needsUpdate = true;
-    }
-
+    geo.computeBoundingBox();
     return geo;
   }, [mesh]);
 
   const baseColor = REGION_CONFIG[mesh.label]?.color ?? "#888888";
-  const color = new THREE.Color(baseColor);
+  const cfg = REGION_RENDER[mesh.label] ?? { opacity: 0.5, rim: 0.2, gloss: 0.03, renderBack: 25, renderFront: 55 };
 
-  // Create a slightly brighter emissive based on the region color
-  const emissive = color.clone().multiplyScalar(0.15);
+  const frontUniforms = useMemo(() => ({
+    uColor: { value: new THREE.Color(baseColor) },
+    uOpacity: { value: cfg.opacity },
+    uRim: { value: cfg.rim },
+    uFacing: { value: 1 },
+    uGloss: { value: cfg.gloss },
+  }), [baseColor, cfg]);
+
+  const backUniforms = useMemo(() => ({
+    uColor: { value: new THREE.Color(baseColor) },
+    uOpacity: { value: cfg.opacity * 0.55 },
+    uRim: { value: cfg.rim * 0.4 },
+    uFacing: { value: -1 },
+    uGloss: { value: 0 },
+  }), [baseColor, cfg]);
+
+  const frontMat = useMemo(() => {
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: LESION_VERT,
+      fragmentShader: LESION_FRAG,
+      uniforms: frontUniforms,
+      transparent: true,
+      depthWrite: mesh.label === 1, // Only core writes depth
+      blending: THREE.NormalBlending,
+      side: THREE.FrontSide,
+    });
+    return mat;
+  }, [frontUniforms, mesh.label]);
+
+  const backMat = useMemo(() => {
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: LESION_VERT,
+      fragmentShader: LESION_FRAG,
+      uniforms: backUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+      side: THREE.BackSide,
+    });
+    return mat;
+  }, [backUniforms]);
+
+  // Compute offset to position tumor meshes at the brain center
+  const meshCenter = useMemo(() => {
+    if (!geometry.boundingBox) return new THREE.Vector3();
+    const c = new THREE.Vector3();
+    geometry.boundingBox.getCenter(c);
+    return c;
+  }, [geometry]);
 
   return (
-    <mesh ref={meshRef} geometry={geometry} castShadow receiveShadow>
-      <meshPhysicalMaterial
-        color={color}
-        emissive={emissive}
-        roughness={0.35}
-        metalness={0.05}
-        clearcoat={0.6}
-        clearcoatRoughness={0.25}
-        transparent
-        opacity={0.88}
-        side={THREE.DoubleSide}
-        envMapIntensity={0.8}
-      />
-    </mesh>
-  );
-}
-
-/** Wireframe outline for each mesh, giving an X-ray/medical feel. */
-function RegionWireframe({ mesh }: { mesh: MeshData }) {
-  const geometry = useMemo(() => {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(mesh.vertices, 3));
-    geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
-    return geo;
-  }, [mesh]);
-
-  const baseColor = REGION_CONFIG[mesh.label]?.color ?? "#888888";
-
-  return (
-    <lineSegments>
-      <wireframeGeometry args={[geometry]} />
-      <lineBasicMaterial
-        color={baseColor}
-        transparent
-        opacity={0.08}
-        depthTest={true}
-      />
-    </lineSegments>
-  );
-}
-
-/** Subtle grid floor for spatial context. */
-function GridFloor({ center }: { center: THREE.Vector3 }) {
-  return (
-    <group position={[center.x, center.y - 50, center.z]}>
-      <gridHelper
-        args={[400, 40, "#1a3a3a", "#0d1f1f"]}
-        rotation={[0, 0, 0]}
-      />
+    <group position={[
+      brainCenter.x - meshCenter.x,
+      brainCenter.y - meshCenter.y,
+      brainCenter.z - meshCenter.z,
+    ]}>
+      <mesh geometry={geometry} material={backMat} renderOrder={cfg.renderBack} />
+      <mesh geometry={geometry} material={frontMat} renderOrder={cfg.renderFront} />
     </group>
   );
 }
 
-/** Auto-rotating wrapper around the scene content. */
-function AutoRotateGroup({
-  children,
-  autoRotate,
-  center,
-}: {
-  children: React.ReactNode;
-  autoRotate: boolean;
-  center: THREE.Vector3;
-}) {
-  const groupRef = useRef<THREE.Group>(null);
+/* ------------------------------------------------------------------ scene */
 
-  useFrame((_, delta) => {
-    if (autoRotate && groupRef.current) {
-      groupRef.current.rotation.y += delta * 0.3;
-    }
-  });
-
-  return (
-    <group ref={groupRef} position={[-center.x, -center.y, -center.z]}>
-      {children}
-    </group>
-  );
-}
-
-/** The 3D scene content rendered inside the Canvas. */
 function SceneContent({
   meshes,
   regionVisibility,
@@ -158,82 +369,70 @@ function SceneContent({
   autoRotate: boolean;
 }) {
   const controlsRef = useRef(null);
+  const groupRef = useRef<THREE.Group>(null);
 
-  // Compute bounding box center for camera target
-  const { center, size } = useMemo(() => {
-    if (meshes.length === 0) return { center: new THREE.Vector3(0, 0, 0), size: 100 };
-    const box = new THREE.Box3();
-    for (const m of meshes) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(m.vertices, 3));
-      geo.computeBoundingBox();
-      if (geo.boundingBox) box.union(geo.boundingBox);
-      geo.dispose();
+  // Load brain model
+  let brainGeo: THREE.BufferGeometry | null = null;
+  try {
+    const brainGltf = useGLTF(BRAIN_MODEL);
+    brainGeo = useMemo(() => prepareBrainGeometry(brainGltf.scene), [brainGltf]);
+  } catch {
+    // Brain model not available — continue without it
+  }
+
+  // Brain model center (for positioning tumor meshes)
+  const brainCenter = useMemo(() => {
+    if (!brainGeo?.boundingSphere) return new THREE.Vector3(0, 0, 0);
+    return brainGeo.boundingSphere.center.clone();
+  }, [brainGeo]);
+
+  const brainRadius = useMemo(() => {
+    if (!brainGeo?.boundingSphere) return 100;
+    return brainGeo.boundingSphere.radius;
+  }, [brainGeo]);
+
+  // Auto-rotation
+  useFrame((_, delta) => {
+    if (autoRotate && groupRef.current) {
+      groupRef.current.rotation.y += delta * 0.25;
     }
-    const c = new THREE.Vector3();
-    box.getCenter(c);
-    const s = new THREE.Vector3();
-    box.getSize(s);
-    return { center: c, size: Math.max(s.x, s.y, s.z) };
-  }, [meshes]);
+  });
 
   return (
     <>
-      {/* Three-point lighting rig */}
-      <ambientLight intensity={0.25} color="#b0c4c4" />
-      <directionalLight
-        position={[size * 0.8, size * 1.2, size * 1.0]}
-        intensity={1.2}
-        color="#ffffff"
-        castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-      />
-      <directionalLight
-        position={[-size * 1.0, size * 0.3, size * 0.6]}
-        intensity={0.4}
-        color="#88bbcc"
-      />
-      <directionalLight
-        position={[size * 0.2, -size * 0.5, -size * 1.0]}
-        intensity={0.2}
-        color="#aabbcc"
-      />
+      {/* No scene lights — the shader materials have their own analytic lighting rig */}
 
-      {/* Point light near the meshes for rim glow */}
-      <pointLight
-        position={[center.x, center.y + size * 0.6, center.z + size * 0.3]}
-        intensity={0.5}
-        color="#66aaaa"
-        distance={size * 3}
-      />
+      <group ref={groupRef}>
+        {/* Brain cortex shell */}
+        {brainGeo && <CorticalSurface geometry={brainGeo} />}
 
-      <GridFloor center={center} />
-
-      <AutoRotateGroup autoRotate={autoRotate} center={center}>
+        {/* Tumor region meshes positioned at brain center */}
         {meshes.map((mesh) => {
           const visible = regionVisibility[mesh.label] ?? false;
           if (!visible) return null;
           return (
-            <group key={mesh.label}>
-              <RegionMesh mesh={mesh} />
-              <RegionWireframe mesh={mesh} />
-            </group>
+            <TumorRegion
+              key={mesh.label}
+              mesh={mesh}
+              brainCenter={brainCenter}
+            />
           );
         })}
-      </AutoRotateGroup>
+      </group>
 
       <OrbitControls
         ref={controlsRef}
-        target={[0, 0, 0]}
+        target={brainCenter.toArray() as [number, number, number]}
         enableDamping
         dampingFactor={0.12}
-        minDistance={size * 0.5}
-        maxDistance={size * 5}
+        minDistance={brainRadius * 0.4}
+        maxDistance={brainRadius * 4}
       />
     </>
   );
 }
+
+/* ------------------------------------------------------------------ wrapper */
 
 export function Tumor3DViewer({
   segVolume,
@@ -243,6 +442,7 @@ export function Tumor3DViewer({
   onClose,
 }: Tumor3DViewerProps) {
   const [autoRotate, setAutoRotate] = useState(true);
+
   const meshes = useMemo<MeshData[]>(() => {
     if (!segVolume) return [];
     try {
@@ -257,22 +457,6 @@ export function Tumor3DViewer({
     error ?? (!loading && segVolume && !hasMeshes
       ? "Unable to generate 3D mesh. The segmentation may be empty."
       : null);
-
-  // Compute initial camera distance
-  const cameraDistance = useMemo(() => {
-    if (!hasMeshes) return 300;
-    const box = new THREE.Box3();
-    for (const m of meshes) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(m.vertices, 3));
-      geo.computeBoundingBox();
-      if (geo.boundingBox) box.union(geo.boundingBox);
-      geo.dispose();
-    }
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    return Math.max(size.x, size.y, size.z) * 2.0;
-  }, [meshes, hasMeshes]);
 
   return (
     <div className="viewer-3d-container">
@@ -321,12 +505,12 @@ export function Tumor3DViewer({
           );
         })}
         <span className="viewer-3d-legend-hint">
-          Drag to rotate · Scroll to zoom · Right-click to pan
+          Drag to orbit · Scroll to zoom · Right-click to pan
         </span>
       </div>
 
       {/* 3D Canvas */}
-      <div className="viewer-3d-canvas-area" style={{ height: 480 }}>
+      <div className="viewer-3d-canvas-area" style={{ height: 520 }}>
         {loading && (
           <div className="viewer-3d-overlay">
             <Loader2 className="h-6 w-6 animate-spin" style={{ color: "#66bbbb" }} />
@@ -345,15 +529,18 @@ export function Tumor3DViewer({
         {hasMeshes && !loading && (
           <Canvas
             camera={{
-              position: [cameraDistance * 0.5, cameraDistance * 0.4, cameraDistance * 0.7],
+              position: [0, 0, 2.5],
               fov: 45,
-              near: 0.1,
-              far: 50000,
+              near: 0.01,
+              far: 500,
             }}
-            shadows
-            gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.2 }}
-            style={{
-              background: "radial-gradient(ellipse at 50% 45%, #0e1a20 0%, #080c10 55%, #050708 100%)",
+            gl={{
+              antialias: true,
+              toneMapping: THREE.NoToneMapping,
+              alpha: false,
+            }}
+            onCreated={({ gl }) => {
+              gl.setClearColor(new THREE.Color("#080a0d"), 1);
             }}
           >
             <Suspense fallback={null}>
