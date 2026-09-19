@@ -6,17 +6,22 @@ import { UploadPage } from "./pages/UploadPage";
 import { ResultsPage } from "./pages/ResultsPage";
 import { ReportPage } from "./pages/ReportPage";
 import { ViewerPage } from "./pages/ViewerPage";
+import LandingApp from "./landing/LandingApp";
 
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route element={<Layout />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/upload" element={<UploadPage />} />
-          <Route path="/cases/:caseId/jobs/:jobId" element={<ResultsPage />} />
-          <Route path="/cases/:caseId/jobs/:jobId/report" element={<ReportPage />} />
-          <Route path="/cases/:caseId/viewer" element={<ViewerPage />} />
+        {/* Landing page — the 3D introduction at the root */}
+        <Route path="/" element={<LandingApp />} />
+
+        {/* Workbench — the medical analysis application under /app */}
+        <Route path="/app" element={<Layout />}>
+          <Route index element={<HomePage />} />
+          <Route path="upload" element={<UploadPage />} />
+          <Route path="cases/:caseId/jobs/:jobId" element={<ResultsPage />} />
+          <Route path="cases/:caseId/jobs/:jobId/report" element={<ReportPage />} />
+          <Route path="cases/:caseId/viewer" element={<ViewerPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

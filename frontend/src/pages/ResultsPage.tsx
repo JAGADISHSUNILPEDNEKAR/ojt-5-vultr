@@ -105,7 +105,7 @@ export function ResultsPage() {
     setRerunError(null);
     try {
       const resp = await predictCase(caseId);
-      navigate(`/cases/${caseId}/jobs/${resp.job_id}`);
+      navigate(`/app/cases/${caseId}/jobs/${resp.job_id}`);
     } catch (err) {
       setRerunError(
         err instanceof ApiError
@@ -125,7 +125,7 @@ export function ResultsPage() {
           Start from an upload to run an analysis and see its results here.
         </p>
         <Link
-          to="/upload"
+          to="/app/upload"
           className="mt-6 inline-flex items-center gap-2 rounded-lg bg-accent-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-600"
         >
           Go to upload
@@ -411,7 +411,7 @@ export function ResultsPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <button
                   type="button"
-                  onClick={() => navigate(`/cases/${caseId}/viewer?job=${encodeURIComponent(jobId)}`)}
+                  onClick={() => navigate(`/app/cases/${caseId}/viewer?job=${encodeURIComponent(jobId)}`)}
                   className="flex w-full items-center justify-center gap-2 rounded-lg border border-accent-700 bg-accent-700 p-4 font-semibold text-white transition-colors hover:bg-accent-600"
                 >
                   <Eye className="h-5 w-5" aria-hidden />
@@ -419,7 +419,7 @@ export function ResultsPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigate(`/cases/${caseId}/jobs/${jobId}/report`)}
+                  onClick={() => navigate(`/app/cases/${caseId}/jobs/${jobId}/report`)}
                   className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white p-4 font-semibold text-ink-700 transition-colors hover:bg-slate-50"
                 >
                   <FileText className="h-5 w-5" aria-hidden />

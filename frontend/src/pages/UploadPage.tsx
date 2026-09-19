@@ -247,7 +247,7 @@ function ValidationPanel({ result }: { result: CaseResponse }) {
     setError(null);
     try {
       const response = await predictCase(result.case_id);
-      navigate(`/cases/${response.case_id}/jobs/${response.job_id}`);
+      navigate(`/app/cases/${response.case_id}/jobs/${response.job_id}`);
     } catch (err) {
       setError(describeError(err));
     } finally {

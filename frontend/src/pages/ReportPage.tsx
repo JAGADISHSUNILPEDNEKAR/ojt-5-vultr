@@ -39,7 +39,7 @@ export function ReportPage() {
       <div className="mx-auto max-w-4xl px-4 py-16 text-center">
         <h1 className="font-display text-2xl text-red-700">Error loading report</h1>
         <p className="mt-2 text-ink-500">{error}</p>
-        <Link to={`/cases/${caseId}/jobs/${jobId}`} className="mt-6 inline-flex text-accent-700 hover:underline">
+        <Link to={`/app/cases/${caseId}/jobs/${jobId}`} className="mt-6 inline-flex text-accent-700 hover:underline">
           Return to results
         </Link>
       </div>
@@ -62,7 +62,7 @@ export function ReportPage() {
     <div className="mx-auto max-w-4xl px-4 pb-20 print:p-0 print:max-w-none">
       <div className="flex items-center justify-between pt-6 print:hidden">
         <Link
-          to={`/cases/${caseId}/jobs/${jobId}`}
+          to={`/app/cases/${caseId}/jobs/${jobId}`}
           className="inline-flex items-center gap-2 text-sm font-medium text-ink-500 hover:text-ink-900 transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />

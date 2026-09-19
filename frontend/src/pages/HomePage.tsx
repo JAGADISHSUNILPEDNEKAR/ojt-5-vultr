@@ -89,7 +89,7 @@ export function HomePage() {
           evaluation and is not scored in this phase.
         </p>
         <Link
-          to="/upload"
+          to="/app/upload"
           className="mt-5 inline-block border border-accent-700 bg-accent-700 px-4 py-2 text-sm font-medium text-white hover:bg-accent-600"
         >
           Upload a case

@@ -314,7 +314,7 @@ export function ViewerPage() {
           review here.
         </p>
         <Link
-          to="/upload"
+          to="/app/upload"
           className="mt-6 inline-flex items-center gap-2 rounded-lg bg-accent-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent-600"
         >
           Go to upload

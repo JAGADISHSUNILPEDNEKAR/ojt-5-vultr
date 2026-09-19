@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, Link } from "react-router-dom";
 import type { ReactNode } from "react";
 
 import { DisclaimerBanner } from "./DisclaimerBanner";
@@ -28,8 +28,15 @@ export function Layout({ children }: LayoutProps) {
             </p>
           </div>
           <nav aria-label="Primary" className="flex items-center gap-4 text-sm">
-            <NavLink
+            <Link
               to="/"
+              className="text-ink-500 hover:text-ink-950 transition-colors"
+            >
+              ← Landing
+            </Link>
+            <NavLink
+              to="/app"
+              end
               className={({ isActive }) =>
                 isActive ? "font-semibold text-ink-950" : "text-ink-500 hover:text-ink-950"
               }
@@ -37,7 +44,7 @@ export function Layout({ children }: LayoutProps) {
               Home
             </NavLink>
             <NavLink
-              to="/upload"
+              to="/app/upload"
               className={({ isActive }) =>
                 isActive ? "font-semibold text-ink-950" : "text-ink-500 hover:text-ink-950"
               }
