@@ -6,21 +6,21 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
-.landing-root, .landing-root *, .landing-root *::before, .landing-root *::after { box-sizing: border-box; }
+:where(.landing-root), :where(.landing-root) *, :where(.landing-root) *::before, :where(.landing-root) *::after { box-sizing: border-box; }
 /* html styles moved to .landing-root */
 .landing-root { scroll-behavior: smooth; }
 /* body styles scoped to landing root */
-.landing-root button, .landing-root a { font: inherit; }
-.landing-root button {
+:where(.landing-root) button, :where(.landing-root) a { font: inherit; }
+:where(.landing-root) button {
   border: 0;
   color: inherit;
   cursor: pointer;
 }
-.landing-root a {
+:where(.landing-root) a {
   color: inherit;
   text-decoration: none;
 }
-.landing-root main {
+:where(.landing-root) main {
   position: relative;
   /* `clip` rather than `hidden`: hidden would make this a scroll container and
      break the sticky hero. */
@@ -138,7 +138,7 @@
   z-index: 60;
 }
 .skip-link:focus { top: 12px; }
-.landing-root :focus-visible {
+:where(.landing-root) :focus-visible {
   outline: 1px solid #a9d3cc;
   outline-offset: 3px;
 }
@@ -256,7 +256,7 @@
   height: 5px;
   width: 5px;
 }
-.landing-root h1, .landing-root h2, .landing-root h3, .landing-root p { margin: 0; }
+:where(.landing-root) h1, :where(.landing-root) h2, :where(.landing-root) h3, :where(.landing-root) p { margin: 0; }
 .hero h1 {
   font-size: clamp(46px, 4.9vw, 79px);
   font-weight: 600;
@@ -268,7 +268,7 @@
   letter-spacing: -.02em;
   padding-right: .06em;
 }
-.landing-root h1 em, .landing-root h2 em {
+:where(.landing-root) h1 em, :where(.landing-root) h2 em {
   color: #bcd6d2;
   font-family: 'Playfair Display', Georgia, serif;
   font-weight: 500;
@@ -634,7 +634,7 @@
   line-height: 1.7;
   max-width: 420px;
 }
-.landing-root footer {
+:where(.landing-root) footer {
   align-items: center;
   background: #080a0d;
   border-top: 1px solid rgba(170, 197, 197, .11);
@@ -2402,7 +2402,7 @@
   line-height: 1.8 !important;
   margin-top: 26px;
 }
-.landing-root footer {
+:where(.landing-root) footer {
   align-items: center;
   background: #080a0d;
   border-top: 1px solid rgba(170, 197, 197, .11);
@@ -2634,12 +2634,15 @@
 }
 
 /* ------------------------------------------------------------------ *
- *  Reduced motion                                                      *
+ *  Reduced Motion                                                    *
+ *  Strip scroll-linked progress animation for system pref. We keep    *
+ *  the visual progression but tie it to simple buttons instead of     *
+ *  making the viewport a giant scroll track.                          *
  * ------------------------------------------------------------------ */
 
 @media (prefers-reduced-motion: reduce) {
-  .landing-root { scroll-behavior: auto; }
-  .landing-root *, .landing-root *:before, .landing-root *:after {
+  :where(.landing-root) { scroll-behavior: auto; }
+  :where(.landing-root) *, :where(.landing-root) *:before, :where(.landing-root) *:after {
     animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
