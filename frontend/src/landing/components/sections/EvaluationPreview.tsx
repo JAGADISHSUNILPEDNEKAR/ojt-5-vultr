@@ -51,7 +51,7 @@ function Row({ layer, start, index, muted }: { layer: TumorLayer; start: boolean
   const shownHd = useCountUp(hd95, start, 1200 + index * 180)
   return (
     <div
-      className={`table-row ${muted ? 'muted' : ''}`}
+      className={`eval-table-row ${muted ? 'muted' : ''}`}
       role="row"
       style={{ '--delay': `${index * 90}ms` } as CSSProperties}
     >
