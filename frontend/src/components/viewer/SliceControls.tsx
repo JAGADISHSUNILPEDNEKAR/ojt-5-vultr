@@ -65,7 +65,7 @@ export function SliceControls({
               value={state.index}
               onChange={(e) => onSliceChange(plane, Number(e.target.value))}
               onFocus={() => onActivePlaneChange(plane)}
-              className="h-2 flex-1 cursor-pointer appearance-none rounded-full bg-slate-200 accent-accent-700"
+              className="viewer-range-slider"
               aria-label={`${PLANE_LABELS[plane]} slice slider`}
               aria-valuemin={1}
               aria-valuemax={state.total}

@@ -45,6 +45,20 @@ const PLANE_LABELS: Record<PlaneId, string> = {
   sagittal: "SAGITTAL",
 };
 
+/** Orientation corner labels for each plane: [topLeft, topRight, bottomLeft, bottomRight] */
+const ORIENTATION_LABELS: Record<PlaneId, [string, string, string, string]> = {
+  axial: ["A", "R", "P", "L"],
+  coronal: ["S", "R", "I", "L"],
+  sagittal: ["S", "A", "I", "P"],
+};
+
+/** Accent color per plane for visual differentiation */
+const PLANE_ACCENT: Record<PlaneId, string> = {
+  axial: "#4fc3f7",
+  coronal: "#81c784",
+  sagittal: "#ffb74d",
+};
+
 export function PlaneView({
   plane,
   mriVolume,
@@ -125,23 +139,32 @@ export function PlaneView({
     onCrosshairClick(plane, clampedX, clampedY);
   };
 
+  const accent = PLANE_ACCENT[plane];
+  const orientLabels = ORIENTATION_LABELS[plane];
+
   return (
     <div
-      className={`flex flex-col overflow-hidden rounded-lg border bg-white shadow-sm transition-colors ${
-        active ? "border-accent-700" : "border-slate-200"
-      }`}
+      className="viewer-plane-card"
+      style={{
+        "--plane-accent": accent,
+        borderColor: active ? accent : "rgba(100, 120, 130, 0.2)",
+        boxShadow: active ? `0 0 20px ${accent}33, 0 0 40px ${accent}11` : "0 2px 12px rgba(0,0,0,0.15)",
+      } as React.CSSProperties}
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3 py-2">
-        <span className="text-xs font-bold uppercase tracking-wider text-accent-700">
-          {PLANE_LABELS[plane]}
-          {active && <span className="sr-only"> (active for keyboard navigation)</span>}
-        </span>
-        <div className="flex items-center gap-3">
+      <div className="viewer-plane-header" style={{ borderBottomColor: active ? `${accent}44` : "rgba(100,120,130,0.15)" }}>
+        <div className="viewer-plane-title-group">
+          <span className="viewer-plane-dot" style={{ backgroundColor: accent }} />
+          <span className="viewer-plane-label" style={{ color: accent }}>
+            {PLANE_LABELS[plane]}
+            {active && <span className="sr-only"> (active for keyboard navigation)</span>}
+          </span>
+        </div>
+        <div className="viewer-plane-meta">
           {scale !== 1 && (
             <button
               onClick={reset}
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-ink-500 hover:bg-slate-200 hover:text-ink-900 focus-visible:outline-accent-700"
+              className="viewer-plane-reset"
               aria-label={`Reset ${PLANE_LABELS[plane]} view`}
               title="Reset Zoom/Pan"
             >
@@ -149,15 +172,15 @@ export function PlaneView({
               <span>Reset</span>
             </button>
           )}
-          <span className="font-mono text-xs text-ink-500">
-            Slice {sliceIndex + 1} / {totalSlices}
+          <span className="viewer-plane-slice-counter">
+            {sliceIndex + 1}<span className="viewer-plane-slice-sep">/</span>{totalSlices}
           </span>
         </div>
       </div>
 
       {/* Canvas area container - handles events and clipping */}
       <div 
-        className="relative flex aspect-square items-center justify-center bg-black overflow-hidden select-none"
+        className="viewer-plane-canvas-area"
         onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -166,17 +189,27 @@ export function PlaneView({
         onClick={handleContainerClick}
         title="Scroll to zoom, Shift+Drag to pan"
       >
+        {/* Orientation corner labels */}
+        <span className="viewer-orient viewer-orient-top">{orientLabels[0]}</span>
+        <span className="viewer-orient viewer-orient-right">{orientLabels[1]}</span>
+        <span className="viewer-orient viewer-orient-bottom">{orientLabels[2]}</span>
+        <span className="viewer-orient viewer-orient-left">{orientLabels[3]}</span>
+
+        {/* Crosshair lines */}
+        <div className="viewer-crosshair-h" style={{ borderColor: `${accent}33` }} />
+        <div className="viewer-crosshair-v" style={{ borderColor: `${accent}33` }} />
+
         {loading && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/80">
-            <Loader2 className="h-6 w-6 animate-spin text-accent-600" aria-hidden="true" />
-            <p className="mt-2 text-xs text-slate-400">
+          <div className="viewer-plane-loading">
+            <Loader2 className="h-6 w-6 animate-spin" style={{ color: accent }} aria-hidden="true" />
+            <p className="viewer-plane-loading-text">
               Loading {PLANE_LABELS[plane].toLowerCase()} view…
             </p>
           </div>
         )}
 
         {error && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/80 p-4 text-center">
+          <div className="viewer-plane-error">
             <AlertTriangle className="h-6 w-6 text-red-400" aria-hidden="true" />
             <p className="mt-2 text-xs text-red-300">{error}</p>
           </div>

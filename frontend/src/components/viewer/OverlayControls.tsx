@@ -56,7 +56,7 @@ export function OverlayControls({
           value={percentValue}
           onChange={(e) => onOpacityChange(Number(e.target.value) / 100)}
           disabled={!overlayVisible}
-          className="h-2 flex-1 cursor-pointer appearance-none rounded-full bg-slate-200 accent-accent-700 disabled:opacity-40"
+          className="viewer-range-slider disabled:opacity-40"
           aria-label="Overlay opacity"
           aria-valuemin={0}
           aria-valuemax={100}

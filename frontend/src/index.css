@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=DM+Mono:wght@400;500&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -30,3 +30,383 @@ body {
 ::selection {
   @apply bg-accent-600/30 text-ink-950;
 }
+
+/* ================================================================== *
+ *  Viewer — Plane cards                                               *
+ * ================================================================== */
+
+.viewer-plane-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1.5px solid rgba(100, 120, 130, 0.2);
+  background: #ffffff;
+  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.viewer-plane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: linear-gradient(180deg, #f8fafb 0%, #f1f4f6 100%);
+  border-bottom: 1px solid rgba(100, 120, 130, 0.15);
+}
+
+.viewer-plane-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.viewer-plane-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 6px currentColor;
+}
+
+.viewer-plane-label {
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.viewer-plane-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.viewer-plane-reset {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  color: #64748b;
+  transition: background 0.2s, color 0.2s;
+}
+.viewer-plane-reset:hover {
+  background: rgba(0,0,0,0.06);
+  color: #1e293b;
+}
+
+.viewer-plane-slice-counter {
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: #475569;
+  letter-spacing: 0.05em;
+}
+.viewer-plane-slice-sep {
+  color: #94a3b8;
+  margin: 0 1px;
+}
+
+/* Canvas area */
+.viewer-plane-canvas-area {
+  position: relative;
+  display: flex;
+  aspect-ratio: 1;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  user-select: none;
+  /* Dark radial gradient background like the landing page's section-view */
+  background: radial-gradient(ellipse at 50% 46%, #1a2630 0%, #0d1419 55%, #080b0e 100%);
+}
+
+/* Orientation labels (A, P, S, I, L, R) */
+.viewer-orient {
+  position: absolute;
+  z-index: 5;
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: rgba(160, 190, 195, 0.55);
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+}
+.viewer-orient-top {
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.viewer-orient-right {
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.viewer-orient-bottom {
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.viewer-orient-left {
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* Subtle crosshair lines */
+.viewer-crosshair-h,
+.viewer-crosshair-v {
+  position: absolute;
+  pointer-events: none;
+  z-index: 4;
+}
+.viewer-crosshair-h {
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px dashed;
+}
+.viewer-crosshair-v {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  border-left: 1px dashed;
+}
+
+/* Loading / Error overlays */
+.viewer-plane-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 12, 16, 0.85);
+}
+.viewer-plane-loading-text {
+  margin-top: 8px;
+  font-size: 11px;
+  color: rgba(160, 190, 195, 0.6);
+  font-family: 'DM Mono', ui-monospace, monospace;
+  letter-spacing: 0.05em;
+}
+.viewer-plane-error {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 12, 16, 0.85);
+  padding: 16px;
+  text-align: center;
+}
+
+
+/* ================================================================== *
+ *  Viewer — 3D Viewer                                                 *
+ * ================================================================== */
+
+.viewer-3d-container {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1.5px solid rgba(100, 120, 130, 0.2);
+  background: #ffffff;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+}
+
+.viewer-3d-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: linear-gradient(180deg, #f8fafb 0%, #f1f4f6 100%);
+  border-bottom: 1px solid rgba(100, 120, 130, 0.15);
+}
+
+.viewer-3d-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.viewer-3d-title {
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: #1e293b;
+}
+
+.viewer-3d-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.viewer-3d-rotate-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #64748b;
+  border: 1px solid rgba(100, 116, 139, 0.25);
+  background: transparent;
+  transition: all 0.2s;
+  cursor: pointer;
+}
+.viewer-3d-rotate-btn:hover {
+  border-color: rgba(100, 116, 139, 0.5);
+  color: #334155;
+}
+.viewer-3d-rotate-btn.active {
+  background: rgba(102, 187, 187, 0.1);
+  border-color: rgba(102, 187, 187, 0.4);
+  color: #0f766e;
+}
+
+.viewer-3d-close-btn {
+  padding: 4px 10px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #64748b;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.viewer-3d-close-btn:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: #1e293b;
+}
+
+.viewer-3d-legend {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  border-bottom: 1px solid rgba(100, 120, 130, 0.1);
+  background: #fafbfc;
+}
+
+.viewer-3d-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  opacity: 0.4;
+  transition: opacity 0.2s;
+}
+.viewer-3d-legend-item.visible {
+  opacity: 1;
+}
+
+.viewer-3d-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transition: box-shadow 0.3s;
+}
+
+.viewer-3d-legend-name {
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: #475569;
+}
+
+.viewer-3d-legend-hint {
+  margin-left: auto;
+  font-size: 10px;
+  color: #94a3b8;
+  font-family: 'DM Mono', ui-monospace, monospace;
+  letter-spacing: 0.04em;
+}
+
+.viewer-3d-canvas-area {
+  position: relative;
+  /* The canvas itself sets a dark gradient background via inline style */
+}
+
+.viewer-3d-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at 50% 45%, #111a20 0%, #080c10 60%);
+}
+
+.viewer-3d-overlay-text {
+  margin-top: 8px;
+  font-size: 11px;
+  color: rgba(160, 190, 195, 0.6);
+  font-family: 'DM Mono', ui-monospace, monospace;
+}
+
+.viewer-3d-overlay-title {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #94a3b8;
+}
+
+.viewer-3d-overlay-sub {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+/* ================================================================== *
+ *  Viewer — Slice Controls                                            *
+ * ================================================================== */
+
+/* Custom range slider styling for the viewer */
+.viewer-range-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #e2e8f0 0%, #cbd5e1 100%);
+  outline: none;
+  flex: 1;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.viewer-range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #0f766e;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15), 0 2px 4px rgba(0,0,0,0.15);
+  cursor: pointer;
+  transition: box-shadow 0.2s, transform 0.15s;
+}
+.viewer-range-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  box-shadow: 0 0 0 5px rgba(15, 118, 110, 0.2), 0 2px 6px rgba(0,0,0,0.2);
+}
+.viewer-range-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #0f766e;
+  border: none;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15), 0 2px 4px rgba(0,0,0,0.15);
+  cursor: pointer;
+}
+
