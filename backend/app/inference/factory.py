@@ -67,8 +67,18 @@ def build_inference_service(settings: Settings):
         return UnavailableInferenceService(reason, detail)
 
     assert settings.model_path is not None
+    model_path = Path(settings.model_path).expanduser()
+    if not model_path.is_absolute():
+        repo_dir = Path(__file__).resolve().parents[3]
+        backend_dir = Path(__file__).resolve().parents[2]
+        for base in (repo_dir, backend_dir, Path.cwd()):
+            candidate = (base / model_path).resolve()
+            if candidate.exists():
+                model_path = candidate
+                break
+
     service = RealBraTSInferenceService(
-        Path(settings.model_path).expanduser(),
+        model_path,
         device_preference=settings.inference_device,
         model_version=settings.model_version,
         strict_fingerprint=settings.inference_strict_fingerprint,

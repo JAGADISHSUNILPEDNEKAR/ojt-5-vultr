@@ -24,12 +24,20 @@ class Settings(BaseSettings):
         if self.inference_backend.lower() == "pytorch":
             if not self.model_path:
                 raise ValueError("INFERENCE_BACKEND=pytorch requires MODEL_PATH to be set")
-            p = Path(self.model_path)
+            p = Path(self.model_path).expanduser()
             if not p.is_absolute():
-                # Resolve relative to repo root since that's where we usually run from
-                p = (_REPO_DIR / p).resolve()
+                candidates = [
+                    (_REPO_DIR / p).resolve(),
+                    (_BACKEND_DIR / p).resolve(),
+                    (Path.cwd() / p).resolve(),
+                ]
+                for candidate in candidates:
+                    if candidate.exists():
+                        p = candidate
+                        break
             if not p.exists():
                 raise ValueError(f"MODEL_PATH {self.model_path} does not exist")
+            object.__setattr__(self, "model_path", str(p))
                 
         # Validate concurrent jobs vs workers constraint
         if self.max_concurrent_jobs > self.inference_workers:
