@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { OrbitControls, useGLTF } from "@react-three/drei";
 import { Loader2, AlertTriangle, Box, RotateCw } from "lucide-react";
 import * as THREE from "three";
@@ -9,10 +9,39 @@ import type {
   MeshData,
   RegionVisibility as RegionVisibilityType,
 } from "../../types/viewer";
-import { REGION_CONFIG, FOREGROUND_LABELS } from "../../types/viewer";
+import { REGION_CONFIG, BRATS_LABELS } from "../../types/viewer";
 import { generateAllMeshes } from "../../lib/meshGeneration";
 
 const BRAIN_MODEL = "/models/brain-lo.glb";
+
+// ─── Region & View Mode Model ───────────────────────────────────────────────
+
+export type SegmentationRegion = "edema" | "enhancing" | "core";
+
+export type SegmentationViewMode =
+  | "all"
+  | "isolate-edema"
+  | "isolate-enhancing"
+  | "isolate-core"
+  | "separate";
+
+export const BRATS_LABEL_TO_REGION: Record<number, SegmentationRegion> = {
+  [BRATS_LABELS.ED]: "edema",
+  [BRATS_LABELS.ET]: "enhancing",
+  [BRATS_LABELS.NCR]: "core",
+};
+
+export const REGION_TO_BRATS_LABEL: Record<SegmentationRegion, number> = {
+  edema: BRATS_LABELS.ED,
+  enhancing: BRATS_LABELS.ET,
+  core: BRATS_LABELS.NCR,
+};
+
+export const ORDERED_REGIONS: readonly SegmentationRegion[] = [
+  "edema",
+  "enhancing",
+  "core",
+] as const;
 
 interface Tumor3DViewerProps {
   segVolume: NiftiVolume | null;
@@ -92,7 +121,7 @@ const CORTEX_FRAG = /* glsl */ `
     float baseAlpha = uOpacity * (0.80 + 0.30 * smoothstep(-0.35, 0.55, cavity));
     float alpha = baseAlpha + fresnel * uRim * 0.30;
     if (alpha < 0.003) discard;
-    gl_FragColor = vec4(lit, clamp(alpha, 0.0, 0.40));
+    gl_FragColor = vec4(lit, clamp(alpha, 0.0, 0.30));
   }
 `;
 
@@ -115,6 +144,7 @@ const LESION_FRAG = /* glsl */ `
   uniform float uRim;
   uniform float uFacing;
   uniform float uGloss;
+  uniform float uEmissive;
   varying vec3 vNormal;
   varying vec3 vView;
   varying vec3 vLocal;
@@ -125,9 +155,9 @@ const LESION_FRAG = /* glsl */ `
     float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.0);
     vec3 albedo = uColor;
     vec3 lit = rigLight(n, v, albedo, 0.75, uGloss);
-    lit += uColor * 0.55 * fresnel;
-    // Subtle internal luminance so tumor regions remain distinct and prominent inside translucent brain
-    lit += uColor * 0.14;
+    lit += uColor * (0.55 + uEmissive * 0.40) * fresnel;
+    // Internal luminance with subtle emissive response for hover/selection highlight
+    lit += uColor * (0.14 + uEmissive * 0.28);
     float alpha = uOpacity + fresnel * uRim * 0.30;
     if (alpha < 0.004) discard;
     gl_FragColor = vec4(lit, clamp(alpha, 0.0, 1.0));
@@ -141,10 +171,10 @@ const preparedCache = new WeakMap<THREE.Object3D, THREE.BufferGeometry | null>()
 
 function prepareBrainGeometry(root: THREE.Object3D): THREE.BufferGeometry | null {
   if (preparedCache.has(root)) return preparedCache.get(root)!;
-  
+
   let result: THREE.BufferGeometry | null = null;
   root.updateMatrixWorld(true);
-  
+
   root.traverse((child) => {
     if (result) return;
     const mesh = child as THREE.Mesh;
@@ -204,27 +234,35 @@ function prepareBrainGeometry(root: THREE.Object3D): THREE.BufferGeometry | null
 function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
   const hasCurvature = !!geometry.attributes.aCurvature;
 
-  const frontUniforms = useMemo(() => ({
-    uOpacity: { value: 0.16 },
-    uTissue: { value: new THREE.Color("#c2bfc3") },
-    uSulcus: { value: new THREE.Color("#544f53") },
-    uRim: { value: 0.50 },
-    uFacing: { value: 1 },
-    uGloss: { value: 0.045 },
-  }), []);
+  // Front material: ~0.12 opacity for subdued translucent anatomical context
+  const frontUniforms = useMemo(
+    () => ({
+      uOpacity: { value: 0.12 },
+      uTissue: { value: new THREE.Color("#c2bfc3") },
+      uSulcus: { value: new THREE.Color("#544f53") },
+      uRim: { value: 0.40 },
+      uFacing: { value: 1 },
+      uGloss: { value: 0.045 },
+    }),
+    [],
+  );
 
-  const backUniforms = useMemo(() => ({
-    uOpacity: { value: 0.08 },
-    uTissue: { value: new THREE.Color("#c2bfc3") },
-    uSulcus: { value: new THREE.Color("#544f53") },
-    uRim: { value: 0.25 },
-    uFacing: { value: -1 },
-    uGloss: { value: 0.0 },
-  }), []);
+  // Back material: ~0.06 opacity
+  const backUniforms = useMemo(
+    () => ({
+      uOpacity: { value: 0.06 },
+      uTissue: { value: new THREE.Color("#c2bfc3") },
+      uSulcus: { value: new THREE.Color("#544f53") },
+      uRim: { value: 0.20 },
+      uFacing: { value: -1 },
+      uGloss: { value: 0.0 },
+    }),
+    [],
+  );
 
   const frontMat = useMemo(() => {
     if (hasCurvature) {
-      const mat = new THREE.ShaderMaterial({
+      return new THREE.ShaderMaterial({
         vertexShader: CORTEX_VERT,
         fragmentShader: CORTEX_FRAG,
         uniforms: frontUniforms,
@@ -233,13 +271,11 @@ function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
         blending: THREE.NormalBlending,
         side: THREE.FrontSide,
       });
-      return mat;
     }
-    // Fallback: no curvature attribute
     return new THREE.MeshPhysicalMaterial({
       color: "#c2bfc3",
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.12,
       roughness: 0.35,
       metalness: 0.02,
       side: THREE.FrontSide,
@@ -249,7 +285,7 @@ function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
 
   const backMat = useMemo(() => {
     if (hasCurvature) {
-      const mat = new THREE.ShaderMaterial({
+      return new THREE.ShaderMaterial({
         vertexShader: CORTEX_VERT,
         fragmentShader: CORTEX_FRAG,
         uniforms: backUniforms,
@@ -258,12 +294,11 @@ function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
         blending: THREE.NormalBlending,
         side: THREE.BackSide,
       });
-      return mat;
     }
     return new THREE.MeshPhysicalMaterial({
       color: "#c2bfc3",
       transparent: true,
-      opacity: 0.08,
+      opacity: 0.06,
       roughness: 0.45,
       metalness: 0.02,
       side: THREE.BackSide,
@@ -281,13 +316,45 @@ function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
 
 /* ------------------------------------------------------------------ region surfaces */
 
-const REGION_RENDER: Record<number, { opacity: number; rim: number; gloss: number; renderBack: number; renderFront: number }> = {
-  2: { opacity: 0.38, rim: 0.28, gloss: 0.03, renderBack: 20, renderFront: 60 },   // ED (edema)
-  4: { opacity: 0.85, rim: 0.32, gloss: 0.03, renderBack: 30, renderFront: 50 },   // ET (enhancing)
-  1: { opacity: 0.96, rim: 0.18, gloss: 0.05, renderBack: 40, renderFront: 40 },   // NCR (core)
+const REGION_RENDER: Record<
+  SegmentationRegion,
+  {
+    opacity: number;
+    rim: number;
+    gloss: number;
+    renderBack: number;
+    renderFront: number;
+  }
+> = {
+  edema: { opacity: 0.62, rim: 0.28, gloss: 0.03, renderBack: 20, renderFront: 60 },
+  enhancing: { opacity: 0.85, rim: 0.32, gloss: 0.03, renderBack: 30, renderFront: 50 },
+  core: { opacity: 0.92, rim: 0.18, gloss: 0.05, renderBack: 40, renderFront: 40 },
 };
 
-function TumorRegion({ mesh }: { mesh: MeshData }) {
+interface TumorRegionProps {
+  mesh: MeshData;
+  region: SegmentationRegion;
+  viewMode: SegmentationViewMode;
+  targetOffset: THREE.Vector3;
+  originalTransform: { position: THREE.Vector3; rotation: THREE.Euler; scale: THREE.Vector3 };
+  isHovered: boolean;
+  onHover: (region: SegmentationRegion | null) => void;
+  onSelect: (region: SegmentationRegion) => void;
+}
+
+function TumorRegion({
+  mesh,
+  region,
+  viewMode,
+  targetOffset,
+  originalTransform,
+  isHovered,
+  onHover,
+  onSelect,
+}: TumorRegionProps) {
+  const groupRef = useRef<THREE.Group>(null);
+  const currentPos = useRef(originalTransform.position.clone());
+
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(mesh.vertices, 3));
@@ -298,39 +365,49 @@ function TumorRegion({ mesh }: { mesh: MeshData }) {
   }, [mesh]);
 
   const baseColor = REGION_CONFIG[mesh.label]?.color ?? "#888888";
-  const cfg = REGION_RENDER[mesh.label] ?? { opacity: 0.5, rim: 0.2, gloss: 0.03, renderBack: 25, renderFront: 55 };
+  const cfg = REGION_RENDER[region];
 
-  const frontUniforms = useMemo(() => ({
-    uColor: { value: new THREE.Color(baseColor) },
-    uOpacity: { value: cfg.opacity },
-    uRim: { value: cfg.rim },
-    uFacing: { value: 1 },
-    uGloss: { value: cfg.gloss },
-  }), [baseColor, cfg]);
+  const currentOpacity = useRef(cfg.opacity);
+  const currentEmissive = useRef(0);
 
-  const backUniforms = useMemo(() => ({
-    uColor: { value: new THREE.Color(baseColor) },
-    uOpacity: { value: cfg.opacity * 0.55 },
-    uRim: { value: cfg.rim * 0.4 },
-    uFacing: { value: -1 },
-    uGloss: { value: 0 },
-  }), [baseColor, cfg]);
+  const frontUniforms = useMemo(
+    () => ({
+      uColor: { value: new THREE.Color(baseColor) },
+      uOpacity: { value: cfg.opacity },
+      uRim: { value: cfg.rim },
+      uFacing: { value: 1 },
+      uGloss: { value: cfg.gloss },
+      uEmissive: { value: 0 },
+    }),
+    [baseColor, cfg],
+  );
+
+  const backUniforms = useMemo(
+    () => ({
+      uColor: { value: new THREE.Color(baseColor) },
+      uOpacity: { value: cfg.opacity * 0.55 },
+      uRim: { value: cfg.rim * 0.4 },
+      uFacing: { value: -1 },
+      uGloss: { value: 0 },
+      uEmissive: { value: 0 },
+    }),
+    [baseColor, cfg],
+  );
 
   const frontMat = useMemo(() => {
-    const mat = new THREE.ShaderMaterial({
+    return new THREE.ShaderMaterial({
       vertexShader: LESION_VERT,
       fragmentShader: LESION_FRAG,
       uniforms: frontUniforms,
       transparent: true,
-      depthWrite: mesh.label === 1 || mesh.label === 4, // Core and Enhancing write depth
+      depthWrite: mesh.label === 1 || mesh.label === 4,
       blending: THREE.NormalBlending,
       side: THREE.FrontSide,
     });
-    return mat;
   }, [frontUniforms, mesh.label]);
 
   const backMat = useMemo(() => {
-    const mat = new THREE.ShaderMaterial({
+    return new THREE.ShaderMaterial({
       vertexShader: LESION_VERT,
       fragmentShader: LESION_FRAG,
       uniforms: backUniforms,
@@ -339,14 +416,97 @@ function TumorRegion({ mesh }: { mesh: MeshData }) {
       blending: THREE.NormalBlending,
       side: THREE.BackSide,
     });
-    return mat;
   }, [backUniforms]);
 
+  // Pointer drag vs click discrimination
+  const pointerDownPos = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
+    pointerDownPos.current = { x: e.clientX, y: e.clientY };
+  };
+
+  const handlePointerUp = (e: ThreeEvent<PointerEvent>) => {
+    const dx = e.clientX - pointerDownPos.current.x;
+    const dy = e.clientY - pointerDownPos.current.y;
+    if (Math.hypot(dx, dy) <= 4) {
+      e.stopPropagation();
+      onSelect(region);
+    }
+  };
+
+  const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    onHover(region);
+    document.body.style.cursor = "pointer";
+  };
+
+  const handlePointerOut = () => {
+    onHover(null);
+    document.body.style.cursor = "auto";
+  };
+
+  useFrame((_, delta) => {
+    // 1. Position interpolation: smooth damp toward target position
+    currentPos.current.x = THREE.MathUtils.damp(currentPos.current.x, targetOffset.x, 6.5, delta);
+    currentPos.current.y = THREE.MathUtils.damp(currentPos.current.y, targetOffset.y, 6.5, delta);
+    currentPos.current.z = THREE.MathUtils.damp(currentPos.current.z, targetOffset.z, 6.5, delta);
+
+    if (groupRef.current) {
+      groupRef.current.position.copy(currentPos.current);
+    }
+
+    // 2. Opacity and Emissive interpolation
+    let targetOpacity = cfg.opacity;
+    let targetEmissive = 0.0;
+
+    const isIsolated = viewMode === `isolate-${region}`;
+    const isOtherIsolated = viewMode.startsWith("isolate-") && !isIsolated;
+
+    if (isIsolated) {
+      targetOpacity = Math.min(1.0, cfg.opacity * 1.15);
+      targetEmissive = isHovered ? 0.55 : 0.22;
+    } else if (isOtherIsolated) {
+      targetOpacity = 0.04;
+      targetEmissive = 0.0;
+    } else {
+      // "all" or "separate"
+      targetOpacity = isHovered ? Math.min(1.0, cfg.opacity * 1.25) : cfg.opacity;
+      targetEmissive = isHovered ? 0.45 : 0.0;
+    }
+
+    currentOpacity.current = THREE.MathUtils.damp(currentOpacity.current, targetOpacity, 7.5, delta);
+    currentEmissive.current = THREE.MathUtils.damp(
+      currentEmissive.current,
+      targetEmissive,
+      10.0,
+      delta,
+    );
+
+    frontUniforms.uOpacity.value = currentOpacity.current;
+    frontUniforms.uEmissive.value = currentEmissive.current;
+    backUniforms.uOpacity.value = currentOpacity.current * 0.55;
+    backUniforms.uEmissive.value = currentEmissive.current * 0.5;
+  });
+
+  useEffect(() => {
+    return () => {
+      document.body.style.cursor = "auto";
+    };
+  }, []);
+
   return (
-    <>
+    <group
+      ref={groupRef}
+      rotation={originalTransform.rotation}
+      scale={originalTransform.scale}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerOver={handlePointerOver}
+      onPointerOut={handlePointerOut}
+    >
       <mesh geometry={geometry} material={backMat} renderOrder={cfg.renderBack} />
       <mesh geometry={geometry} material={frontMat} renderOrder={cfg.renderFront} />
-    </>
+    </group>
   );
 }
 
@@ -373,18 +533,58 @@ useGLTF.preload(BRAIN_MODEL);
 
 /* ------------------------------------------------------------------ scene */
 
+/** Canonical fallback directions if dynamic vectors are degenerate */
+const FALLBACK_DIRECTIONS: Record<SegmentationRegion, THREE.Vector3> = {
+  edema: new THREE.Vector3(0.05, 0.95, 0.30).normalize(),
+  enhancing: new THREE.Vector3(0.90, 0.32, -0.30).normalize(),
+  core: new THREE.Vector3(-0.25, -0.85, 0.46).normalize(),
+};
+
+/** Relative separation magnitudes proportional to lesion size */
+const SEPARATION_FACTORS: Record<SegmentationRegion, number> = {
+  edema: 0.60,
+  enhancing: 0.40,
+  core: 0.25,
+};
+
+interface SceneContentProps {
+  meshes: MeshData[];
+  regionVisibility: RegionVisibilityType;
+  autoRotate: boolean;
+  viewMode: SegmentationViewMode;
+  hoveredRegion: SegmentationRegion | null;
+  onHover: (region: SegmentationRegion | null) => void;
+  onSelect: (region: SegmentationRegion) => void;
+  resetSignal: number;
+}
+
 function SceneContent({
   meshes,
   regionVisibility,
   autoRotate,
-}: {
-  meshes: MeshData[];
-  regionVisibility: RegionVisibilityType;
-  autoRotate: boolean;
-}) {
+  viewMode,
+  hoveredRegion,
+  onHover,
+  onSelect,
+  resetSignal,
+}: SceneContentProps) {
   const controlsRef = useRef(null);
   const groupRef = useRef<THREE.Group>(null);
   const [brainGeo, setBrainGeo] = useState<THREE.BufferGeometry | null>(null);
+
+  // Maintain explicit references to individual region meshes
+  const edemaMesh = useMemo(
+    () => meshes.find((m) => m.label === BRATS_LABELS.ED) ?? null,
+    [meshes],
+  );
+  const enhancingMesh = useMemo(
+    () => meshes.find((m) => m.label === BRATS_LABELS.ET) ?? null,
+    [meshes],
+  );
+  const coreMesh = useMemo(
+    () => meshes.find((m) => m.label === BRATS_LABELS.NCR) ?? null,
+    [meshes],
+  );
 
   const handleBrainLoaded = useCallback((geo: THREE.BufferGeometry) => {
     setBrainGeo(geo);
@@ -422,29 +622,146 @@ function SceneContent({
   // Scale factor: size tumor appropriately inside the brain
   const tumorScale = useMemo(() => {
     if (!brainGeo || tumorBounds.size === 0) return 1;
-    const targetSize = brainRadius * 0.95; // ~48% of brain diameter so it is clearly visible and prominent
+    const targetSize = brainRadius * 0.95;
     return targetSize / tumorBounds.size;
   }, [brainGeo, brainRadius, tumorBounds]);
+
+  // Compute bounding info and centroids for each region mesh
+  const regionGeometry = useMemo(() => {
+    const info: Partial<
+      Record<
+        SegmentationRegion,
+        { center: THREE.Vector3; size: THREE.Vector3; bounds: THREE.Box3; triangleCount: number }
+      >
+    > = {};
+
+    for (const m of meshes) {
+      const reg = BRATS_LABEL_TO_REGION[m.label];
+      if (!reg) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(m.vertices, 3));
+      geo.computeBoundingBox();
+      if (geo.boundingBox) {
+        const center = new THREE.Vector3();
+        geo.boundingBox.getCenter(center);
+        const size = new THREE.Vector3();
+        geo.boundingBox.getSize(size);
+        info[reg] = {
+          center,
+          size,
+          bounds: geo.boundingBox.clone(),
+          triangleCount: m.triangleCount,
+        };
+      }
+      geo.dispose();
+    }
+    return info;
+  }, [meshes]);
+
+  // Calculate dynamic geometry-based separation directions and offsets
+  const separationOffsets = useMemo(() => {
+    const offsets: Record<SegmentationRegion, THREE.Vector3> = {
+      edema: new THREE.Vector3(),
+      enhancing: new THREE.Vector3(),
+      core: new THREE.Vector3(),
+    };
+
+    const lesionCentroid = tumorBounds.center;
+    const lesionSize = tumorBounds.size;
+
+    for (const reg of ORDERED_REGIONS) {
+      const regInfo = regionGeometry[reg];
+      const fallback = FALLBACK_DIRECTIONS[reg];
+      const distance = lesionSize * SEPARATION_FACTORS[reg];
+
+      let dir: THREE.Vector3;
+      if (regInfo) {
+        const diff = regInfo.center.clone().sub(lesionCentroid);
+        const len = diff.length();
+        // If distance from lesion centroid is noticeable (> 5% of lesion size), base direction on geometry
+        if (len > 0.05 * lesionSize) {
+          dir = diff.normalize().lerp(fallback, 0.25).normalize();
+        } else {
+          dir = fallback.clone();
+        }
+      } else {
+        dir = fallback.clone();
+      }
+
+      offsets[reg] = dir.multiplyScalar(distance);
+    }
+
+    return offsets;
+  }, [tumorBounds, regionGeometry]);
+
+  // Preserved original transforms for each mesh
+  const originalTransforms = useRef<
+    Record<
+      SegmentationRegion,
+      { position: THREE.Vector3; rotation: THREE.Euler; scale: THREE.Vector3 }
+    >
+  >({
+    edema: {
+      position: new THREE.Vector3(0, 0, 0),
+      rotation: new THREE.Euler(0, 0, 0),
+      scale: new THREE.Vector3(1, 1, 1),
+    },
+    enhancing: {
+      position: new THREE.Vector3(0, 0, 0),
+      rotation: new THREE.Euler(0, 0, 0),
+      scale: new THREE.Vector3(1, 1, 1),
+    },
+    core: {
+      position: new THREE.Vector3(0, 0, 0),
+      rotation: new THREE.Euler(0, 0, 0),
+      scale: new THREE.Vector3(1, 1, 1),
+    },
+  });
+
+  const getTargetOffset = useCallback(
+    (reg: SegmentationRegion) => {
+      const orig = originalTransforms.current[reg].position;
+      if (viewMode === "separate") {
+        return orig.clone().add(separationOffsets[reg]);
+      }
+      return orig.clone();
+    },
+    [viewMode, separationOffsets],
+  );
 
   const { camera } = useThree();
   const cameraInitialized = useRef(false);
 
+  const resetCamera = useCallback(() => {
+    const dir = new THREE.Vector3(-1.35, 0.65, 1.55).normalize();
+    const dist = brainRadius * 2.15;
+    camera.position.copy(dir.multiplyScalar(dist));
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    if (controlsRef.current) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (controlsRef.current as any).target.set(0, 0, 0);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (controlsRef.current as any).update();
+    }
+  }, [brainRadius, camera]);
+
   useEffect(() => {
     if (brainGeo && !cameraInitialized.current) {
       cameraInitialized.current = true;
-      const dir = new THREE.Vector3(-1.35, 0.65, 1.55).normalize();
-      const dist = brainRadius * 2.15;
-      camera.position.copy(dir.multiplyScalar(dist));
-      camera.lookAt(0, 0, 0);
-      camera.updateProjectionMatrix();
-      if (controlsRef.current) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (controlsRef.current as any).target.set(0, 0, 0);
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (controlsRef.current as any).update();
-      }
+      resetCamera();
     }
-  }, [brainGeo, brainRadius, camera]);
+  }, [brainGeo, resetCamera]);
+
+  // Respond to reset signal
+  const isFirstRender = useRef(true);
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    resetCamera();
+  }, [resetSignal, resetCamera]);
 
   // Auto-rotation around brain center
   useFrame((_, delta) => {
@@ -469,13 +786,32 @@ function SceneContent({
             ]}
             scale={[tumorScale, tumorScale, tumorScale]}
           >
-            {meshes.map((mesh) => {
-              const visible = regionVisibility[mesh.label] ?? false;
-              if (!visible) return null;
+            {ORDERED_REGIONS.map((region) => {
+              const mesh =
+                region === "edema"
+                  ? edemaMesh
+                  : region === "enhancing"
+                    ? enhancingMesh
+                    : coreMesh;
+
+              if (!mesh) return null;
+
+              // Fallback to outer regionVisibility if in "all" mode
+              if (viewMode === "all" && regionVisibility[mesh.label] === false) {
+                return null;
+              }
+
               return (
                 <TumorRegion
-                  key={mesh.label}
+                  key={region}
                   mesh={mesh}
+                  region={region}
+                  viewMode={viewMode}
+                  targetOffset={getTargetOffset(region)}
+                  originalTransform={originalTransforms.current[region]}
+                  isHovered={hoveredRegion === region}
+                  onHover={onHover}
+                  onSelect={onSelect}
                 />
               );
             })}
@@ -505,7 +841,10 @@ export function Tumor3DViewer({
   error,
   onClose,
 }: Tumor3DViewerProps) {
+  const [viewMode, setViewMode] = useState<SegmentationViewMode>("all");
+  const [hoveredRegion, setHoveredRegion] = useState<SegmentationRegion | null>(null);
   const [autoRotate, setAutoRotate] = useState(true);
+  const [resetSignal, setResetSignal] = useState(0);
 
   const meshes = useMemo<MeshData[]>(() => {
     if (!segVolume) return [];
@@ -518,9 +857,57 @@ export function Tumor3DViewer({
 
   const hasMeshes = meshes.length > 0;
   const meshError =
-    error ?? (!loading && segVolume && !hasMeshes
+    error ??
+    (!loading && segVolume && !hasMeshes
       ? "Unable to generate 3D mesh. The segmentation may be empty."
       : null);
+
+  // Calculate volume cm³ for each sub-region from voxel counts
+  const regionVolumes = useMemo(() => {
+    if (!segVolume) return { edema: 0, enhancing: 0, core: 0 };
+    const [sx, sy, sz] = segVolume.spacing;
+    const voxelVolumeMm3 = sx * sy * sz;
+    let edemaVoxels = 0;
+    let enhancingVoxels = 0;
+    let coreVoxels = 0;
+    const data = segVolume.data;
+    for (let i = 0; i < data.length; i++) {
+      const rawVal = data[i];
+      if (rawVal === undefined) continue;
+      const val = Math.round(rawVal);
+      if (val === BRATS_LABELS.ED) edemaVoxels++;
+      else if (val === BRATS_LABELS.ET) enhancingVoxels++;
+      else if (val === BRATS_LABELS.NCR) coreVoxels++;
+    }
+    return {
+      edema: Number(((edemaVoxels * voxelVolumeMm3) / 1000).toFixed(1)),
+      enhancing: Number(((enhancingVoxels * voxelVolumeMm3) / 1000).toFixed(1)),
+      core: Number(((coreVoxels * voxelVolumeMm3) / 1000).toFixed(1)),
+    };
+  }, [segVolume]);
+
+  // Triangle count for each region mesh
+  const meshTriangleCounts = useMemo(() => {
+    const counts: Record<SegmentationRegion, number> = { edema: 0, enhancing: 0, core: 0 };
+    for (const m of meshes) {
+      const reg = BRATS_LABEL_TO_REGION[m.label];
+      if (reg) counts[reg] = m.triangleCount;
+    }
+    return counts;
+  }, [meshes]);
+
+  const handleSelectRegion = useCallback((region: SegmentationRegion) => {
+    setViewMode((prev) =>
+      prev === `isolate-${region}` ? "all" : (`isolate-${region}` as SegmentationViewMode),
+    );
+  }, []);
+
+  const handleReset = useCallback(() => {
+    setViewMode("all");
+    setHoveredRegion(null);
+    setAutoRotate(true);
+    setResetSignal((s) => s + 1);
+  }, []);
 
   return (
     <div className="viewer-3d-container">
@@ -531,6 +918,39 @@ export function Tumor3DViewer({
           <h2 className="viewer-3d-title">3D Segmentation Mesh</h2>
         </div>
         <div className="viewer-3d-actions">
+          <div
+            className="viewer-3d-mode-controls"
+            role="group"
+            aria-label="3D visualization modes"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode("all")}
+              className={`viewer-3d-chip ${viewMode === "all" ? "active" : ""}`}
+              aria-pressed={viewMode === "all"}
+              title="Show all regions in anatomical configuration"
+            >
+              ALL
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode((m) => (m === "separate" ? "all" : "separate"))}
+              className={`viewer-3d-chip ${viewMode === "separate" ? "active" : ""}`}
+              aria-pressed={viewMode === "separate"}
+              title="Spatially separate tumor sub-regions"
+            >
+              SEPARATE
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="viewer-3d-chip"
+              title="Reset view mode, transforms, and camera"
+            >
+              RESET
+            </button>
+          </div>
+
           <button
             onClick={() => setAutoRotate((v) => !v)}
             className={`viewer-3d-rotate-btn ${autoRotate ? "active" : ""}`}
@@ -549,31 +969,53 @@ export function Tumor3DViewer({
         </div>
       </div>
 
-      {/* Region legend */}
-      <div className="viewer-3d-legend">
-        {FOREGROUND_LABELS.map((label) => {
+      {/* Interactive Region Legend */}
+      <div className="viewer-3d-legend" role="group" aria-label="Sub-region controls">
+        {ORDERED_REGIONS.map((region) => {
+          const label = REGION_TO_BRATS_LABEL[region];
           const cfg = REGION_CONFIG[label];
           if (!cfg) return null;
-          const visible = regionVisibility[label] ?? false;
+          const isIsolated = viewMode === `isolate-${region}`;
+          const isDimmed = viewMode.startsWith("isolate-") && !isIsolated;
+          const isHovered = hoveredRegion === region;
+          const meshPresent = meshes.some((m) => m.label === label);
+
           return (
-            <div
-              key={label}
-              className={`viewer-3d-legend-item ${visible ? "visible" : ""}`}
+            <button
+              key={region}
+              type="button"
+              disabled={!meshPresent}
+              onClick={() => handleSelectRegion(region)}
+              onMouseEnter={() => setHoveredRegion(region)}
+              onMouseLeave={() => setHoveredRegion(null)}
+              className={`viewer-3d-legend-btn ${
+                isIsolated ? "isolated" : isDimmed ? "dimmed" : ""
+              }`}
+              aria-pressed={isIsolated}
+              title={
+                meshPresent
+                  ? `Click to ${isIsolated ? "show all sub-regions" : `isolate ${cfg.name}`}`
+                  : `${cfg.name} (not present in volume)`
+              }
             >
               <span
                 className="viewer-3d-legend-dot"
-                style={{ backgroundColor: cfg.color, boxShadow: visible ? `0 0 6px ${cfg.color}88` : "none" }}
+                style={{
+                  backgroundColor: cfg.color,
+                  boxShadow: isIsolated || isHovered ? `0 0 8px ${cfg.color}` : "none",
+                }}
               />
-              <span className="viewer-3d-legend-name">{cfg.name}</span>
-            </div>
+              <span className="viewer-3d-legend-name">{cfg.name.toUpperCase()}</span>
+              {isIsolated && <span className="viewer-3d-legend-badge">ISOLATED</span>}
+            </button>
           );
         })}
         <span className="viewer-3d-legend-hint">
-          Drag to orbit · Scroll to zoom · Right-click to pan
+          Click region to isolate · Drag to orbit · Scroll to zoom
         </span>
       </div>
 
-      {/* 3D Canvas */}
+      {/* 3D Canvas Area */}
       <div className="viewer-3d-canvas-area" style={{ height: 520 }}>
         {loading && (
           <div className="viewer-3d-overlay">
@@ -589,6 +1031,35 @@ export function Tumor3DViewer({
             <p className="viewer-3d-overlay-sub">The 2D viewer remains available.</p>
           </div>
         )}
+
+        {/* Hover metadata HUD card */}
+        {hoveredRegion && (() => {
+          const hoveredCfg = REGION_CONFIG[REGION_TO_BRATS_LABEL[hoveredRegion]];
+          const color = hoveredCfg?.color ?? "#888888";
+          const name = hoveredCfg?.name.toUpperCase() ?? "";
+          return (
+            <div className="viewer-3d-hover-card" role="status">
+              <span
+                className="viewer-3d-hover-dot"
+                style={{ backgroundColor: color }}
+              />
+              <div className="viewer-3d-hover-info">
+                <div className="viewer-3d-hover-header">
+                  <span className="viewer-3d-hover-title">{name}</span>
+                  {viewMode === `isolate-${hoveredRegion}` && (
+                    <span className="viewer-3d-hover-badge">ISOLATED</span>
+                  )}
+                </div>
+                <span className="viewer-3d-hover-meta">
+                  {regionVolumes[hoveredRegion] > 0
+                    ? `${regionVolumes[hoveredRegion]} cm³ · `
+                    : ""}
+                  {meshTriangleCounts[hoveredRegion].toLocaleString()} triangles
+                </span>
+              </div>
+            </div>
+          );
+        })()}
 
         {hasMeshes && !loading && (
           <Canvas
@@ -612,6 +1083,11 @@ export function Tumor3DViewer({
                 meshes={meshes}
                 regionVisibility={regionVisibility}
                 autoRotate={autoRotate}
+                viewMode={viewMode}
+                hoveredRegion={hoveredRegion}
+                onHover={setHoveredRegion}
+                onSelect={handleSelectRegion}
+                resetSignal={resetSignal}
               />
             </Suspense>
           </Canvas>

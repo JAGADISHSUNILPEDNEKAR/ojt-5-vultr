@@ -256,6 +256,45 @@ body {
   gap: 8px;
 }
 
+.viewer-3d-mode-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(100, 116, 139, 0.1);
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid rgba(100, 116, 139, 0.2);
+}
+
+.viewer-3d-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 4px;
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: #475569;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: all 0.15s ease;
+  cursor: pointer;
+}
+.viewer-3d-chip:hover {
+  color: #1e293b;
+  background: rgba(255, 255, 255, 0.6);
+  border-color: rgba(100, 116, 139, 0.25);
+}
+.viewer-3d-chip.active {
+  background: #ffffff;
+  border-color: rgba(15, 118, 110, 0.4);
+  color: #0f766e;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
 .viewer-3d-rotate-btn {
   display: flex;
   align-items: center;
@@ -300,10 +339,52 @@ body {
 .viewer-3d-legend {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 8px 16px;
+  gap: 8px;
+  padding: 6px 16px;
   border-bottom: 1px solid rgba(100, 120, 130, 0.1);
   background: #fafbfc;
+  flex-wrap: wrap;
+}
+
+.viewer-3d-legend-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+.viewer-3d-legend-btn:hover:not(:disabled) {
+  background: rgba(100, 116, 139, 0.08);
+  border-color: rgba(100, 116, 139, 0.25);
+}
+.viewer-3d-legend-btn.isolated {
+  background: #ffffff;
+  border-color: rgba(100, 116, 139, 0.35);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+.viewer-3d-legend-btn.dimmed {
+  opacity: 0.4;
+}
+.viewer-3d-legend-btn:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+.viewer-3d-legend-badge {
+  padding: 1px 5px;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-weight: 600;
+  border-radius: 3px;
+  background: #0f766e;
+  color: #ffffff;
+  margin-left: 2px;
 }
 
 .viewer-3d-legend-item {
@@ -339,6 +420,82 @@ body {
   color: #94a3b8;
   font-family: 'DM Mono', ui-monospace, monospace;
   letter-spacing: 0.04em;
+}
+
+.viewer-3d-hover-card {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  z-index: 5;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  animation: viewerFadeIn 0.15s ease-out;
+}
+
+.viewer-3d-hover-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.viewer-3d-hover-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.viewer-3d-hover-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.viewer-3d-hover-title {
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #f8fafc;
+}
+
+.viewer-3d-hover-badge {
+  padding: 1px 4px;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-weight: 600;
+  border-radius: 3px;
+  background: #0d9488;
+  color: #ffffff;
+}
+
+.viewer-3d-hover-meta {
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+
+@keyframes viewerFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .viewer-3d-canvas-area {
