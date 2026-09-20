@@ -1,13 +1,23 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, useMemo } from "react";
 import { Loader2, AlertTriangle, Maximize } from "lucide-react";
 
-import type { NiftiVolume, PlaneId, RegionVisibility } from "../../types/viewer";
+import type {
+  NiftiVolume,
+  PlaneId,
+  RegionVisibility,
+  SegmentationViewMode,
+} from "../../types/viewer";
+import { REGION_CONFIG } from "../../types/viewer";
 import {
+  adjustDisplayWindow,
   extractSlice,
+  getVolumeAlignmentIssue,
   normalizeToGrayscale,
   compositeSlice,
   PLANE_AXIS,
+  type PlaneCrosshair,
 } from "../../lib/sliceExtraction";
+import { extractSegmentationContours } from "../../lib/segmentationContours";
 import { useCanvasZoomPan } from "../../hooks/useCanvasZoomPan";
 
 interface PlaneViewProps {
@@ -31,6 +41,13 @@ interface PlaneViewProps {
   overlayOpacity: number;
   /** Per-region visibility. */
   regionVisibility: RegionVisibility;
+  /** Whether to show fill + contours, contours only, or the label mask. */
+  viewMode: SegmentationViewMode;
+  /** Display-only image window controls. */
+  brightness: number;
+  contrast: number;
+  /** Voxel-space intersection with the other two selected planes. */
+  crosshair: PlaneCrosshair;
   /** Called when user clicks on the canvas to set crosshair. */
   onCrosshairClick?: (plane: PlaneId, xFrac: number, yFrac: number) => void;
   /** Whether this plane currently receives KeyJ / KeyL slice steps. */
@@ -47,9 +64,9 @@ const PLANE_LABELS: Record<PlaneId, string> = {
 
 /** Orientation corner labels for each plane: [topLeft, topRight, bottomLeft, bottomRight] */
 const ORIENTATION_LABELS: Record<PlaneId, [string, string, string, string]> = {
-  axial: ["A", "R", "P", "L"],
-  coronal: ["S", "R", "I", "L"],
-  sagittal: ["S", "A", "I", "P"],
+  axial: ["P", "R", "A", "L"],
+  coronal: ["I", "R", "S", "L"],
+  sagittal: ["I", "A", "S", "P"],
 };
 
 /** Accent color per plane for visual differentiation */
@@ -70,6 +87,10 @@ export function PlaneView({
   overlayVisible,
   overlayOpacity,
   regionVisibility,
+  viewMode,
+  brightness,
+  contrast,
+  crosshair,
   onCrosshairClick,
   active = false,
   onActivate,
@@ -85,41 +106,112 @@ export function PlaneView({
     transformStyle,
     getFractionsFromClick,
   } = useCanvasZoomPan();
+  const accent = PLANE_ACCENT[plane];
+  const orientLabels = ORIENTATION_LABELS[plane];
+
+  // Expensive source extraction and marching-squares geometry are cached until
+  // a volume, plane, or slice changes. Opacity/window changes reuse this data.
+  const sourceSlice = useMemo(() => {
+    if (!mriVolume) return null;
+
+    const axis = PLANE_AXIS[plane];
+    const mriSlice = extractSlice(mriVolume, axis, sliceIndex);
+    const alignmentIssue = segVolume
+      ? getVolumeAlignmentIssue(mriVolume, segVolume)
+      : null;
+    const segSlice = segVolume && !alignmentIssue
+      ? extractSlice(segVolume, axis, sliceIndex)
+      : null;
+
+    return {
+      mriSlice,
+      grayPixels: normalizeToGrayscale(mriSlice.values),
+      segValues: segSlice?.values ?? null,
+      contours: segSlice
+        ? extractSegmentationContours(segSlice.values, segSlice.width, segSlice.height)
+        : null,
+      alignmentIssue,
+    };
+  }, [mriVolume, segVolume, plane, sliceIndex]);
+
+  const displayPixels = useMemo(
+    () => sourceSlice
+      ? adjustDisplayWindow(sourceSlice.grayPixels, brightness, contrast)
+      : null,
+    [sourceSlice, brightness, contrast],
+  );
 
   const renderSlice = useCallback(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !mriVolume) return;
+    if (!canvas || !sourceSlice || !displayPixels) return;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const axis = PLANE_AXIS[plane];
-    const mriSlice = extractSlice(mriVolume, axis, sliceIndex);
-    const grayPixels = normalizeToGrayscale(mriSlice.values);
-
-    // Extract segmentation slice if available
-    let segValues: Float32Array | null = null;
-    if (segVolume) {
-      const segSlice = extractSlice(segVolume, axis, sliceIndex);
-      segValues = segSlice.values;
-    }
-
-    // Composite MRI + overlay
     const imageData = compositeSlice(
-      grayPixels,
-      segValues,
-      mriSlice.width,
-      mriSlice.height,
+      displayPixels,
+      sourceSlice.segValues,
+      sourceSlice.mriSlice.width,
+      sourceSlice.mriSlice.height,
       regionVisibility,
       overlayOpacity,
       overlayVisible,
+      viewMode,
     );
 
     // Size canvas to match slice dimensions
-    canvas.width = mriSlice.width;
-    canvas.height = mriSlice.height;
+    canvas.width = sourceSlice.mriSlice.width;
+    canvas.height = sourceSlice.mriSlice.height;
+    ctx.imageSmoothingEnabled = true;
     ctx.putImageData(imageData, 0, 0);
-  }, [mriVolume, segVolume, plane, sliceIndex, overlayVisible, overlayOpacity, regionVisibility]);
+
+    // The contour is traced from label voxels with marching squares, never an
+    // SVG primitive or a hand-authored lesion geometry.
+    if (overlayVisible && sourceSlice.contours) {
+      ctx.lineWidth = 1.25;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      for (const [labelText, segments] of Object.entries(sourceSlice.contours)) {
+        const label = Number(labelText);
+        const cfg = REGION_CONFIG[label];
+        if (!cfg || !regionVisibility[label] || segments.length === 0) continue;
+
+        ctx.strokeStyle = cfg.color;
+        ctx.globalAlpha = viewMode === "mask" ? 1 : 0.92;
+        ctx.beginPath();
+        for (const segment of segments) {
+          ctx.moveTo(segment.x1, segment.y1);
+          ctx.lineTo(segment.x2, segment.y2);
+        }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Draw the crosshair in the same voxel coordinate system as the MRI and
+    // segmentation. It therefore remains correct after zoom/pan transforms.
+    const x = crosshair.xFraction * (canvas.width - 1);
+    const y = crosshair.yFraction * (canvas.height - 1);
+    ctx.strokeStyle = `${accent}66`;
+    ctx.lineWidth = 0.75;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, canvas.height);
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }, [
+    sourceSlice,
+    displayPixels,
+    regionVisibility,
+    overlayOpacity,
+    overlayVisible,
+    viewMode,
+    crosshair,
+    accent,
+  ]);
 
   useEffect(() => {
     renderSlice();
@@ -139,16 +231,13 @@ export function PlaneView({
     onCrosshairClick(plane, clampedX, clampedY);
   };
 
-  const accent = PLANE_ACCENT[plane];
-  const orientLabels = ORIENTATION_LABELS[plane];
-
   return (
     <div
       className="viewer-plane-card"
       style={{
         "--plane-accent": accent,
-        borderColor: active ? accent : "rgba(100, 120, 130, 0.2)",
-        boxShadow: active ? `0 0 20px ${accent}33, 0 0 40px ${accent}11` : "0 2px 12px rgba(0,0,0,0.15)",
+        borderColor: active ? `${accent}99` : "rgba(148, 163, 184, 0.24)",
+        boxShadow: active ? `0 0 0 1px ${accent}22` : "none",
       } as React.CSSProperties}
     >
       {/* Header */}
@@ -195,10 +284,6 @@ export function PlaneView({
         <span className="viewer-orient viewer-orient-bottom">{orientLabels[2]}</span>
         <span className="viewer-orient viewer-orient-left">{orientLabels[3]}</span>
 
-        {/* Crosshair lines */}
-        <div className="viewer-crosshair-h" style={{ borderColor: `${accent}33` }} />
-        <div className="viewer-crosshair-v" style={{ borderColor: `${accent}33` }} />
-
         {loading && (
           <div className="viewer-plane-loading">
             <Loader2 className="h-6 w-6 animate-spin" style={{ color: accent }} aria-hidden="true" />
@@ -223,11 +308,15 @@ export function PlaneView({
           <canvas
             ref={canvasRef}
             className="h-full w-full cursor-crosshair object-contain pointer-events-none"
-            style={{ imageRendering: "pixelated" }}
             aria-label={`${PLANE_LABELS[plane]} MRI slice ${sliceIndex + 1} of ${totalSlices}`}
           />
         </div>
       </div>
+      {sourceSlice?.alignmentIssue && (
+        <p className="viewer-plane-alignment-warning" role="status">
+          Overlay withheld: {sourceSlice.alignmentIssue}
+        </p>
+      )}
     </div>
   );
 }

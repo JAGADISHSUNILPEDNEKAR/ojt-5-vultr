@@ -6,6 +6,7 @@ import type {
   Modality,
   NiftiVolume,
   PlaneId,
+  SegmentationViewMode,
   SliceState,
   ViewerState,
 } from "../types/viewer";
@@ -13,7 +14,7 @@ import { defaultRegionVisibility } from "../types/viewer";
 import { loadNiftiFromUrl } from "../lib/nifti";
 import { fetchCase, fetchJob } from "../lib/api";
 import type { CaseResponse, JobStatusResponse } from "../types/api";
-import { getSliceCount, PLANE_AXIS } from "../lib/sliceExtraction";
+import { getPlaneCrosshair, getSliceCount, PLANE_AXIS } from "../lib/sliceExtraction";
 import { useSliceKeyboard } from "../hooks/useSliceKeyboard";
 
 import { ViewerToolbar } from "../components/viewer/ViewerToolbar";
@@ -23,6 +24,7 @@ import { ModalitySelector } from "../components/viewer/ModalitySelector";
 import { PlaneView } from "../components/viewer/PlaneView";
 import { SliceControls } from "../components/viewer/SliceControls";
 import { OverlayControls } from "../components/viewer/OverlayControls";
+import { ImageControls } from "../components/viewer/ImageControls";
 import { RegionVisibility } from "../components/viewer/RegionVisibility";
 import { Tumor3DViewer } from "../components/viewer/Tumor3DViewer";
 
@@ -64,7 +66,10 @@ export function ViewerPage() {
     segVolume: null,
     slices: defaultSlices(),
     overlayVisible: true,
-    overlayOpacity: 0.6,
+    overlayOpacity: 0.38,
+    segmentationViewMode: "overlay",
+    brightness: 0,
+    contrast: 1,
     regionVisibility: defaultRegionVisibility(),
     show3D: false,
   });
@@ -196,6 +201,18 @@ export function ViewerPage() {
 
   const handleOpacityChange = useCallback((opacity: number) => {
     setState((prev) => ({ ...prev, overlayOpacity: opacity }));
+  }, []);
+
+  const handleViewModeChange = useCallback((segmentationViewMode: SegmentationViewMode) => {
+    setState((prev) => ({ ...prev, segmentationViewMode }));
+  }, []);
+
+  const handleBrightnessChange = useCallback((brightness: number) => {
+    setState((prev) => ({ ...prev, brightness }));
+  }, []);
+
+  const handleContrastChange = useCallback((contrast: number) => {
+    setState((prev) => ({ ...prev, contrast }));
   }, []);
 
   const handleToggleRegion = useCallback((label: number) => {
@@ -350,7 +367,7 @@ export function ViewerPage() {
         />
 
         {/* Controls row: modality + overlay */}
-        <div className="grid gap-6 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-2">
+        <div className="grid gap-6 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-3">
           <ModalitySelector
             value={state.modality}
             onChange={handleModalityChange}
@@ -361,6 +378,14 @@ export function ViewerPage() {
             onToggleOverlay={handleToggleOverlay}
             overlayOpacity={state.overlayOpacity}
             onOpacityChange={handleOpacityChange}
+            viewMode={state.segmentationViewMode}
+            onViewModeChange={handleViewModeChange}
+          />
+          <ImageControls
+            brightness={state.brightness}
+            contrast={state.contrast}
+            onBrightnessChange={handleBrightnessChange}
+            onContrastChange={handleContrastChange}
           />
         </div>
 
@@ -388,6 +413,16 @@ export function ViewerPage() {
         {/* Three planes */}
         {state.mriVolume && (
           <>
+            {/* Legend and class toggles use the same centralized colors as the canvas. */}
+            <div className="rounded-lg border border-slate-200 bg-white p-4">
+              <RegionVisibility
+                visibility={state.regionVisibility}
+                onToggle={handleToggleRegion}
+                onShowAll={handleShowAll}
+                onHideAll={handleHideAll}
+              />
+            </div>
+
             <div className="grid gap-4 md:grid-cols-3">
               {(["axial", "coronal", "sagittal"] as PlaneId[]).map((plane) => (
                 <PlaneView
@@ -404,6 +439,10 @@ export function ViewerPage() {
                   overlayVisible={state.overlayVisible}
                   overlayOpacity={state.overlayOpacity}
                   regionVisibility={state.regionVisibility}
+                  viewMode={state.segmentationViewMode}
+                  brightness={state.brightness}
+                  contrast={state.contrast}
+                  crosshair={getPlaneCrosshair(plane, state.slices, state.mriVolume!.shape)}
                   onCrosshairClick={handleCrosshairClick}
                 />
               ))}
@@ -416,16 +455,6 @@ export function ViewerPage() {
                 onSliceChange={handleSliceChange}
                 activePlane={activePlane}
                 onActivePlaneChange={setActivePlane}
-              />
-            </div>
-
-            {/* Region visibility */}
-            <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <RegionVisibility
-                visibility={state.regionVisibility}
-                onToggle={handleToggleRegion}
-                onShowAll={handleShowAll}
-                onHideAll={handleHideAll}
               />
             </div>
 

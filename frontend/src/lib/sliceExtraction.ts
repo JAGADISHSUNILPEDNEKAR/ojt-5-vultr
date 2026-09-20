@@ -14,7 +14,7 @@
  * All three functions delegate to extractSlice() to avoid duplicated logic.
  */
 
-import type { NiftiVolume } from "../types/viewer";
+import type { NiftiVolume, PlaneId, SegmentationViewMode } from "../types/viewer";
 import { type RegionConfig, REGION_CONFIG } from "../types/viewer";
 import type { RegionVisibility } from "../types/viewer";
 
@@ -107,13 +107,77 @@ export function getSliceCount(volume: NiftiVolume, axis: 0 | 1 | 2): number {
 
 // ─── Plane axis mapping ──────────────────────────────────────────────────────
 
-import type { PlaneId } from "../types/viewer";
-
 export const PLANE_AXIS: Record<PlaneId, 0 | 1 | 2> = {
   sagittal: 0,
   coronal: 1,
   axial: 2,
 };
+
+/** A crosshair position expressed in the coordinate system of a rendered slice. */
+export interface PlaneCrosshair {
+  xFraction: number;
+  yFraction: number;
+}
+
+/**
+ * Return the intersection of the three selected orthogonal slices for one
+ * viewport. Values derive from voxel indices, not CSS offsets.
+ */
+export function getPlaneCrosshair(
+  plane: PlaneId,
+  slices: Record<PlaneId, { index: number }>,
+  shape: [number, number, number],
+): PlaneCrosshair {
+  const [d0, d1, d2] = shape;
+  const fraction = (index: number, size: number) =>
+    size <= 1 ? 0.5 : Math.max(0, Math.min(1, index / (size - 1)));
+
+  switch (plane) {
+    case "axial":
+      return {
+        xFraction: fraction(slices.sagittal.index, d0),
+        yFraction: fraction(slices.coronal.index, d1),
+      };
+    case "coronal":
+      return {
+        xFraction: fraction(slices.sagittal.index, d0),
+        yFraction: fraction(slices.axial.index, d2),
+      };
+    case "sagittal":
+      return {
+        xFraction: fraction(slices.coronal.index, d1),
+        yFraction: fraction(slices.axial.index, d2),
+      };
+  }
+}
+
+/**
+ * The viewer never guesses an overlay transform. Segmentation is rendered only
+ * when its voxel grid and affine match the selected MRI volume.
+ */
+export function getVolumeAlignmentIssue(
+  mri: NiftiVolume,
+  segmentation: NiftiVolume,
+): string | null {
+  if (mri.shape.some((size, axis) => size !== segmentation.shape[axis])) {
+    return "Segmentation grid does not match the MRI dimensions.";
+  }
+
+  const approximatelyEqual = (a: number, b: number) =>
+    Math.abs(a - b) <= 1e-4 + 1e-5 * Math.max(Math.abs(a), Math.abs(b));
+
+  if (!mri.spacing.every((value, axis) => approximatelyEqual(value, segmentation.spacing[axis]!))) {
+    return "Segmentation voxel spacing does not match the MRI.";
+  }
+
+  for (let index = 0; index < 16; index += 1) {
+    if (!approximatelyEqual(mri.affine[index] ?? 0, segmentation.affine[index] ?? 0)) {
+      return "Segmentation affine/orientation does not match the MRI.";
+    }
+  }
+
+  return null;
+}
 
 // ─── Normalization ───────────────────────────────────────────────────────────
 
@@ -167,6 +231,24 @@ export function normalizeToGrayscale(
   return result;
 }
 
+/** Apply minimal display-only brightness and contrast adjustments. */
+export function adjustDisplayWindow(
+  grayPixels: Uint8Array,
+  brightness: number,
+  contrast: number,
+): Uint8Array {
+  const adjusted = new Uint8Array(grayPixels.length);
+  const safeBrightness = Math.max(-1, Math.min(1, brightness));
+  const safeContrast = Math.max(0.25, Math.min(2.5, contrast));
+
+  for (let index = 0; index < grayPixels.length; index += 1) {
+    const value = ((grayPixels[index] ?? 0) - 128) * safeContrast + 128 + safeBrightness * 128;
+    adjusted[index] = Math.round(Math.max(0, Math.min(255, value)));
+  }
+
+  return adjusted;
+}
+
 // ─── Segmentation overlay ────────────────────────────────────────────────────
 
 /**
@@ -189,6 +271,7 @@ export function compositeSlice(
   regions: RegionVisibility,
   opacity: number,
   showOverlay: boolean,
+  viewMode: SegmentationViewMode = "overlay",
 ): ImageData {
   const imageData = new ImageData(width, height);
   const rgba = imageData.data;
@@ -198,10 +281,11 @@ export function compositeSlice(
     const gray = grayPixels[i] ?? 0;
     const off = i * 4;
 
-    // Base MRI grayscale
-    rgba[off] = gray;
-    rgba[off + 1] = gray;
-    rgba[off + 2] = gray;
+    // Mask mode intentionally suppresses MRI pixels; the source volume stays untouched.
+    const base = viewMode === "mask" ? 15 : gray;
+    rgba[off] = base;
+    rgba[off + 1] = base;
+    rgba[off + 2] = base;
     rgba[off + 3] = 255;
 
     // Overlay segmentation
@@ -209,11 +293,13 @@ export function compositeSlice(
       const label = Math.round(segValues[i] ?? 0);
       if (label > 0 && regions[label]) {
         const cfg: RegionConfig | undefined = REGION_CONFIG[label];
-        if (cfg) {
-          const a = opacity;
-          rgba[off] = Math.round(gray * (1 - a) + cfg.rgba[0] * a);
-          rgba[off + 1] = Math.round(gray * (1 - a) + cfg.rgba[1] * a);
-          rgba[off + 2] = Math.round(gray * (1 - a) + cfg.rgba[2] * a);
+        if (cfg && viewMode !== "contour") {
+          const a = viewMode === "mask"
+            ? Math.max(0.72, opacity)
+            : opacity;
+          rgba[off] = Math.round(base * (1 - a) + cfg.rgba[0] * a);
+          rgba[off + 1] = Math.round(base * (1 - a) + cfg.rgba[1] * a);
+          rgba[off + 2] = Math.round(base * (1 - a) + cfg.rgba[2] * a);
         }
       }
     }

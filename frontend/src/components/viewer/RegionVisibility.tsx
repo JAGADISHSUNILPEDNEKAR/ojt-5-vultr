@@ -21,7 +21,7 @@ export function RegionVisibility({
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-500">
-          Region Visibility
+          Segmentation legend <span className="sr-only">and region visibility</span>
         </h3>
         <div className="flex gap-2">
           <button
@@ -41,7 +41,7 @@ export function RegionVisibility({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
         {FOREGROUND_LABELS.map((label) => {
           const cfg = REGION_CONFIG[label];
           if (!cfg) return null;

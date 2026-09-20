@@ -1,8 +1,12 @@
+import type { SegmentationViewMode } from "../../types/viewer";
+
 interface OverlayControlsProps {
   overlayVisible: boolean;
   onToggleOverlay: () => void;
   overlayOpacity: number;
   onOpacityChange: (opacity: number) => void;
+  viewMode: SegmentationViewMode;
+  onViewModeChange: (mode: SegmentationViewMode) => void;
 }
 
 export function OverlayControls({
@@ -10,13 +14,15 @@ export function OverlayControls({
   onToggleOverlay,
   overlayOpacity,
   onOpacityChange,
+  viewMode,
+  onViewModeChange,
 }: OverlayControlsProps) {
   const percentValue = Math.round(overlayOpacity * 100);
 
   return (
     <div className="space-y-3">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-500">
-        Segmentation Overlay
+        Segmentation
       </h3>
 
       <div className="flex items-center gap-3">
@@ -65,6 +71,31 @@ export function OverlayControls({
         <span className="w-12 text-right font-mono text-xs tabular-nums text-ink-500">
           {percentValue}%
         </span>
+      </div>
+
+      <div className="flex items-center gap-2" aria-label="Segmentation view mode">
+        <span className="w-20 text-right text-sm font-medium text-ink-700">View</span>
+        <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
+          {([
+            ["overlay", "Overlay"],
+            ["contour", "Contour"],
+            ["mask", "Mask"],
+          ] as const).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => onViewModeChange(mode)}
+              aria-pressed={viewMode === mode}
+              className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
+                viewMode === mode
+                  ? "bg-white text-ink-900 shadow-sm"
+                  : "text-ink-500 hover:text-ink-800"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

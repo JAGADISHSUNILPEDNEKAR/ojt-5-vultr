@@ -56,8 +56,11 @@ export interface SliceState {
 /** BraTS segmentation label values. */
 export const BRATS_LABELS = {
   BACKGROUND: 0,
+  /** Necrotic/non-enhancing core. BraTS stores this as 1, not 3. */
   NCR: 1,
+  /** Peritumoral edema. BraTS stores this as 2. */
   ED: 2,
+  /** Enhancing tumor. BraTS stores this as 4, not 3. */
   ET: 4,
 } as const;
 
@@ -81,33 +84,36 @@ export interface RegionConfig {
  */
 export const REGION_CONFIG: Record<number, RegionConfig> = {
   [BRATS_LABELS.NCR]: {
-    name: "NCR",
-    fullName: "Necrotic / Non-Enhancing Tumor Core",
-    color: "#e74c3c",
-    rgba: [231, 76, 60, 255],
+    name: "Tumor core",
+    fullName: "Necrotic / non-enhancing core (BraTS NCR)",
+    color: "#E76F51",
+    rgba: [231, 111, 81, 255],
     label: BRATS_LABELS.NCR,
   },
   [BRATS_LABELS.ED]: {
-    name: "ED",
-    fullName: "Peritumoral Edema",
-    color: "#2ecc71",
-    rgba: [46, 204, 113, 255],
+    name: "Edema",
+    fullName: "Peritumoral edema (BraTS ED)",
+    color: "#F4C95D",
+    rgba: [244, 201, 93, 255],
     label: BRATS_LABELS.ED,
   },
   [BRATS_LABELS.ET]: {
-    name: "ET",
-    fullName: "Enhancing Tumor",
-    color: "#f1c40f",
-    rgba: [241, 196, 15, 255],
+    name: "Enhancing tumor",
+    fullName: "Enhancing tumor (BraTS ET)",
+    color: "#E56B9F",
+    rgba: [229, 107, 159, 255],
     label: BRATS_LABELS.ET,
   },
 };
 
-/** Foreground label values (everything except background). */
-export const FOREGROUND_LABELS = [BRATS_LABELS.NCR, BRATS_LABELS.ED, BRATS_LABELS.ET] as const;
+/** Foreground labels in the clinical legend/rendering order. */
+export const FOREGROUND_LABELS = [BRATS_LABELS.ED, BRATS_LABELS.ET, BRATS_LABELS.NCR] as const;
 
 /** Per-region visibility state. */
 export type RegionVisibility = Record<number, boolean>;
+
+/** How a voxel-derived segmentation is shown over the MRI. */
+export type SegmentationViewMode = "overlay" | "contour" | "mask";
 
 // ─── 3D Mesh ─────────────────────────────────────────────────────────────────
 
@@ -168,6 +174,13 @@ export interface ViewerState {
 
   /** Overlay opacity 0–1. */
   overlayOpacity: number;
+
+  /** Overlay, contour-only, or mask-only display. */
+  segmentationViewMode: SegmentationViewMode;
+
+  /** Display-only window adjustments. The source NIfTI is never modified. */
+  brightness: number;
+  contrast: number;
 
   /** Per-region visibility toggles. */
   regionVisibility: RegionVisibility;

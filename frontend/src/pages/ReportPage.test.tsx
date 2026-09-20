@@ -113,12 +113,12 @@ describe("ReportPage", () => {
     expect(screen.getByText("ckpt-1")).toBeInTheDocument();
 
     // Verify measurements
-    expect(screen.getByText("Volumetric Measurements")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /quantitative measurements/i })).toBeInTheDocument();
     expect(screen.getByText("0.20")).toBeInTheDocument(); // NCR cm3
     expect(screen.getByText("1.04")).toBeInTheDocument(); // Foreground cm3
 
     // Verify evaluation
-    expect(screen.getByText("Evaluation Metrics")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /evaluation metrics/i })).toBeInTheDocument();
     expect(screen.getAllByText("0.9500")).toHaveLength(2);
     expect(screen.getAllByText("1.50")).toHaveLength(2);
   });

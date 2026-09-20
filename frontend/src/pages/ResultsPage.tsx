@@ -78,6 +78,13 @@ export function ResultsPage() {
         timerRef.current = setTimeout(poll, POLL_INTERVAL_MS);
       } catch (err) {
         if (cancelled) return;
+        // A client error (for example, an expired job URL) cannot recover by
+        // polling again. Reserve the retry loop for genuinely transient
+        // connectivity/server failures.
+        if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+          setError(err.message);
+          return;
+        }
         consecutiveErrors++;
         if (consecutiveErrors <= MAX_CONSECUTIVE_RETRIES) {
           // Tolerate transient 502 / network interruption by retrying with backoff

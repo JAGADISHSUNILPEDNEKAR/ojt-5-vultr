@@ -37,10 +37,14 @@ if (typeof HTMLCanvasElement !== "undefined") {
       putImageData: () => {},
       clearRect: () => {},
       drawImage: () => {},
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      stroke: () => {},
+      setLineDash: () => {},
     })) as unknown as HTMLCanvasElement["getContext"];
 }
 
 afterEach(() => {
   cleanup();
 });
-

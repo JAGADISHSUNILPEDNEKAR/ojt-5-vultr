@@ -40,9 +40,9 @@ body {
   flex-direction: column;
   overflow: hidden;
   border-radius: 10px;
-  border: 1.5px solid rgba(100, 120, 130, 0.2);
-  background: #ffffff;
-  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: #10171d;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .viewer-plane-header {
@@ -50,8 +50,8 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 8px 12px;
-  background: linear-gradient(180deg, #f8fafb 0%, #f1f4f6 100%);
-  border-bottom: 1px solid rgba(100, 120, 130, 0.15);
+  background: #141e25;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
 }
 
 .viewer-plane-title-group {
@@ -64,7 +64,7 @@ body {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  box-shadow: 0 0 6px currentColor;
+  box-shadow: 0 0 4px currentColor;
 }
 
 .viewer-plane-label {
@@ -89,22 +89,22 @@ body {
   border-radius: 4px;
   font-size: 10px;
   font-weight: 500;
-  color: #64748b;
+  color: #a8b6c2;
   transition: background 0.2s, color 0.2s;
 }
 .viewer-plane-reset:hover {
-  background: rgba(0,0,0,0.06);
-  color: #1e293b;
+  background: rgba(255,255,255,0.07);
+  color: #e2e8f0;
 }
 
 .viewer-plane-slice-counter {
   font-family: 'DM Mono', ui-monospace, monospace;
   font-size: 11px;
-  color: #475569;
+  color: #c4d0da;
   letter-spacing: 0.05em;
 }
 .viewer-plane-slice-sep {
-  color: #94a3b8;
+  color: #71808b;
   margin: 0 1px;
 }
 
@@ -117,8 +117,7 @@ body {
   justify-content: center;
   overflow: hidden;
   user-select: none;
-  /* Dark radial gradient background like the landing page's section-view */
-  background: radial-gradient(ellipse at 50% 46%, #1a2630 0%, #0d1419 55%, #080b0e 100%);
+  background: #05080a;
 }
 
 /* Orientation labels (A, P, S, I, L, R) */
@@ -128,7 +127,7 @@ body {
   font-family: 'DM Mono', ui-monospace, monospace;
   font-size: 9px;
   letter-spacing: 0.12em;
-  color: rgba(160, 190, 195, 0.55);
+  color: rgba(197, 215, 220, 0.65);
   pointer-events: none;
   text-shadow: 0 1px 3px rgba(0,0,0,0.5);
 }
@@ -159,6 +158,16 @@ body {
   position: absolute;
   pointer-events: none;
   z-index: 4;
+}
+
+.viewer-plane-alignment-warning {
+  margin: 0;
+  padding: 7px 10px;
+  border-top: 1px solid rgba(244, 201, 93, 0.22);
+  background: rgba(244, 201, 93, 0.08);
+  color: #f4d890;
+  font-size: 11px;
+  line-height: 1.35;
 }
 .viewer-crosshair-h {
   left: 0;
@@ -409,4 +418,3 @@ body {
   box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15), 0 2px 4px rgba(0,0,0,0.15);
   cursor: pointer;
 }
-

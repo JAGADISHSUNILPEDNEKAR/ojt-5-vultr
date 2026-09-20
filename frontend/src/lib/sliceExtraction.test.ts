@@ -15,12 +15,16 @@ import { describe, expect, it } from "vitest";
 import type { NiftiVolume } from "../types/viewer";
 import {
   extractSlice,
+  adjustDisplayWindow,
+  getPlaneCrosshair,
+  getVolumeAlignmentIssue,
   getAxialSlice,
   getCoronalSlice,
   getSagittalSlice,
   normalizeToGrayscale,
   compositeSlice,
 } from "./sliceExtraction";
+import { extractSegmentationContours } from "./segmentationContours";
 
 /** Create a test volume where data[x + y*nx + z*nx*ny] = x*100 + y*10 + z */
 function makeTestVolume(
@@ -163,11 +167,11 @@ describe("compositeSlice", () => {
     const gray = new Uint8Array([128]);
     const seg = new Float32Array([2]); // ED label (green)
     const result = compositeSlice(gray, seg, 1, 1, { 1: true, 2: true, 4: true }, 0.5, true);
-    // Should be blended: half gray, half green
-    // ED green = [46, 204, 113]
-    // Expected R ≈ (128*0.5 + 46*0.5) = 87
-    expect(result.data[0]).toBeLessThan(128); // More towards the color
-    expect(result.data[1]).toBeGreaterThan(128); // Green contribution
+    // Should be blended: half gray, half amber edema color.
+    // ED amber = [244, 201, 93].
+    expect(result.data[0]).toBeGreaterThan(128);
+    expect(result.data[1]).toBeGreaterThan(128); // Warm fill contribution
+    expect(result.data[2]).toBeLessThan(128);
   });
 
   it("respects region visibility", () => {
@@ -209,5 +213,88 @@ describe("orientation consistency", () => {
     // Sagittal at x=3: pixels[z*width + y] = pixels[7*10 + 5]
     const sagittal = extractSlice(vol, 0, x);
     expect(sagittal.values[z * sagittal.width + y]).toBe(x * 100 + y * 10 + z);
+  });
+
+  it("extracts the same segmentation voxel at its MRI coordinate in all planes", () => {
+    const mri = makeTestVolume(8, 10, 12);
+    const segmentation = makeTestVolume(8, 10, 12);
+    segmentation.data.fill(0);
+    const x = 3, y = 5, z = 7;
+    segmentation.data[x + y * 8 + z * 8 * 10] = 2;
+
+    expect(extractSlice(segmentation, 2, z).values[y * 8 + x]).toBe(2);
+    expect(extractSlice(segmentation, 1, y).values[z * 8 + x]).toBe(2);
+    expect(extractSlice(segmentation, 0, x).values[z * 10 + y]).toBe(2);
+    expect(getVolumeAlignmentIssue(mri, segmentation)).toBeNull();
+  });
+});
+
+describe("segmentation contours", () => {
+  it("traces an irregular label map with marching-squares segments", () => {
+    const values = new Float32Array([
+      0, 0, 0, 0, 0,
+      0, 2, 2, 0, 0,
+      0, 2, 0, 2, 0,
+      0, 2, 2, 2, 0,
+      0, 0, 0, 0, 0,
+    ]);
+    const contours = extractSegmentationContours(values, 5, 5, [2, 4]);
+
+    expect(contours[2].length).toBeGreaterThan(0);
+    expect(contours[4]).toHaveLength(0);
+    // Coordinates are voxel-space edge midpoints, not a hard-coded SVG shape.
+    expect(contours[2].some((segment) => segment.x1 % 1 === 0.5 || segment.y1 % 1 === 0.5)).toBe(true);
+  });
+
+  it("closes a label contour that reaches the image edge", () => {
+    const values = new Float32Array([
+      2, 2,
+      2, 0,
+    ]);
+    const contours = extractSegmentationContours(values, 2, 2, [2]);
+
+    expect(contours[2].length).toBeGreaterThan(0);
+  });
+});
+
+describe("viewer spatial safety", () => {
+  it("rejects a mismatched affine rather than applying a visual offset", () => {
+    const mri = makeTestVolume(4, 5, 6);
+    const segmentation = makeTestVolume(4, 5, 6);
+    segmentation.affine[3] = 12;
+
+    expect(getVolumeAlignmentIssue(mri, segmentation)).toMatch(/affine\/orientation/i);
+  });
+
+  it("maps the three selected orthogonal slices to one shared voxel", () => {
+    const slices = {
+      axial: { index: 7 },
+      coronal: { index: 5 },
+      sagittal: { index: 3 },
+    };
+
+    expect(getPlaneCrosshair("axial", slices, [8, 10, 12])).toEqual({
+      xFraction: 3 / 7,
+      yFraction: 5 / 9,
+    });
+    expect(getPlaneCrosshair("coronal", slices, [8, 10, 12])).toEqual({
+      xFraction: 3 / 7,
+      yFraction: 7 / 11,
+    });
+    expect(getPlaneCrosshair("sagittal", slices, [8, 10, 12])).toEqual({
+      xFraction: 5 / 9,
+      yFraction: 7 / 11,
+    });
+  });
+});
+
+describe("display window", () => {
+  it("adjusts display brightness and contrast without touching the source pixels", () => {
+    const source = new Uint8Array([64, 128, 192]);
+    const adjusted = adjustDisplayWindow(source, 0.25, 1.5);
+
+    expect(source).toEqual(new Uint8Array([64, 128, 192]));
+    expect(adjusted[1]).toBeGreaterThan(128);
+    expect(adjusted[2]).toBe(255);
   });
 });

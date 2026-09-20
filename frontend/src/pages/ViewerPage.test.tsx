@@ -33,6 +33,7 @@ vi.mock("@react-three/fiber", () => ({
 
 vi.mock("@react-three/drei", () => ({
   OrbitControls: () => null,
+  useGLTF: Object.assign(() => ({}), { preload: () => undefined }),
 }));
 
 import userEventDefault from "@testing-library/user-event";
@@ -164,9 +165,20 @@ describe("ViewerPage", () => {
     expect(
       await screen.findByText(/region visibility/i),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText(/toggle ncr/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/toggle ed/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/toggle et/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/toggle tumor core/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/toggle edema/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/toggle enhancing tumor/i)).toBeInTheDocument();
+  });
+
+  it("offers overlay, contour, and mask display modes", async () => {
+    const mockedLoad = vi.mocked(loadNiftiFromUrl);
+    mockedLoad.mockResolvedValue(mockVolume);
+
+    renderViewer();
+
+    expect(await screen.findByRole("button", { name: "Overlay" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Contour" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mask" })).toBeInTheDocument();
   });
 
   it("renders open 3D view button after loading", async () => {
