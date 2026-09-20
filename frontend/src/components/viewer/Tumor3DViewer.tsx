@@ -282,7 +282,7 @@ const REGION_RENDER: Record<number, { opacity: number; rim: number; gloss: numbe
   1: { opacity: 0.85, rim: 0.12, gloss: 0.05, renderBack: 40, renderFront: 40 },   // NCR (core)
 };
 
-function TumorRegion({ mesh, brainCenter }: { mesh: MeshData; brainCenter: THREE.Vector3 }) {
+function TumorRegion({ mesh }: { mesh: MeshData }) {
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(mesh.vertices, 3));
@@ -337,23 +337,11 @@ function TumorRegion({ mesh, brainCenter }: { mesh: MeshData; brainCenter: THREE
     return mat;
   }, [backUniforms]);
 
-  // Compute offset to position tumor meshes at the brain center
-  const meshCenter = useMemo(() => {
-    if (!geometry.boundingBox) return new THREE.Vector3();
-    const c = new THREE.Vector3();
-    geometry.boundingBox.getCenter(c);
-    return c;
-  }, [geometry]);
-
   return (
-    <group position={[
-      brainCenter.x - meshCenter.x,
-      brainCenter.y - meshCenter.y,
-      brainCenter.z - meshCenter.z,
-    ]}>
+    <>
       <mesh geometry={geometry} material={backMat} renderOrder={cfg.renderBack} />
       <mesh geometry={geometry} material={frontMat} renderOrder={cfg.renderFront} />
-    </group>
+    </>
   );
 }
 
@@ -397,7 +385,7 @@ function SceneContent({
     setBrainGeo(geo);
   }, []);
 
-  // Brain model center (for positioning tumor meshes)
+  // Brain bounding info
   const brainCenter = useMemo(() => {
     if (!brainGeo?.boundingSphere) return new THREE.Vector3(0, 0, 0);
     return brainGeo.boundingSphere.center.clone();
@@ -407,6 +395,31 @@ function SceneContent({
     if (!brainGeo?.boundingSphere) return 1;
     return brainGeo.boundingSphere.radius;
   }, [brainGeo]);
+
+  // Compute the combined bounding box of all tumor meshes
+  const tumorBounds = useMemo(() => {
+    if (meshes.length === 0) return { center: new THREE.Vector3(), size: 1 };
+    const combined = new THREE.Box3();
+    for (const m of meshes) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(m.vertices, 3));
+      geo.computeBoundingBox();
+      if (geo.boundingBox) combined.union(geo.boundingBox);
+      geo.dispose();
+    }
+    const center = new THREE.Vector3();
+    combined.getCenter(center);
+    const sizeVec = new THREE.Vector3();
+    combined.getSize(sizeVec);
+    return { center, size: Math.max(sizeVec.x, sizeVec.y, sizeVec.z) };
+  }, [meshes]);
+
+  // Scale factor: shrink the tumor so it occupies ~35% of the brain diameter
+  const tumorScale = useMemo(() => {
+    if (!brainGeo || tumorBounds.size === 0) return 1;
+    const targetSize = brainRadius * 0.7; // 35% of diameter
+    return targetSize / tumorBounds.size;
+  }, [brainGeo, brainRadius, tumorBounds]);
 
   // Auto-rotation
   useFrame((_, delta) => {
@@ -418,21 +431,29 @@ function SceneContent({
   return (
     <>
       <group ref={groupRef}>
-        {/* Brain cortex shell — loaded inside Suspense by Canvas */}
+        {/* Brain cortex shell */}
         <BrainShell onLoaded={handleBrainLoaded} />
 
-        {/* Tumor region meshes positioned at brain center */}
-        {meshes.map((mesh) => {
-          const visible = regionVisibility[mesh.label] ?? false;
-          if (!visible) return null;
-          return (
-            <TumorRegion
-              key={mesh.label}
-              mesh={mesh}
-              brainCenter={brainCenter}
-            />
-          );
-        })}
+        {/* Tumor group: scale down from voxel space → brain space, then translate to brain center */}
+        <group
+          position={[
+            brainCenter.x - tumorBounds.center.x * tumorScale,
+            brainCenter.y - tumorBounds.center.y * tumorScale,
+            brainCenter.z - tumorBounds.center.z * tumorScale,
+          ]}
+          scale={[tumorScale, tumorScale, tumorScale]}
+        >
+          {meshes.map((mesh) => {
+            const visible = regionVisibility[mesh.label] ?? false;
+            if (!visible) return null;
+            return (
+              <TumorRegion
+                key={mesh.label}
+                mesh={mesh}
+              />
+            );
+          })}
+        </group>
       </group>
 
       <OrbitControls
