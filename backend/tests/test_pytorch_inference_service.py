@@ -120,8 +120,8 @@ def test_model_is_loaded_once_and_reused(loaded_service, case_dirs) -> None:
 # ── Device handling ──────────────────────────────────────────────────────────
 def test_auto_device_resolves_without_a_gpu() -> None:
     device = resolve_device("auto")
-    assert device.type in {"cuda", "cpu"}
-    if not torch.cuda.is_available():
+    assert device.type in {"cuda", "mps", "cpu"}
+    if not torch.cuda.is_available() and not (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()):
         assert device.type == "cpu"
 
 

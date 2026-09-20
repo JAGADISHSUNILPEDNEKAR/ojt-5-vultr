@@ -77,16 +77,26 @@ _RESULT_DESCRIPTION = (
 def resolve_device(preference: str) -> torch.device:
     """Resolve the configured device preference to a real torch device.
 
-    'auto' selects CUDA when available and falls back to CPU. A GPU is never
-    required for the API to start, and CPU is never silently reported as GPU.
+    'auto' selects CUDA when available, MPS when available on Apple Silicon,
+    and falls back to CPU. A GPU is never required for the API to start, and
+    CPU is never silently reported as GPU.
     """
     normalized = (preference or "auto").strip().lower()
     if normalized in {"auto", ""}:
-        return torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+        if torch.cuda.is_available():
+            return torch.device("cuda:0")
+        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            return torch.device("mps")
+        return torch.device("cpu")
     if normalized.startswith("cuda") and not torch.cuda.is_available():
         raise CheckpointError(
             f"INFERENCE_DEVICE={preference!r} requests CUDA but torch reports no "
-            f"CUDA device on this host. Use INFERENCE_DEVICE=auto or cpu."
+            f"CUDA device on this host. Use INFERENCE_DEVICE=auto, mps, or cpu."
+        )
+    if normalized == "mps" and not (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()):
+        raise CheckpointError(
+            f"INFERENCE_DEVICE={preference!r} requests MPS but torch reports no "
+            f"MPS device on this host. Use INFERENCE_DEVICE=auto or cpu."
         )
     return torch.device(normalized)
 
@@ -211,6 +221,8 @@ class RealBraTSInferenceService:
         if self._device is not None and self._device.type == "cuda":
             description["gpu_name"] = torch.cuda.get_device_name(self._device)
             description["gpu_memory_total_bytes"] = torch.cuda.get_device_properties(self._device).total_memory
+        elif self._device is not None and self._device.type == "mps":
+            description["gpu_name"] = "Apple Silicon MPS"
         
         if self._model_load_seconds is not None:
             description["model_load_seconds"] = round(self._model_load_seconds, 3)
@@ -424,6 +436,9 @@ class RealBraTSInferenceService:
     def _release_device_memory(self) -> None:
         if self._device is not None and self._device.type == "cuda":
             torch.cuda.empty_cache()
+        elif self._device is not None and self._device.type == "mps":
+            if hasattr(torch.mps, "empty_cache"):
+                torch.mps.empty_cache()
 
     def _build_metadata(
         self,

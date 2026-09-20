@@ -95,11 +95,11 @@ Copy `.env.example` to `.env` and adjust if needed. Do not commit secrets.
 | `INFERENCE_BACKEND` | `mock` (default) or `pytorch` |
 | `MODEL_PATH` | Path to the trained `best_model.pth`. Required for `pytorch` |
 | `MODEL_VERSION` | Optional label. Empty = derived from the checkpoint's digest and epoch |
-| `INFERENCE_DEVICE` | `auto` (default) / `cpu` / `cuda` / `cuda:0` |
+| `INFERENCE_DEVICE` | `auto` (default) / `cpu` / `mps` / `cuda` / `cuda:0` |
 | `INFERENCE_STRICT_FINGERPRINT` | `true` (default). Never relaxes `state_dict` strictness |
 | `INFERENCE_WORKERS` | Max active processing workers (must be ≥ MAX_CONCURRENT_JOBS) |
 | `MAX_CONCURRENT_JOBS` | GPU protection concurrency limit (default 1) |
-| `JOB_TIMEOUT_SECONDS` | Run timeout before aborting job (default 600) |
+| `JOB_TIMEOUT_SECONDS` | Run timeout before aborting job (default 1800) |
 | `UPLOAD_DIR` / `RESULTS_DIR` / `TEMP_DIR` | Isolated storage directories |
 | `DATABASE_URL` | SQLite URL for case metadata |
 | `MAX_UPLOAD_SIZE_MB` | Limit for the **entire case** (sum of files), default 500 |
