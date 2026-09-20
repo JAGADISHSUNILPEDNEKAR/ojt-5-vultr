@@ -32,6 +32,7 @@ models/*.pt
 models/*.ckpt
 models/*.onnx
 !models/.gitkeep
+!models/best_model.pth
 /data/
 /uploads/
 /results/
