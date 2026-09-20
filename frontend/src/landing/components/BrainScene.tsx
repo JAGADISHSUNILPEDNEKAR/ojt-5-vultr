@@ -39,10 +39,10 @@ const LIGHT_RIG = /* glsl */ `
     float key = pow(clamp((dot(n, KEY_DIR) + wrap) / (1.0 + wrap), 0.0, 1.0), 1.25);
     float fill = clamp((dot(n, FILL_DIR) + 0.80) / 1.80, 0.0, 1.0);
     float back = clamp((dot(n, BACK_DIR) + 0.70) / 1.70, 0.0, 1.0);
-    vec3 lit = albedo * (0.30 + 0.78 * key * KEY_COL + 0.36 * fill * FILL_COL);
-    lit += albedo * 0.26 * pow(back, 2.0);
+    vec3 lit = albedo * (0.36 + 0.88 * key * KEY_COL + 0.42 * fill * FILL_COL);
+    lit += albedo * 0.22 * pow(back, 2.0);
     vec3 h = normalize(KEY_DIR + v);
-    lit += KEY_COL * pow(clamp(dot(n, h), 0.0, 1.0), 28.0) * gloss;
+    lit += KEY_COL * pow(clamp(dot(n, h), 0.0, 1.0), 36.0) * gloss;
     return lit;
   }
 `
@@ -80,7 +80,7 @@ const CORTEX_FRAG = /* glsl */ `
   void main() {
     vec3 n = normalize(vNormal) * uFacing;
     vec3 v = normalize(vView);
-    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
+    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
 
     float fine = (vCurvature.r - 0.5) * 2.0;
     float sulcal = (vCurvature.g - 0.5) * 2.0;
@@ -90,17 +90,18 @@ const CORTEX_FRAG = /* glsl */ `
     vec3 albedo = mix(uTissue, uSulcus, smoothstep(-0.30, 0.60, cavity));
     vec3 lit = rigLight(n, v, albedo, 0.55, uGloss);
 
-    // Subtle cool rim for translucent glass anatomical shell
-    lit += vec3(0.70, 0.82, 0.92) * fresnel * uRim * 0.50;
+    float near = 1.0 - smoothstep(0.08, 0.44, distance(vLocal, uLesion));
+    lit = mix(lit, lit * vec3(1.22, 0.94, 0.90), near * 0.45);
 
-    // Translucent anatomical surface: low base opacity with subtle sulcal modulation
-    float baseAlpha = uOpacity * (0.80 + 0.30 * smoothstep(-0.35, 0.55, cavity));
-    float alpha = baseAlpha + fresnel * uRim * 0.30;
+    lit += vec3(0.72, 0.85, 0.94) * fresnel * uRim * 0.45;
+
+    float baseAlpha = uOpacity * (0.95 + 0.35 * smoothstep(-0.35, 0.55, cavity));
+    float alpha = baseAlpha + fresnel * uRim * 0.40;
     
     alpha *= 1.0 - uSection * smoothstep(0.0, 0.28, vLocal.y - uSection * 1.6 + 0.8);
-    if (alpha < 0.003) discard;
+    if (alpha < 0.004) discard;
     
-    gl_FragColor = vec4(lit, clamp(alpha, 0.0, 0.40));
+    gl_FragColor = vec4(lit, clamp(alpha * 2.0, 0.0, 1.0));
   }
 `
 
@@ -146,10 +147,7 @@ const LESION_FRAG = /* glsl */ `
     albedo *= 1.0 - uBands * 0.12 * band;
     
     vec3 lit = rigLight(n, v, albedo, 0.75, uGloss);
-    lit += uColor * 0.55 * fresnel;
-
-    // Subtle internal luminance so tumor regions remain distinct and prominent inside translucent brain
-    lit += uColor * 0.14 * uClassification;
+    lit += uColor * 0.6 * fresnel;
 
     float scan = smoothstep(0.86, 1.0, sin(vLocal.y * 96.0) * 0.5 + 0.5);
     lit += uWire * scan * uColor * 0.8;
@@ -161,10 +159,10 @@ const LESION_FRAG = /* glsl */ `
     float voxelEdge = smoothstep(0.44, 0.5, max(max(cell.x, cell.y), cell.z));
     lit += uMaskColor * voxelEdge * uVoxel * 0.48;
 
-    float alpha = uOpacity + fresnel * uRim * 0.30 + uWire * scan * 0.22;
+    float alpha = uOpacity + fresnel * uRim * 0.45 + uWire * scan * 0.22;
     alpha *= mix(1.0, 0.72 + voxelEdge * 0.38, uVoxel);
     if (alpha < 0.004) discard;
-    gl_FragColor = vec4(lit, clamp(alpha, 0.0, 1.0));
+    gl_FragColor = vec4(lit, clamp(alpha * 2.0, 0.0, 1.0));
   }
 `
 
@@ -295,19 +293,19 @@ function useMeshes(quality: 'high' | 'low') {
 function CorticalSurface({ geometry, state }: { geometry: THREE.BufferGeometry; state: MutableRefObject<Live> }) {
   const uniforms = useMemo(() => ({
     uOpacity: { value: 0 },
-    uTissue: { value: new THREE.Color('#c2bfc3') },
-    uSulcus: { value: new THREE.Color('#544f53') },
-    uRim: { value: 0.55 },
+    uTissue: { value: new THREE.Color('#e0cdca') },
+    uSulcus: { value: new THREE.Color('#8a5a54') },
+    uRim: { value: 0.68 },
     uFacing: { value: 1 },
-    uGloss: { value: 0.045 },
+    uGloss: { value: 0.085 },
     uLesion: { value: new THREE.Vector3().fromArray(LESION_CENTRE) },
     uSection: { value: 0 },
   }), [])
 
   const backUniforms = useMemo(() => ({
     ...uniforms,
-    uOpacity: { value: 0.15 },
-    uRim: { value: 0.25 },
+    uOpacity: { value: 0.30 },
+    uRim: { value: 0.32 },
     uFacing: { value: -1 },
     uGloss: { value: 0.0 },
     uSection: { value: 0 },
@@ -316,24 +314,22 @@ function CorticalSurface({ geometry, state }: { geometry: THREE.BufferGeometry; 
   const front = useMemo(() => {
     const material = surfaceMaterial('cortex', uniforms)
     material.side = THREE.FrontSide
-    material.depthWrite = false
     return material
   }, [uniforms])
 
   const back = useMemo(() => {
     const material = surfaceMaterial('cortex', backUniforms)
     material.side = THREE.BackSide
-    material.depthWrite = false
     return material
   }, [backUniforms])
 
   useFrame(() => {
     const { cortex, section } = state.current
-    uniforms.uOpacity.value = 1.0 * cortex
-    uniforms.uRim.value = 0.50 * cortex
+    uniforms.uOpacity.value = 0.205 * cortex
+    uniforms.uRim.value = 0.34 * cortex
     uniforms.uSection.value = section
-    backUniforms.uOpacity.value = 0.50 * cortex
-    backUniforms.uRim.value = 0.25 * cortex
+    backUniforms.uOpacity.value = 0.105 * cortex
+    backUniforms.uRim.value = 0.15 * cortex
     backUniforms.uSection.value = section
   })
 
@@ -346,9 +342,9 @@ function CorticalSurface({ geometry, state }: { geometry: THREE.BufferGeometry; 
 }
 
 const REGION_DEPTH: Record<TumorLayer, { back: number; front: number; opacity: number; rim: number }> = {
-  edema: { back: 20, front: 60, opacity: 0.38, rim: 0.28 },
-  enhancing: { back: 30, front: 50, opacity: 0.85, rim: 0.32 },
-  core: { back: 40, front: 40, opacity: 0.96, rim: 0.18 },
+  edema: { back: 20, front: 60, opacity: 0.135, rim: 0.24 },
+  enhancing: { back: 30, front: 50, opacity: 0.40, rim: 0.30 },
+  core: { back: 40, front: 40, opacity: 0.93, rim: 0.10 },
 }
 
 function Region({
@@ -398,7 +394,7 @@ function Region({
   const front = useMemo(() => {
     const material = surfaceMaterial('lesion', uniforms)
     material.side = THREE.FrontSide
-    material.depthWrite = layer === 'core' || layer === 'enhancing'
+    material.depthWrite = layer === 'core'
     return material
   }, [uniforms, layer])
 
@@ -413,8 +409,8 @@ function Region({
     const visible = live.layers[layer] ? 1 : 0
     live.regionFade[layer] = THREE.MathUtils.damp(live.regionFade[layer], visible, 7, delta)
     const fade = live.regionFade[layer] * live.lesion
-    const emphasis = live.hovered === layer ? 1.25 : live.hovered ? 0.75 : 1
-    const genericOpacity = layer === 'edema' ? 0.42 : layer === 'enhancing' ? 0.75 : 0.90
+    const emphasis = live.hovered === layer ? 1.28 : live.hovered ? 0.72 : 1
+    const genericOpacity = layer === 'edema' ? 0.58 : layer === 'enhancing' ? 0.42 : 0.48
     const opacity = THREE.MathUtils.lerp(genericOpacity, config.opacity, live.classification)
 
     uniforms.uOpacity.value = opacity * fade * emphasis
@@ -427,7 +423,7 @@ function Region({
     backUniforms.uWire.value = live.reconstruction * fade * 0.5
     backUniforms.uVoxel.value = live.voxel * fade
     backUniforms.uClassification.value = live.classification
-    front.depthWrite = (layer === 'core' || layer === 'enhancing') && fade > 0.75
+    front.depthWrite = layer === 'core' && fade > 0.75
 
     if (group.current) {
       const push = live.separation
@@ -1105,7 +1101,7 @@ function Assembly({
 /* ------------------------------------------------------------------ camera */
 
 const HERO_SCALE = 1.16
-const EXPLORER_SCALE = 1.50
+const EXPLORER_SCALE = 1.34
 
 export type SceneHandle = {
   reset: () => void
@@ -1137,20 +1133,16 @@ function Rig({
 
   const frame = useMemo(() => {
     const focus = compact
-      ? new THREE.Vector3(
-          LESION_CENTRE[0] * 0.35,
-          LESION_CENTRE[1] * 0.25,
-          LESION_CENTRE[2] * 0.35,
-        ).multiplyScalar(EXPLORER_SCALE)
+      ? new THREE.Vector3(...LESION_CENTRE).multiplyScalar(EXPLORER_SCALE)
       : new THREE.Vector3()
     const direction = compact
-      ? new THREE.Vector3(-0.68, 0.30, 0.67).normalize().multiplyScalar(2.15 * fit)
+      ? new THREE.Vector3(-0.62, 0.34, 0.71).normalize().multiplyScalar(2.35 * fit)
       : new THREE.Vector3(-2.62, 1.30, 2.86).multiplyScalar(fit)
     return {
       focus,
       home: focus.clone().add(direction),
-      min: (compact ? 1.15 : 2.35) * Math.min(fit, 1.3),
-      max: (compact ? 4.2 : 6.2) * fit,
+      min: (compact ? 1.05 : 2.35) * Math.min(fit, 1.3),
+      max: (compact ? 4.6 : 6.2) * fit,
     }
   }, [compact, fit])
 
@@ -1212,7 +1204,7 @@ function Rig({
   const clampPan = useCallback(() => {
     const control = controls.current
     if (!control || !compact) return
-    if (control.target.length() > 1.4) control.target.setLength(1.4)
+    if (control.target.length() > 1.1) control.target.setLength(1.1)
   }, [compact])
 
   return (

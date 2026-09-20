@@ -1,5 +1,5 @@
-import { Suspense, useCallback, useMemo, useRef, useState } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, useGLTF } from "@react-three/drei";
 import { Loader2, AlertTriangle, Box, RotateCw } from "lucide-react";
 import * as THREE from "three";
@@ -24,7 +24,7 @@ interface Tumor3DViewerProps {
 
 /* ------------------------------------------------------------------ shading */
 
-/** Shared analytic lighting rig (ported from landing page BrainScene). */
+/** Shared analytic lighting rig: soft ambient, directional key, and subtle rim/back lighting. */
 const LIGHT_RIG = /* glsl */ `
   const vec3 KEY_DIR = normalize(vec3( 0.55, 0.75, 0.75));
   const vec3 FILL_DIR = normalize(vec3(-0.85, 0.25, 0.55));
@@ -36,10 +36,10 @@ const LIGHT_RIG = /* glsl */ `
     float key = pow(clamp((dot(n, KEY_DIR) + wrap) / (1.0 + wrap), 0.0, 1.0), 1.25);
     float fill = clamp((dot(n, FILL_DIR) + 0.80) / 1.80, 0.0, 1.0);
     float back = clamp((dot(n, BACK_DIR) + 0.70) / 1.70, 0.0, 1.0);
-    vec3 lit = albedo * (0.36 + 0.88 * key * KEY_COL + 0.42 * fill * FILL_COL);
-    lit += albedo * 0.22 * pow(back, 2.0);
+    vec3 lit = albedo * (0.30 + 0.78 * key * KEY_COL + 0.36 * fill * FILL_COL);
+    lit += albedo * 0.26 * pow(back, 2.0);
     vec3 h = normalize(KEY_DIR + v);
-    lit += KEY_COL * pow(clamp(dot(n, h), 0.0, 1.0), 36.0) * gloss;
+    lit += KEY_COL * pow(clamp(dot(n, h), 0.0, 1.0), 28.0) * gloss;
     return lit;
   }
 `;
@@ -75,7 +75,7 @@ const CORTEX_FRAG = /* glsl */ `
   void main() {
     vec3 n = normalize(vNormal) * uFacing;
     vec3 v = normalize(vView);
-    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
+    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
 
     float fine = (vCurvature.r - 0.5) * 2.0;
     float sulcal = (vCurvature.g - 0.5) * 2.0;
@@ -84,12 +84,15 @@ const CORTEX_FRAG = /* glsl */ `
 
     vec3 albedo = mix(uTissue, uSulcus, smoothstep(-0.30, 0.60, cavity));
     vec3 lit = rigLight(n, v, albedo, 0.55, uGloss);
-    lit += vec3(0.72, 0.85, 0.94) * fresnel * uRim * 0.45;
 
-    float baseAlpha = uOpacity * (0.95 + 0.35 * smoothstep(-0.35, 0.55, cavity));
-    float alpha = baseAlpha + fresnel * uRim * 0.40;
-    if (alpha < 0.004) discard;
-    gl_FragColor = vec4(lit, clamp(alpha * 2.0, 0.0, 1.0));
+    // Subtle cool rim for translucent glass anatomical shell
+    lit += vec3(0.70, 0.82, 0.92) * fresnel * uRim * 0.50;
+
+    // Translucent anatomical surface: low base opacity with subtle sulcal modulation
+    float baseAlpha = uOpacity * (0.80 + 0.30 * smoothstep(-0.35, 0.55, cavity));
+    float alpha = baseAlpha + fresnel * uRim * 0.30;
+    if (alpha < 0.003) discard;
+    gl_FragColor = vec4(lit, clamp(alpha, 0.0, 0.40));
   }
 `;
 
@@ -122,10 +125,12 @@ const LESION_FRAG = /* glsl */ `
     float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.0);
     vec3 albedo = uColor;
     vec3 lit = rigLight(n, v, albedo, 0.75, uGloss);
-    lit += uColor * 0.6 * fresnel;
-    float alpha = uOpacity + fresnel * uRim * 0.45;
+    lit += uColor * 0.55 * fresnel;
+    // Subtle internal luminance so tumor regions remain distinct and prominent inside translucent brain
+    lit += uColor * 0.14;
+    float alpha = uOpacity + fresnel * uRim * 0.30;
     if (alpha < 0.004) discard;
-    gl_FragColor = vec4(lit, clamp(alpha * 2.0, 0.0, 1.0));
+    gl_FragColor = vec4(lit, clamp(alpha, 0.0, 1.0));
   }
 `;
 
@@ -200,19 +205,19 @@ function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
   const hasCurvature = !!geometry.attributes.aCurvature;
 
   const frontUniforms = useMemo(() => ({
-    uOpacity: { value: 0.22 },
-    uTissue: { value: new THREE.Color("#e0cdca") },
-    uSulcus: { value: new THREE.Color("#8a5a54") },
-    uRim: { value: 0.4 },
+    uOpacity: { value: 0.16 },
+    uTissue: { value: new THREE.Color("#c2bfc3") },
+    uSulcus: { value: new THREE.Color("#544f53") },
+    uRim: { value: 0.50 },
     uFacing: { value: 1 },
-    uGloss: { value: 0.085 },
+    uGloss: { value: 0.045 },
   }), []);
 
   const backUniforms = useMemo(() => ({
-    uOpacity: { value: 0.11 },
-    uTissue: { value: new THREE.Color("#e0cdca") },
-    uSulcus: { value: new THREE.Color("#8a5a54") },
-    uRim: { value: 0.18 },
+    uOpacity: { value: 0.08 },
+    uTissue: { value: new THREE.Color("#c2bfc3") },
+    uSulcus: { value: new THREE.Color("#544f53") },
+    uRim: { value: 0.25 },
     uFacing: { value: -1 },
     uGloss: { value: 0.0 },
   }), []);
@@ -232,11 +237,11 @@ function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
     }
     // Fallback: no curvature attribute
     return new THREE.MeshPhysicalMaterial({
-      color: "#d4bbb5",
+      color: "#c2bfc3",
       transparent: true,
-      opacity: 0.18,
-      roughness: 0.5,
-      metalness: 0.0,
+      opacity: 0.16,
+      roughness: 0.35,
+      metalness: 0.02,
       side: THREE.FrontSide,
       depthWrite: false,
     });
@@ -256,11 +261,11 @@ function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
       return mat;
     }
     return new THREE.MeshPhysicalMaterial({
-      color: "#d4bbb5",
+      color: "#c2bfc3",
       transparent: true,
       opacity: 0.08,
-      roughness: 0.6,
-      metalness: 0.0,
+      roughness: 0.45,
+      metalness: 0.02,
       side: THREE.BackSide,
       depthWrite: false,
     });
@@ -277,9 +282,9 @@ function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
 /* ------------------------------------------------------------------ region surfaces */
 
 const REGION_RENDER: Record<number, { opacity: number; rim: number; gloss: number; renderBack: number; renderFront: number }> = {
-  2: { opacity: 0.35, rim: 0.28, gloss: 0.03, renderBack: 20, renderFront: 60 },   // ED (edema)
-  4: { opacity: 0.55, rim: 0.32, gloss: 0.03, renderBack: 30, renderFront: 50 },   // ET (enhancing)
-  1: { opacity: 0.85, rim: 0.12, gloss: 0.05, renderBack: 40, renderFront: 40 },   // NCR (core)
+  2: { opacity: 0.38, rim: 0.28, gloss: 0.03, renderBack: 20, renderFront: 60 },   // ED (edema)
+  4: { opacity: 0.85, rim: 0.32, gloss: 0.03, renderBack: 30, renderFront: 50 },   // ET (enhancing)
+  1: { opacity: 0.96, rim: 0.18, gloss: 0.05, renderBack: 40, renderFront: 40 },   // NCR (core)
 };
 
 function TumorRegion({ mesh }: { mesh: MeshData }) {
@@ -317,7 +322,7 @@ function TumorRegion({ mesh }: { mesh: MeshData }) {
       fragmentShader: LESION_FRAG,
       uniforms: frontUniforms,
       transparent: true,
-      depthWrite: mesh.label === 1, // Only core writes depth
+      depthWrite: mesh.label === 1 || mesh.label === 4, // Core and Enhancing write depth
       blending: THREE.NormalBlending,
       side: THREE.FrontSide,
     });
@@ -414,14 +419,34 @@ function SceneContent({
     return { center, size: Math.max(sizeVec.x, sizeVec.y, sizeVec.z) };
   }, [meshes]);
 
-  // Scale factor: shrink the tumor so it occupies ~35% of the brain diameter
+  // Scale factor: size tumor appropriately inside the brain
   const tumorScale = useMemo(() => {
     if (!brainGeo || tumorBounds.size === 0) return 1;
-    const targetSize = brainRadius * 0.7; // 35% of diameter
+    const targetSize = brainRadius * 0.95; // ~48% of brain diameter so it is clearly visible and prominent
     return targetSize / tumorBounds.size;
   }, [brainGeo, brainRadius, tumorBounds]);
 
-  // Auto-rotation
+  const { camera } = useThree();
+  const cameraInitialized = useRef(false);
+
+  useEffect(() => {
+    if (brainGeo && !cameraInitialized.current) {
+      cameraInitialized.current = true;
+      const dir = new THREE.Vector3(-1.35, 0.65, 1.55).normalize();
+      const dist = brainRadius * 2.15;
+      camera.position.copy(dir.multiplyScalar(dist));
+      camera.lookAt(0, 0, 0);
+      camera.updateProjectionMatrix();
+      if (controlsRef.current) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (controlsRef.current as any).target.set(0, 0, 0);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (controlsRef.current as any).update();
+      }
+    }
+  }, [brainGeo, brainRadius, camera]);
+
+  // Auto-rotation around brain center
   useFrame((_, delta) => {
     if (autoRotate && groupRef.current) {
       groupRef.current.rotation.y += delta * 0.25;
@@ -431,38 +456,41 @@ function SceneContent({
   return (
     <>
       <group ref={groupRef}>
-        {/* Brain cortex shell */}
-        <BrainShell onLoaded={handleBrainLoaded} />
+        <group position={[-brainCenter.x, -brainCenter.y, -brainCenter.z]}>
+          {/* Brain cortex shell */}
+          <BrainShell onLoaded={handleBrainLoaded} />
 
-        {/* Tumor group: scale down from voxel space → brain space, then translate to brain center */}
-        <group
-          position={[
-            brainCenter.x - tumorBounds.center.x * tumorScale,
-            brainCenter.y - tumorBounds.center.y * tumorScale,
-            brainCenter.z - tumorBounds.center.z * tumorScale,
-          ]}
-          scale={[tumorScale, tumorScale, tumorScale]}
-        >
-          {meshes.map((mesh) => {
-            const visible = regionVisibility[mesh.label] ?? false;
-            if (!visible) return null;
-            return (
-              <TumorRegion
-                key={mesh.label}
-                mesh={mesh}
-              />
-            );
-          })}
+          {/* Tumor group: scale down from voxel space → brain space, then translate to brain center */}
+          <group
+            position={[
+              brainCenter.x - tumorBounds.center.x * tumorScale,
+              brainCenter.y - tumorBounds.center.y * tumorScale,
+              brainCenter.z - tumorBounds.center.z * tumorScale,
+            ]}
+            scale={[tumorScale, tumorScale, tumorScale]}
+          >
+            {meshes.map((mesh) => {
+              const visible = regionVisibility[mesh.label] ?? false;
+              if (!visible) return null;
+              return (
+                <TumorRegion
+                  key={mesh.label}
+                  mesh={mesh}
+                />
+              );
+            })}
+          </group>
         </group>
       </group>
 
       <OrbitControls
         ref={controlsRef}
-        target={brainCenter.toArray() as [number, number, number]}
+        target={[0, 0, 0]}
         enableDamping
-        dampingFactor={0.12}
+        dampingFactor={0.08}
         minDistance={brainRadius * 0.4}
-        maxDistance={brainRadius * 4}
+        maxDistance={brainRadius * 4.5}
+        rotateSpeed={0.65}
       />
     </>
   );
@@ -565,8 +593,8 @@ export function Tumor3DViewer({
         {hasMeshes && !loading && (
           <Canvas
             camera={{
-              position: [0, 0, 2.5],
-              fov: 45,
+              position: [-1.35, 0.65, 1.55],
+              fov: 34,
               near: 0.01,
               far: 500,
             }}

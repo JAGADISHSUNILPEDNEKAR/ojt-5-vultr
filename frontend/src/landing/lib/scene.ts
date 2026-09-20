@@ -123,7 +123,7 @@ export const STAGES: Stage[] = [
 /** State used by the standalone tumor explorer: clean surfaces, cortex as
  *  faint context only. */
 export const EXPLORER_STAGE: Stage = stage('—', 'TUMOR EXPLORER', 'SUB-REGION SURFACES', '',
-  { lesion: 1, classification: 1, reconstruction: 0.12, cortex: 0.15 })
+  { lesion: 1, classification: 1, reconstruction: 0.12, cortex: 0.11 })
 
 export type ModalityId = 'T1' | 'T1ce' | 'T2' | 'FLAIR'
 
