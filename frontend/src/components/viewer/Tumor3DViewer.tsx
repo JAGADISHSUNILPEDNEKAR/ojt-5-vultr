@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { OrbitControls, useGLTF } from "@react-three/drei";
 import { Loader2, AlertTriangle, Box, RotateCw } from "lucide-react";
@@ -357,6 +357,27 @@ function TumorRegion({ mesh, brainCenter }: { mesh: MeshData; brainCenter: THREE
   );
 }
 
+/* ------------------------------------------------------------------ brain shell */
+
+/** Dedicated component for the brain model so useGLTF is called unconditionally. */
+function BrainShell({ onLoaded }: { onLoaded: (geo: THREE.BufferGeometry) => void }) {
+  const brainGltf = useGLTF(BRAIN_MODEL);
+  const brainGeo = useMemo(() => prepareBrainGeometry(brainGltf.scene), [brainGltf]);
+
+  // Report geometry to parent once ready
+  const reported = useRef(false);
+  if (brainGeo && !reported.current) {
+    reported.current = true;
+    onLoaded(brainGeo);
+  }
+
+  if (!brainGeo) return null;
+  return <CorticalSurface geometry={brainGeo} />;
+}
+
+// Preload the brain model so drei can start fetching immediately
+useGLTF.preload(BRAIN_MODEL);
+
 /* ------------------------------------------------------------------ scene */
 
 function SceneContent({
@@ -370,15 +391,11 @@ function SceneContent({
 }) {
   const controlsRef = useRef(null);
   const groupRef = useRef<THREE.Group>(null);
+  const [brainGeo, setBrainGeo] = useState<THREE.BufferGeometry | null>(null);
 
-  // Load brain model
-  let brainGeo: THREE.BufferGeometry | null = null;
-  try {
-    const brainGltf = useGLTF(BRAIN_MODEL);
-    brainGeo = useMemo(() => prepareBrainGeometry(brainGltf.scene), [brainGltf]);
-  } catch {
-    // Brain model not available — continue without it
-  }
+  const handleBrainLoaded = useCallback((geo: THREE.BufferGeometry) => {
+    setBrainGeo(geo);
+  }, []);
 
   // Brain model center (for positioning tumor meshes)
   const brainCenter = useMemo(() => {
@@ -387,7 +404,7 @@ function SceneContent({
   }, [brainGeo]);
 
   const brainRadius = useMemo(() => {
-    if (!brainGeo?.boundingSphere) return 100;
+    if (!brainGeo?.boundingSphere) return 1;
     return brainGeo.boundingSphere.radius;
   }, [brainGeo]);
 
@@ -400,11 +417,9 @@ function SceneContent({
 
   return (
     <>
-      {/* No scene lights — the shader materials have their own analytic lighting rig */}
-
       <group ref={groupRef}>
-        {/* Brain cortex shell */}
-        {brainGeo && <CorticalSurface geometry={brainGeo} />}
+        {/* Brain cortex shell — loaded inside Suspense by Canvas */}
+        <BrainShell onLoaded={handleBrainLoaded} />
 
         {/* Tumor region meshes positioned at brain center */}
         {meshes.map((mesh) => {
