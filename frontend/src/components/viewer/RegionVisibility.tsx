@@ -51,6 +51,7 @@ export function RegionVisibility({
             <label
               key={label}
               className="flex cursor-pointer items-center gap-2 text-sm"
+              title={cfg.fullName}
             >
               <input
                 type="checkbox"
@@ -65,7 +66,6 @@ export function RegionVisibility({
                 aria-hidden
               />
               <span className="font-medium text-ink-700">{cfg.name}</span>
-              <span className="text-xs text-ink-500">({cfg.fullName})</span>
             </label>
           );
         })}

@@ -192,56 +192,117 @@ class MockInferenceService:
         """Create a deterministic, irregular three-region *demo* mask.
 
         This does not analyse pathology and must never be represented as a
-        prediction. The shape deliberately uses fixed harmonic perturbations
-        rather than concentric ellipses, allowing the production viewer to
-        exercise its normal voxel-slice/contour pipeline. When source data is
-        supplied, the result is additionally clipped to a conservative image
-        foreground envelope so it is not painted across empty NIfTI background.
+        prediction.  The mask is built from ONE coherent lesion volume with
+        nested sub-regions derived via erosion and bounded harmonic
+        deformation, so the result exercises the production viewer's normal
+        voxel-slice/contour pipeline with anatomically coherent (not
+        clinically plausible) geometry.
+
+        Region hierarchy (strict nesting as base, bounded deformation applied):
+            Edema  ⊇  Enhancing  ⊇  Core
+
+        When source data is supplied, the result is additionally clipped to a
+        conservative image foreground envelope so it is not painted across
+        empty NIfTI background.
         """
         mask = np.zeros(shape, dtype=np.int16)
         brain_envelope = self._foreground_envelope(shape, reference_data)
+
         x = np.arange(shape[0], dtype=np.float64)[:, None]
         y = np.arange(shape[1], dtype=np.float64)[None, :]
 
-        def organic_region(
+        # --- Edema: the outermost region, built with multi-frequency
+        # harmonic perturbation for irregular, asymmetric boundaries. -------
+        ed_center = (shape[0] * 0.44, shape[1] * 0.57, shape[2] * 0.53)
+        ed_radii = (
+            max(shape[0] * 0.16, 1.5),
+            max(shape[1] * 0.18, 1.5),
+            max(shape[2] * 0.15, 1.5),
+        )
+
+        def _distance_field(
             center: tuple[float, float, float],
             radii: tuple[float, float, float],
             z_index: int,
-            phase: float,
         ) -> np.ndarray:
-            """A smooth, fixed irregular field evaluated one slice at a time."""
+            """Normalised ellipsoidal distance, evaluated per-slice."""
             u = (x - center[0]) / radii[0]
             v = (y - center[1]) / radii[1]
             w = (z_index - center[2]) / radii[2]
-            distance = u**2 + v**2 + w**2
-            deformation = (
-                0.17 * np.sin(3.1 * u + 1.7 * v + phase)
-                + 0.12 * np.cos(2.3 * v - 2.1 * w + phase * 0.7)
-                + 0.08 * np.sin(3.7 * w - 1.3 * u + phase * 1.4)
-            )
-            return distance + deformation <= 1.0
+            return u ** 2 + v ** 2 + w ** 2
 
-        # The three fixed centers/radii are intentionally not scaled copies of
-        # one another. They only create a visible demo mask, not a clinical
-        # lesion model or a simulated diagnosis.
-        centers = {
-            "ed": (shape[0] * 0.44, shape[1] * 0.57, shape[2] * 0.53),
-            "ncr": (shape[0] * 0.455, shape[1] * 0.565, shape[2] * 0.535),
-            "et": (shape[0] * 0.48, shape[1] * 0.54, shape[2] * 0.55),
-        }
-        radii = {
-            "ed": (max(shape[0] * 0.16, 1.5), max(shape[1] * 0.18, 1.5), max(shape[2] * 0.15, 1.5)),
-            "ncr": (max(shape[0] * 0.095, 1.0), max(shape[1] * 0.105, 1.0), max(shape[2] * 0.09, 1.0)),
-            "et": (max(shape[0] * 0.047, 0.75), max(shape[1] * 0.052, 0.75), max(shape[2] * 0.045, 0.75)),
-        }
+        def _deformation(
+            z_index: int,
+            center: tuple[float, float, float],
+            radii: tuple[float, float, float],
+            phase: float,
+        ) -> np.ndarray:
+            """Multi-frequency harmonic perturbation for irregular margins."""
+            u = (x - center[0]) / radii[0]
+            v = (y - center[1]) / radii[1]
+            w = (z_index - center[2]) / radii[2]
+            return (
+                # Low-frequency asymmetry
+                0.14 * np.sin(2.3 * u + 1.7 * v + phase)
+                + 0.11 * np.cos(1.9 * v - 2.1 * w + phase * 0.7)
+                + 0.08 * np.sin(2.7 * w - 1.3 * u + phase * 1.4)
+                # Higher-frequency angular irregularity
+                + 0.06 * np.sin(5.1 * u - 3.3 * v + phase * 2.1)
+                + 0.05 * np.cos(4.7 * v + 2.9 * w + phase * 0.3)
+                + 0.04 * np.sin(6.3 * w + 4.1 * u - phase * 1.8)
+            )
+
+        # --- Enhancing: derived as a *smaller* region inside edema.
+        # The center is offset from the edema center; the radii are a
+        # controlled fraction of the edema radii. --------------------------
+        enh_center = (
+            ed_center[0] + shape[0] * 0.025,
+            ed_center[1] - shape[1] * 0.015,
+            ed_center[2] + shape[2] * 0.02,
+        )
+        enh_radii = (
+            max(ed_radii[0] * 0.56, 1.0),
+            max(ed_radii[1] * 0.54, 1.0),
+            max(ed_radii[2] * 0.58, 1.0),
+        )
+
+        # --- Core: the innermost region, derived from enhancing. -----------
+        core_center = (
+            enh_center[0] + shape[0] * 0.012,
+            enh_center[1] + shape[1] * 0.008,
+            enh_center[2] - shape[2] * 0.005,
+        )
+        core_radii = (
+            max(enh_radii[0] * 0.52, 0.75),
+            max(enh_radii[1] * 0.48, 0.75),
+            max(enh_radii[2] * 0.50, 0.75),
+        )
 
         # Slice-by-slice evaluation keeps peak memory bounded to a few MB.
         for k in range(shape[2]):
-            slice_mask = mask[:, :, k]
             foreground = brain_envelope[:, :, k]
-            slice_mask[organic_region(centers["ed"], radii["ed"], k, 0.2) & foreground] = INTERNAL_ED
-            slice_mask[organic_region(centers["ncr"], radii["ncr"], k, 1.1) & foreground] = INTERNAL_NCR
-            slice_mask[organic_region(centers["et"], radii["et"], k, 2.0) & foreground] = INTERNAL_ET
+
+            # Edema — outermost
+            ed_dist = _distance_field(ed_center, ed_radii, k)
+            ed_def = _deformation(k, ed_center, ed_radii, phase=0.2)
+            ed_mask = (ed_dist + ed_def <= 1.0) & foreground
+
+            # Enhancing — must be inside edema
+            enh_dist = _distance_field(enh_center, enh_radii, k)
+            enh_def = _deformation(k, enh_center, enh_radii, phase=1.7)
+            enh_mask = (enh_dist + enh_def <= 1.0) & ed_mask
+
+            # Core — must be inside enhancing
+            core_dist = _distance_field(core_center, core_radii, k)
+            core_def = _deformation(k, core_center, core_radii, phase=3.4)
+            core_mask = (core_dist + core_def <= 1.0) & enh_mask
+
+            # Assign labels from outermost to innermost so inner regions
+            # overwrite outer labels, preserving strict nesting.
+            slice_mask = mask[:, :, k]
+            slice_mask[ed_mask] = INTERNAL_ED
+            slice_mask[enh_mask] = INTERNAL_NCR
+            slice_mask[core_mask] = INTERNAL_ET
 
         return mask
 

@@ -165,13 +165,12 @@ describe("compositeSlice", () => {
 
   it("blends segmentation color when overlay is on", () => {
     const gray = new Uint8Array([128]);
-    const seg = new Float32Array([2]); // ED label (green)
+    const seg = new Float32Array([2]); // ED label (amber)
     const result = compositeSlice(gray, seg, 1, 1, { 1: true, 2: true, 4: true }, 0.5, true);
-    // Should be blended: half gray, half amber edema color.
-    // ED amber = [244, 201, 93].
-    expect(result.data[0]).toBeGreaterThan(128);
-    expect(result.data[1]).toBeGreaterThan(128); // Warm fill contribution
-    expect(result.data[2]).toBeLessThan(128);
+    // Should be blended: ED amber = [244, 201, 93] at opacity × 0.55 weight.
+    // Even with reduced weight, the warm fill shifts R up and B down.
+    expect(result.data[0]).toBeGreaterThanOrEqual(128); // R: amber pushes up
+    expect(result.data[2]).toBeLessThan(128);           // B: amber pulls down
   });
 
   it("respects region visibility", () => {

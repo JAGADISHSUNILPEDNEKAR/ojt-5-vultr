@@ -75,3 +75,66 @@ def test_mock_mask_is_clipped_to_reference_foreground() -> None:
 
     assert np.all(mask[source == 0] == 0)
     assert np.count_nonzero(mask) > 0
+
+
+@pytest.mark.parametrize("shape", [(64, 64, 48), (240, 240, 155)])
+def test_mock_mask_has_nested_region_hierarchy(
+    shape: tuple[int, ...],
+) -> None:
+    """Derived regions are strictly nested: Core ⊆ Enhancing ⊆ Whole Tumor.
+
+    Since labels are mutually exclusive in the mask, we test using *positions*
+    rather than label identity.  The derived visualization regions are:
+        Whole Tumor (WT) = {ED, NCR, ET}
+        Tumor Core  (TC) = {NCR, ET}
+        Enhancing   (ET) = {ET}
+
+    Hierarchy: ET ⊆ TC ⊆ WT must hold by construction.
+    """
+    service = MockInferenceService()
+    source = np.ones(shape, dtype=np.float32)
+    mask = service._generate_synthetic_mask(shape, source)
+
+    # Derived region boolean masks
+    wt = (mask == INTERNAL_ED) | (mask == INTERNAL_NCR) | (mask == INTERNAL_ET)
+    tc = (mask == INTERNAL_NCR) | (mask == INTERNAL_ET)
+    et = mask == INTERNAL_ET
+
+    # Every NCR voxel position is inside the whole-tumor envelope
+    ncr_positions = mask == INTERNAL_NCR
+    assert np.all(wt[ncr_positions]), "NCR voxels found outside whole-tumor envelope"
+
+    # Every ET voxel position is inside the tumor-core envelope
+    assert np.all(tc[et]), "ET voxels found outside tumor-core envelope"
+
+    # Every tumor-core position is inside the whole-tumor envelope
+    assert np.all(wt[tc]), "Tumor core voxels found outside whole-tumor envelope"
+
+    # All three derived regions have voxels
+    assert np.count_nonzero(wt) > 0
+    assert np.count_nonzero(tc) > 0
+    assert np.count_nonzero(et) > 0
+
+    # Whole tumor is strictly larger than core, core is larger than ET
+    assert np.count_nonzero(wt) > np.count_nonzero(tc)
+    assert np.count_nonzero(tc) > np.count_nonzero(et)
+
+
+@pytest.mark.parametrize("shape", [(64, 64, 48)])
+def test_mock_mask_cross_slice_variation(
+    shape: tuple[int, ...],
+) -> None:
+    """Each region's cross-section changes meaningfully along the z axis."""
+    service = MockInferenceService()
+    source = np.ones(shape, dtype=np.float32)
+    mask = service._generate_synthetic_mask(shape, source)
+
+    for label in (INTERNAL_ED, INTERNAL_NCR, INTERNAL_ET):
+        counts = [np.count_nonzero(mask[:, :, z] == label) for z in range(shape[2])]
+        nonzero_counts = [c for c in counts if c > 0]
+        if len(nonzero_counts) > 2:
+            # At least 3 distinct cross-section sizes — not a uniform extrusion
+            assert len(set(nonzero_counts)) >= 3, (
+                f"Label {label} has fewer than 3 distinct cross-section sizes"
+            )
+

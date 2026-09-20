@@ -259,10 +259,23 @@ export function adjustDisplayWindow(
  * @param width       - Image width
  * @param height      - Image height
  * @param regions     - Region visibility toggles
- * @param opacity     - Overlay opacity (0-1)
+ * @param opacity     - Global overlay opacity (0-1)
  * @param showOverlay - Whether overlay is enabled
+ * @param viewMode    - "overlay" | "contour" | "mask"
  * @returns RGBA pixel data ready for canvas putImageData
  */
+
+/** Per-region opacity multipliers for visual hierarchy.
+ *  Edema is lightest, enhancing is medium, core is strongest. */
+const REGION_OPACITY_WEIGHT: Record<number, number> = {
+  2: 0.55,   // ED  — broadest, subtlest annotation
+  4: 0.78,   // ET  — more visually noticeable
+  1: 1.0,    // NCR — strongest central region
+};
+
+/** Maximum effective alpha to prevent any region from becoming an opaque block. */
+const MAX_REGION_ALPHA = 0.65;
+
 export function compositeSlice(
   grayPixels: Uint8Array,
   segValues: Float32Array | null,
@@ -294,9 +307,10 @@ export function compositeSlice(
       if (label > 0 && regions[label]) {
         const cfg: RegionConfig | undefined = REGION_CONFIG[label];
         if (cfg && viewMode !== "contour") {
+          const weight = REGION_OPACITY_WEIGHT[label] ?? 1.0;
           const a = viewMode === "mask"
             ? Math.max(0.72, opacity)
-            : opacity;
+            : Math.min(opacity * weight, MAX_REGION_ALPHA);
           rgba[off] = Math.round(base * (1 - a) + cfg.rgba[0] * a);
           rgba[off + 1] = Math.round(base * (1 - a) + cfg.rgba[1] * a);
           rgba[off + 2] = Math.round(base * (1 - a) + cfg.rgba[2] * a);

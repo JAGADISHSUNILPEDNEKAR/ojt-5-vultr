@@ -168,7 +168,7 @@ export function PlaneView({
     // The contour is traced from label voxels with marching squares, never an
     // SVG primitive or a hand-authored lesion geometry.
     if (overlayVisible && sourceSlice.contours) {
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = 1;
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
       for (const [labelText, segments] of Object.entries(sourceSlice.contours)) {
@@ -177,7 +177,7 @@ export function PlaneView({
         if (!cfg || !regionVisibility[label] || segments.length === 0) continue;
 
         ctx.strokeStyle = cfg.color;
-        ctx.globalAlpha = viewMode === "mask" ? 1 : 0.92;
+        ctx.globalAlpha = viewMode === "mask" ? 1 : 0.85;
         ctx.beginPath();
         for (const segment of segments) {
           ctx.moveTo(segment.x1, segment.y1);
@@ -192,9 +192,9 @@ export function PlaneView({
     // segmentation. It therefore remains correct after zoom/pan transforms.
     const x = crosshair.xFraction * (canvas.width - 1);
     const y = crosshair.yFraction * (canvas.height - 1);
-    ctx.strokeStyle = `${accent}66`;
-    ctx.lineWidth = 0.75;
-    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = `${accent}33`;
+    ctx.lineWidth = 0.5;
+    ctx.setLineDash([4, 5]);
     ctx.beginPath();
     ctx.moveTo(x, 0);
     ctx.lineTo(x, canvas.height);
@@ -236,12 +236,11 @@ export function PlaneView({
       className="viewer-plane-card"
       style={{
         "--plane-accent": accent,
-        borderColor: active ? `${accent}99` : "rgba(148, 163, 184, 0.24)",
-        boxShadow: active ? `0 0 0 1px ${accent}22` : "none",
+        borderColor: active ? `${accent}44` : "rgba(148, 163, 184, 0.24)",
       } as React.CSSProperties}
     >
       {/* Header */}
-      <div className="viewer-plane-header" style={{ borderBottomColor: active ? `${accent}44` : "rgba(100,120,130,0.15)" }}>
+      <div className="viewer-plane-header" style={{ borderBottomColor: active ? `${accent}22` : "rgba(100,120,130,0.12)" }}>
         <div className="viewer-plane-title-group">
           <span className="viewer-plane-dot" style={{ backgroundColor: accent }} />
           <span className="viewer-plane-label" style={{ color: accent }}>
