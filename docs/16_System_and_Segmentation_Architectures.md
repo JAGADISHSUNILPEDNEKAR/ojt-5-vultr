@@ -1,6 +1,7 @@
 # Document 16 — System and Segmentation Architectures
 
 This document provides the authoritative, complete visual diagrams for the **BraTS 3D Medical Segmentation System**, covering:
+
 1. **The Exact 3D U-Net Neural Network Architecture** (layer dimensions, channels, skip connections).
 2. **The 3D Volumetric Inference & Post-Processing Pipeline** (NIfTI ingestion to segmentation artifact).
 3. **The End-to-End Scalable Cloud System Architecture** (Vercel, AWS ECS, S3, GPU Worker Pool, Redis, Aurora Postgres).
@@ -43,11 +44,11 @@ flowchart TB
 
     subgraph Decoder ["4-Stage 3D Decoder"]
         UP3["Up3D: ConvTranspose3d (320 -> 320)<br/>Concat Skip 3 (320 + 256 = 576)<br/>ConvBlock3D (576 -> 256)<br/>Shape: [256, 16, 16, 16]"]
-        
+
         UP2["Up3D: ConvTranspose3d (256 -> 256)<br/>Concat Skip 2 (256 + 128 = 384)<br/>ConvBlock3D (384 -> 128)<br/>Shape: [128, 32, 32, 32]"]
-        
+
         UP1["Up3D: ConvTranspose3d (128 -> 128)<br/>Concat Skip 1 (128 + 64 = 192)<br/>ConvBlock3D (192 -> 64)<br/>Shape: [64, 64, 64, 64]"]
-        
+
         UP0["Up3D: ConvTranspose3d (64 -> 64)<br/>Concat Skip 0 (64 + 32 = 96)<br/>ConvBlock3D (96 -> 32)<br/>Shape: [32, 128, 128, 128]"]
     end
 
@@ -83,7 +84,9 @@ flowchart TB
 ```
 
 ### Internal ConvBlock3D Structure
+
 Every `ConvBlock3D(in_ch, out_ch)` performs two successive convolutions with zero bias:
+
 ```mermaid
 flowchart LR
     X["Input Tensor"] --> C1["Conv3d (3x3x3, bias=False)"]
@@ -106,8 +109,8 @@ This pipeline transforms raw NIfTI patient volumes into validated 3D segmentatio
 
 ```mermaid
 flowchart TD
-    subgraph Step1 ["1. Multi-Modal Ingestion & Validation"]
-        A["4 NIfTI Volumes:<br/>T1, T1ce, T2, FLAIR<br/>(240 x 240 x 155)"] --> B["NIfTI Header & Geometry Validation<br/>(Verify shape parity, affine match, orientation)"]
+    subgraph Step1 ["1. Multi-Modal Ingestion and Validation"]
+        A["4 NIfTI Volumes:<br/>T1, T1ce, T2, FLAIR<br/>(240 x 240 x 155)"] --> B["NIfTI Header and Geometry Validation<br/>(Verify shape parity, affine match, orientation)"]
     end
 
     subgraph Step2 ["2. Preprocessing (Notebook Section 8.3)"]
@@ -116,7 +119,7 @@ flowchart TD
         D --> E["Crop to Foreground BBox<br/>Stack into (4, D_crop, H_crop, W_crop)"]
     end
 
-    subgraph Step3 ["3. Gaussian Sliding-Window Inference (Sections 16.1 & 19.1)"]
+    subgraph Step3 ["3. Gaussian Sliding-Window Inference (Sections 16.1 and 19.1)"]
         E --> F["End-Only Zero Padding<br/>Pad spatial dimensions to >= 128^3"]
         F --> G["Tiling Grid (0.5 Overlap, Stride = 64)<br/>Extract (1, 4, 128, 128, 128) Patches"]
         G --> H["Model Forward Pass (PyTorch)<br/>Logits -> Softmax Probabilities"]
@@ -124,14 +127,14 @@ flowchart TD
         I --> J["Normalization<br/>prob_map /= clip(weight_map, 1e-8)<br/>Crop back to unpadded shape"]
     end
 
-    subgraph Step4 ["4. Post-Processing (Sections 19.2, 20.1 & 21.1)"]
+    subgraph Step4 ["4. Post-Processing (Sections 19.2, 20.1 and 21.1)"]
         J --> K["Argmax over 4 classes<br/>Output internal labels {0, 1, 2, 3}"]
         K --> L["Connected Component Filter (scipy.ndimage)<br/>Remove spurious clusters < 50 voxels"]
         L --> M["Label Remapping to BraTS Format<br/>Internal {0, 1, 2, 3} -> BraTS {0, 1, 2, 4}<br/>(0=BG, 1=NCR/NET, 2=ED, 4=ET)"]
         M --> N["Un-Crop / Inverse Geometry Restoration<br/>Embed into original (240 x 240 x 155) array<br/>Preserve input affine, qform/sform codes"]
     end
 
-    subgraph Step5 ["5. Artifacts & Client Delivery"]
+    subgraph Step5 ["5. Artifacts and Client Delivery"]
         N --> O1["segmentation.nii.gz<br/>(NIfTI artifact)"]
         N --> O2["Marching Cubes Algorithm<br/>(Surface Mesh Extraction -> Decimated GLB/JSON)"]
         N --> O3["Quantitative Measurements<br/>(Volume in mm^3, Dice / HD95 if GT provided)"]
@@ -161,47 +164,46 @@ flowchart TB
         Browser["React 18 SPA (Vite + Tailwind CSS)<br/>• 2D Orthogonal Slice Viewer (Canvas)<br/>• 3D Interactive Mesh Viewer (react-three-fiber)"]
     end
 
-    subgraph Edge ["Edge & CDN Tier"]
-        Vercel["Vercel Global Edge Network<br/>(Static Assets & SPA Hosting)"]
+    subgraph Edge ["Edge and CDN Tier"]
+        Vercel["Vercel Global Edge Network<br/>(Static Assets and SPA Hosting)"]
         S3Direct["Pre-Signed Direct Uploads<br/>(Browser -> S3 Multipart Upload)"]
     end
 
     subgraph Gateway ["API Gateway Tier (Stateless)"]
         ALB["Application Load Balancer (ALB)"]
-        FastAPI["FastAPI Cluster (AWS ECS Fargate)<br/>• NIfTI validation & case creation<br/>• Job submission (returns 202 Accepted)<br/>• Status polling & metadata endpoints"]
+        FastAPI["FastAPI Cluster (AWS ECS Fargate)<br/>• NIfTI validation and case creation<br/>• Job submission (returns 202 Accepted)<br/>• Status polling and metadata endpoints"]
     end
 
-    subgraph StorageTier ["Data & Message Tier"]
-        Postgres[(AWS Aurora / RDS PostgreSQL)<br/>Cases, Jobs, Results, Metrics]
-        Broker[(Message Broker: Redis / AWS SQS)<br/>Persistent FIFO Task Queue]
-        S3[(AWS S3 Object Storage)<br/>Raw Scans, segmentation.nii.gz, GLB Meshes]
+    subgraph StorageTier ["Data and Message Tier"]
+        Postgres[("AWS Aurora / RDS PostgreSQL<br/>Cases, Jobs, Results, Metrics")]
+        Broker[("Message Broker: Redis / AWS SQS<br/>Persistent FIFO Task Queue")]
+        S3[("AWS S3 Object Storage<br/>Raw Scans, segmentation.nii.gz, GLB Meshes")]
     end
 
     subgraph ComputeTier ["ML Inference Tier (Autoscaling)"]
         WorkerPool["GPU Worker Pool (EC2 g5.xlarge / Modal / RunPod)<br/>• 1x NVIDIA A10G (24 GB VRAM)<br/>• PyTorch 3D U-Net Inference<br/>• Connected Component Filtering<br/>• Marching Cubes Mesh Generation"]
     end
 
-    Browser -->|Load Web App| Vercel
-    Browser -->|1. Direct Upload 150MB Scans| S3Direct --> S3
-    Browser -->|2. REST /api/v1/cases| ALB --> FastAPI
-    
-    FastAPI -->|Write Metadata| Postgres
-    FastAPI -->|Enqueue Job ID| Broker
-    
-    Broker -->|Pull Job Task| WorkerPool
-    WorkerPool -->|Read 4 Modalities| S3
-    WorkerPool -->|Run 3D Sliding Window| WorkerPool
-    WorkerPool -->|Write segmentation.nii.gz + Meshes| S3
-    WorkerPool -->|Update Job Status to COMPLETED| Postgres
-    
-    Browser -->|3. Poll /api/v1/jobs/{id}| FastAPI
-    FastAPI -->|Query Status| Postgres
-    Browser -->|4. Stream Artifacts for Rendering| S3
+    Browser -->|"Load Web App"| Vercel
+    Browser -->|"1. Direct Upload 150MB Scans"| S3Direct --> S3
+    Browser -->|"2. REST /api/v1/cases"| ALB --> FastAPI
+
+    FastAPI -->|"Write Metadata"| Postgres
+    FastAPI -->|"Enqueue Job ID"| Broker
+
+    Broker -->|"Pull Job Task"| WorkerPool
+    WorkerPool -->|"Read 4 Modalities"| S3
+    WorkerPool -->|"Run 3D Sliding Window"| WorkerPool
+    WorkerPool -->|"Write segmentation.nii.gz + Meshes"| S3
+    WorkerPool -->|"Update Job Status to COMPLETED"| Postgres
+
+    Browser -->|"3. Poll /api/v1/jobs/{id}"| FastAPI
+    FastAPI -->|"Query Status"| Postgres
+    Browser -->|"4. Stream Artifacts for Rendering"| S3
 
     classDef c1 fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc;
     classDef c2 fill:#0f172a,stroke:#a855f7,stroke-width:2px,color:#f8fafc;
     classDef c3 fill:#0f172a,stroke:#22c55e,stroke-width:2px,color:#f8fafc;
-    classDef c4 fill:#0f172a,stroke:#eab308,stroke-width:2px,color:#f8fafc;
     class Browser,Vercel,S3Direct c1;
     class ALB,FastAPI,Postgres,Broker,S3 c2;
     class WorkerPool c3;
@@ -218,13 +220,13 @@ stateDiagram-v2
     [*] --> UPLOADING: User uploads 4 modalities (T1, T1ce, T2, FLAIR)
     UPLOADING --> READY: All modalities validated against spatial schema
     READY --> QUEUED: POST /cases/{id}/predict (returns 202 Accepted + JobID)
-    
+
     state QUEUED {
         [*] --> InBrokerQueue: Message pushed to Redis / SQS
     }
 
     QUEUED --> RUNNING: GPU worker acquires job
-    
+
     state RUNNING {
         [*] --> Preprocessing: Union BBox + Foreground Z-Score
         Preprocessing --> SlidingWindow: 128^3 Gaussian Tiling
@@ -233,10 +235,10 @@ stateDiagram-v2
         MeshExtraction --> MetricsComputation: Volumes (mm^3) + Dice/HD95 (if GT)
     }
 
-    RUNNING --> COMPLETED: Artifacts written to S3 & DB updated
+    RUNNING --> COMPLETED: Artifacts written to S3 and DB updated
     RUNNING --> FAILED: Validation error, unreadable NIfTI, or OOM crash
 
-    COMPLETED --> [*]: Frontend retrieves result & visualizes 2D/3D
+    COMPLETED --> [*]: Frontend retrieves result and visualizes 2D/3D
     FAILED --> [*]: Frontend displays actionable diagnostic banner
 ```
 
@@ -253,5 +255,5 @@ stateDiagram-v2
 | **Patch Size** | $128 \times 128 \times 128$ (§9.1) | `BratsPatchConfig.selected_size` | Exact match |
 | **Sliding Window** | 0.5 overlap, stride 64 (§16.1) | `sliding_window_infer` | Exact match |
 | **Blending** | Separable Gaussian, $\sigma=16$ (§19.1) | `make_gaussian_weight_kernel` | Exact match |
-| **Post-Processing**| Connected Components $\ge 50$ (§20.1) | `connected_component_filter` | Exact match |
+| **Post-Processing** | Connected Components $\ge 50$ (§20.1) | `connected_component_filter` | Exact match |
 | **Labels** | Internal $\{0,1,2,3\} \rightarrow \{0,1,2,4\}$ (§19.2) | `internal_to_brats_labels` | Exact match |
