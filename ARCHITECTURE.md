@@ -13,7 +13,8 @@ Two implementations sit behind that boundary, selected by `INFERENCE_BACKEND`:
 `MockInferenceService` (synthetic geometric mask, no checkpoint) and
 `RealBraTSInferenceService` (the trained 3D U-Net from the notebook). See
 [docs/Phase6_Real_Inference.md](docs/Phase6_Real_Inference.md) for the
-notebook→production parity table and the configuration reference.
+notebook→production parity table and [docs/16_System_and_Segmentation_Architectures.md](docs/16_System_and_Segmentation_Architectures.md)
+for the complete layer-by-layer 3D U-Net and cloud scalable architecture diagrams.
 
 ```mermaid
 flowchart LR

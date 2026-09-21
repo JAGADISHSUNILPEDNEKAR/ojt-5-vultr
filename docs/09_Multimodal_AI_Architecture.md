@@ -7,28 +7,43 @@
 
 ## 2. Multimodal Processing Pipeline
 
+```mermaid
+flowchart TD
+    subgraph Inputs ["Case Inputs"]
+        NII["4-Modality NIfTI Case<br/>(T1, T1ce, T2, FLAIR)"]
+        GT["Ground-Truth Segmentation<br/>(optional)"]
+    end
+
+    subgraph Processing ["AI Processing Pipeline"]
+        PRE["Preprocessing Engine<br/>• Spatial Compatibility Check<br/>• Union Foreground Bounding Box<br/>• Foreground-Only Z-Score Normalization"]
+        UNET["3D U-Net Inference Engine<br/>• 128^3 Gaussian Sliding Window (0.5 overlap)<br/>• Argmax -> Internal Labels {0,1,2,3}<br/>• Connected-Component Filter (>=50 voxels)<br/>• Label Remap {0,1,2,4} & Inverse Crop"]
+        EVAL["Evaluation Engine<br/>• Dice Score (per class & macro)<br/>• Hausdorff95 Distance (in physical mm)"]
+    end
+
+    subgraph Outputs ["Artifacts & Outputs"]
+        ART["segmentation.nii.gz<br/>(Full 3D NIfTI Mask)"]
+        MESH["Decimated 3D Surface Mesh<br/>(marching cubes -> GLB/JSON)"]
+        METRICS["Quantitative Volume & Accuracy Metrics<br/>(Volumes in mm^3, Dice, HD95)"]
+    end
+
+    NII --> PRE
+    PRE --> UNET
+    GT --> EVAL
+    UNET --> ART
+    UNET --> MESH
+    UNET --> EVAL
+    EVAL --> METRICS
+
+    classDef inNode fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#f8fafc;
+    classDef procNode fill:#1e293b,stroke:#8b5cf6,stroke-width:2px,color:#f8fafc;
+    classDef outNode fill:#1e293b,stroke:#10b981,stroke-width:2px,color:#f8fafc;
+    class NII,GT inNode;
+    class PRE,UNET,EVAL procNode;
+    class ART,MESH,METRICS outNode;
 ```
-       ┌────────────────────────┐             ┌────────────────────────┐
-       │ 4-Modality NIfTI Case  │             │ Ground-Truth Seg Mask  │
-       │ (T1, T1ce, T2, FLAIR)  │             │  (if available)        │
-       └───────────┬────────────┘             └───────────┬────────────┘
-                   │                                      │
-        ┌──────────▼───────────┐               ┌──────────▼───────────┐
-        │ Preprocessing        │               │ Evaluation Engine    │
-        │ - Orientation/Resample│               │ - Dice (per class)   │
-        │ - Foreground Z-Score  │               │ - Hausdorff95 (mm)   │
-        └──────────┬───────────┘               └──────────┬───────────┘
-                   │                                      │
-                   │    ┌────────────────────────────┐    │
-                   └───►│ 3D U-Net Inference Engine  │◄───┘
-                        │ - Sliding-Window + Gaussian│
-                        │ - Argmax + CC Filtering    │
-                        └─────────────┬──────────────┘
-                                      │
-                        ┌─────────────▼──────────────┐
-                        │ Mask + Mesh + Metrics       │
-                        └────────────────────────────┘
-```
+
+*(See [Document 16 — System and Segmentation Architectures](16_System_and_Segmentation_Architectures.md) for the exact layer-by-layer 3D U-Net diagram and the cloud production deployment topology).*
+
 
 ## 3. Model Architecture & Training Design
 * **Base Architecture:** Custom 3D U-Net — symmetric encoder/decoder with channel-wise skip concatenation.
