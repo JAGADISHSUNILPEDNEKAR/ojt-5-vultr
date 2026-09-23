@@ -36,6 +36,8 @@ models/*.onnx
 /data/
 /uploads/
 /results/
+backend/data/
+*.db
 
 # OS / IDE
 .DS_Store
