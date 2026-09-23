@@ -56,7 +56,11 @@ export function ReportPage() {
   }
 
   const hasTumor = report.measurements.foreground_voxels > 0;
-  const isSynthetic = report.provenance.synthetic;
+  // Only an explicit, verified synthetic result is "synthetic"; only a
+  // verified trained-model result is "real". Anything else is unverified.
+  const provenanceStatus = report.provenance.status;
+  const isSynthetic = provenanceStatus === "synthetic" && report.provenance.synthetic === true;
+  const isVerifiedReal = provenanceStatus === "verified_real" && report.provenance.synthetic === false;
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-20 print:p-0 print:max-w-none">
@@ -122,7 +126,7 @@ export function ReportPage() {
              </div>
              <div>
                 <dt className="text-ink-500 font-medium">Analysis Mode</dt>
-                <dd className="mt-1 font-medium text-ink-900">{isSynthetic ? "Synthetic (Non-clinical)" : "Real PyTorch Model"}</dd>
+                <dd className="mt-1 font-medium text-ink-900">{isSynthetic ? "Synthetic (Non-clinical)" : isVerifiedReal ? "Trained PyTorch model" : "Unverified provenance"}</dd>
              </div>
              <div>
                 <dt className="text-ink-500 font-medium">Voxel Spacing (mm)</dt>
@@ -213,7 +217,7 @@ export function ReportPage() {
              </div>
              <div>
                 <dt className="text-xs font-semibold uppercase text-ink-500">Mode</dt>
-                <dd className="mt-1 font-medium text-ink-900">{isSynthetic ? "Synthetic" : "Clinical"}</dd>
+                <dd className="mt-1 font-medium text-ink-900">{isSynthetic ? "Synthetic" : isVerifiedReal ? "Model output (not clinically validated)" : "Unverified"}</dd>
              </div>
              <div>
                 <dt className="text-xs font-semibold uppercase text-ink-500">Checkpoint ID</dt>
@@ -276,6 +280,9 @@ export function ReportPage() {
             <li><strong>Performance Variables:</strong> Inference performance (speed) depends significantly on the underlying hardware (CPU vs. GPU) and the specific patch size configured.</li>
             {isSynthetic && (
               <li><strong>Synthetic Mode:</strong> The current result was produced by a synthetic geometric fixture. It is not a clinical prediction and should only be used to verify software pipeline connectivity.</li>
+            )}
+            {!isSynthetic && !isVerifiedReal && (
+              <li><strong>Unverified provenance:</strong> This result&apos;s origin could not be verified ({report.provenance.issues.join(" ") || "no provenance recorded"}). Do not treat it as a model prediction.</li>
             )}
           </ul>
         </section>

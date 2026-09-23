@@ -11,6 +11,7 @@ import { ReportPage } from "./ReportPage";
 import { fetchJob, fetchReport } from "../lib/api";
 import { ApiError, type JobStatusResponse, type ReportResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
+import { syntheticProvenance } from "../test/provenanceFixtures";
 
 const CASE_ID = "case-123";
 const JOB_ID = "job-456";
@@ -70,14 +71,11 @@ function mockReport(): ReportResponse {
         mean_dice: { value: 0.95, both_empty: false },
         mean_hd95: { value_mm: 1.5, defined: true, reason: null },
     },
-    provenance: {
-        inference_source: "mock",
+    provenance: syntheticProvenance(CASE_ID, JOB_ID, {
         model_version: "v1.0",
         checkpoint_id: "ckpt-1",
-        synthetic: true,
-        inference_timestamp: "2026-01-01T00:00:01Z",
         description: "Test report",
-    },
+    }),
     created_at: "2026-01-01T00:00:02Z",
   };
 }

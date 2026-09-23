@@ -7,6 +7,7 @@ import {
   FileText,
   Loader2,
   RotateCcw,
+  ShieldAlert,
   TestTube2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -15,6 +16,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { fetchJob, fetchResult, predictCase } from "../lib/api";
 import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
+import { assessResultProvenance, type ProvenanceAssessment } from "../lib/provenance";
 
 /** Milliseconds between job-status polls while a job is QUEUED or RUNNING. */
 const POLL_INTERVAL_MS = 1000;
@@ -165,17 +167,9 @@ export function ResultsPage() {
         <h1 className="font-display text-3xl text-ink-950">Inference result</h1>
       </header>
 
-      <div className="flex items-start gap-3 rounded-lg border border-amber-400/40 bg-caution-50 p-4">
-        <TestTube2 className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-700" aria-hidden />
-        <div className="space-y-1">
-          <h2 className="text-sm font-semibold text-caution-800">Synthetic demo mode</h2>
-          <p className="text-sm leading-relaxed text-caution-800">
-            This is a non-clinical environment. The segmentation and measurements
-            below are produced by a deterministic geometric mock, not by a trained
-            medical model. They must not be used for diagnosis or treatment.
-          </p>
-        </div>
-      </div>
+      <ResultProvenanceBanner
+        assessment={result && caseId && jobId ? assessResultProvenance(result, { caseId, jobId }) : null}
+      />
 
       {error ? (
         <div
@@ -322,9 +316,15 @@ export function ResultsPage() {
                 <h2 className="font-display text-2xl text-ink-950">
                   Volume measurements
                 </h2>
-                <span className="rounded-full border border-amber-400/40 bg-caution-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-caution-800">
-                  Synthetic
-                </span>
+                {result.measurements.synthetic ? (
+                  <span className="rounded-full border border-amber-400/40 bg-caution-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-caution-800">
+                    Synthetic
+                  </span>
+                ) : (
+                  <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold uppercase tracking-wider text-ink-500">
+                    Model output
+                  </span>
+                )}
               </div>
 
               <div className="grid gap-6 md:grid-cols-2">
@@ -447,6 +447,65 @@ export function ResultsPage() {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * States what this result is, from its verified provenance. Before the result
+ * exists (job queued/running) only the general research disclaimer is shown.
+ */
+function ResultProvenanceBanner({ assessment }: { assessment: ProvenanceAssessment | null }) {
+  if (!assessment) {
+    return (
+      <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-ink-600" role="status">
+        Research / decision-support prototype. Results are not a diagnosis and are
+        not clinically validated.
+      </p>
+    );
+  }
+  if (assessment.kind === "real") {
+    return (
+      <div className="rounded-lg border border-accent-700/30 bg-accent-700/5 p-4" role="status" data-provenance="real">
+        <h2 className="text-sm font-semibold text-ink-900">Trained 3D U-Net result</h2>
+        <p className="text-sm leading-relaxed text-ink-700">
+          Segmentation produced by the trained model (version{" "}
+          <span className="font-mono">{assessment.modelVersion}</span>) from this case&apos;s
+          four MRI modalities. Research prototype output — not a diagnosis and not
+          clinically validated.
+        </p>
+      </div>
+    );
+  }
+  if (assessment.kind === "synthetic") {
+    return (
+      <div className="flex items-start gap-3 rounded-lg border border-amber-400/40 bg-caution-50 p-4" role="status" data-provenance="synthetic">
+        <TestTube2 className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-700" aria-hidden />
+        <div className="space-y-1">
+          <h2 className="text-sm font-semibold text-caution-800">Synthetic demo result</h2>
+          <p className="text-sm leading-relaxed text-caution-800">
+            Mock inference was explicitly enabled on this server. The segmentation
+            and measurements below come from a generated geometric shape, not a
+            trained model, and must not be used for diagnosis or treatment.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-red-300 bg-red-50 p-4" role="alert" data-provenance="invalid">
+      <ShieldAlert className="mt-0.5 h-5 w-5 flex-shrink-0 text-red-600" aria-hidden />
+      <div className="space-y-1">
+        <h2 className="text-sm font-semibold text-red-900">Result provenance could not be verified</h2>
+        <p className="text-sm text-red-800">
+          Do not treat the output below as a model prediction.
+        </p>
+        <ul className="list-disc pl-5 text-sm text-red-800">
+          {assessment.issues.map((issue) => (
+            <li key={issue}>{issue}</li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }

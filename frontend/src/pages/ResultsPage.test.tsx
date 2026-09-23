@@ -16,6 +16,7 @@ vi.mock("../lib/api", () => ({
 }));
 
 import { ResultsPage } from "./ResultsPage";
+import { realProvenance, syntheticProvenance } from "../test/provenanceFixtures";
 import { fetchJob, fetchResult } from "../lib/api";
 import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
@@ -101,14 +102,7 @@ function result(): ResultResponse {
         mean_hd95: { value_mm: 2.1, defined: true, reason: null },
         per_class: []
     },
-    provenance: {
-        inference_source: "mock",
-        model_version: null,
-        checkpoint_id: null,
-        synthetic: true,
-        inference_timestamp: "2026-01-01T00:00:01Z",
-        description: null,
-    },
+    provenance: syntheticProvenance(CASE_ID, JOB_ID),
     created_at: "2026-01-01T00:00:02Z",
   };
 }
@@ -128,14 +122,35 @@ describe("ResultsPage", () => {
     vi.clearAllMocks();
   });
 
-  it("shows the synthetic demo disclaimer", async () => {
+  it("labels an explicitly synthetic result as a synthetic demo", async () => {
     vi.mocked(fetchJob).mockResolvedValue(job());
     vi.mocked(fetchResult).mockResolvedValue(result());
     renderResults();
-    expect(await screen.findByText(/synthetic demo mode/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/not by a trained medical model/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/synthetic demo result/i)).toBeInTheDocument();
+    expect(screen.getByText(/not a\s+trained model/i)).toBeInTheDocument();
+    expect(screen.queryByText(/trained 3d u-net result/i)).not.toBeInTheDocument();
+  });
+
+  it("labels a verified trained-model result as real, never as synthetic", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job({ inference_source: "pytorch" }));
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      inference_source: "pytorch",
+      measurements: { ...result().measurements, synthetic: false },
+      provenance: realProvenance(CASE_ID, JOB_ID),
+    });
+    renderResults();
+    expect(await screen.findByText(/trained 3d u-net result/i)).toBeInTheDocument();
+    expect(screen.getByText("unet3d-ep19-daebd45d19f8")).toBeInTheDocument();
+    expect(screen.queryByText(/synthetic/i)).not.toBeInTheDocument();
+  });
+
+  it("warns instead of presenting a result with missing provenance as real", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job({ inference_source: "pytorch" }));
+    vi.mocked(fetchResult).mockResolvedValue({ ...result(), provenance: null });
+    renderResults();
+    expect(await screen.findByText(/provenance could not be verified/i)).toBeInTheDocument();
+    expect(screen.queryByText(/trained 3d u-net result/i)).not.toBeInTheDocument();
   });
 
   it("renders total and per-region volumes once the job completes", async () => {
