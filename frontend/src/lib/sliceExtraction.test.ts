@@ -297,3 +297,120 @@ describe("display window", () => {
     expect(adjusted[2]).toBe(255);
   });
 });
+
+// ─── Affine-derived display orientation ─────────────────────────────────────
+
+import {
+  computeDisplayOrientation,
+  crosshairClickToSlices,
+  extractDisplaySlice,
+  RAW_ORIENTATION,
+  voxelAxisCodes,
+} from "./sliceExtraction";
+import type { PlaneId } from "../types/viewer";
+
+/** BraTS: voxel axes increase toward Left, Posterior, Superior. */
+const LPS_AFFINE = new Float64Array([-1, 0, 0, 0, 0, -1, 0, 239, 0, 0, 1, 0, 0, 0, 0, 1]);
+const RAS_AFFINE = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+/** Voxel axis 0 → Superior, 1 → Right, 2 → Anterior (a permuted acquisition). */
+const PERMUTED_AFFINE = new Float64Array([0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1]);
+
+function volumeWith(affine: Float64Array, shape: [number, number, number] = [4, 5, 6]) {
+  const [d0, d1, d2] = shape;
+  const data = new Float32Array(d0 * d1 * d2);
+  // Encode each voxel's (i, j, k) so a pixel reveals exactly which voxel it shows.
+  for (let k = 0; k < d2; k++)
+    for (let j = 0; j < d1; j++)
+      for (let i = 0; i < d0; i++) data[i + j * d0 + k * d0 * d1] = i * 10000 + j * 100 + k;
+  return { data, shape, affine, spacing: [1, 1, 1] as [number, number, number] };
+}
+const decode = (value: number) => [Math.floor(value / 10000), Math.floor(value / 100) % 100, value % 100];
+
+describe("computeDisplayOrientation", () => {
+  it("reads LPS axis codes from a BraTS affine", () => {
+    expect(voxelAxisCodes(LPS_AFFINE)).toEqual(["L", "P", "S"]);
+    expect(voxelAxisCodes(RAS_AFFINE)).toEqual(["R", "A", "S"]);
+    expect(voxelAxisCodes(PERMUTED_AFFINE)).toEqual(["S", "R", "A"]);
+  });
+
+  it("for LPS data flips only the vertical axis of coronal and sagittal", () => {
+    const o = computeDisplayOrientation(LPS_AFFINE);
+    expect(o.derivedFromAffine).toBe(true);
+    expect(o.planes.axial).toMatchObject({ sliceAxis: 2, col: { axis: 0, flip: false }, row: { axis: 1, flip: false } });
+    expect(o.planes.coronal).toMatchObject({ sliceAxis: 1, col: { axis: 0, flip: false }, row: { axis: 2, flip: true } });
+    expect(o.planes.sagittal).toMatchObject({ sliceAxis: 0, col: { axis: 1, flip: false }, row: { axis: 2, flip: true } });
+  });
+
+  it("falls back to raw voxel order for a degenerate affine", () => {
+    const degenerate = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    expect(computeDisplayOrientation(degenerate)).toBe(RAW_ORIENTATION);
+  });
+
+  it.each([
+    ["LPS", LPS_AFFINE],
+    ["RAS", RAS_AFFINE],
+    ["permuted", PERMUTED_AFFINE],
+  ])("renders every plane in radiological orientation for %s data", (_name, affine) => {
+    const volume = volumeWith(affine);
+    const o = computeDisplayOrientation(affine);
+    // World position of a voxel, from the affine itself (the ground truth).
+    const world = (ijk: number[]) =>
+      [0, 1, 2].map((r) => affine[r * 4]! * ijk[0]! + affine[r * 4 + 1]! * ijk[1]! + affine[r * 4 + 2]! * ijk[2]! + affine[r * 4 + 3]!);
+    // Screen right must be patient Left (−x) or Posterior (−y); screen down
+    // must be Posterior (−y) or Inferior (−z).
+    const expected: Record<PlaneId, { right: [number, number]; down: [number, number] }> = {
+      axial: { right: [0, -1], down: [1, -1] },
+      coronal: { right: [0, -1], down: [2, -1] },
+      sagittal: { right: [1, -1], down: [2, -1] },
+    };
+    for (const plane of ["axial", "coronal", "sagittal"] as PlaneId[]) {
+      const slice = extractDisplaySlice(volume, o.planes[plane], 1);
+      const at = (c: number, r: number) => world(decode(slice.values[r * slice.width + c]!));
+      const [rightAxis, rightSign] = expected[plane].right;
+      const [downAxis, downSign] = expected[plane].down;
+      expect(Math.sign(at(1, 0)[rightAxis]! - at(0, 0)[rightAxis]!)).toBe(rightSign);
+      expect(Math.sign(at(0, 1)[downAxis]! - at(0, 0)[downAxis]!)).toBe(downSign);
+      // Every pixel of the slice lies on the selected slice plane.
+      expect(decode(slice.values[0]!)[o.planes[plane].sliceAxis]).toBe(1);
+    }
+  });
+
+  it("labels each edge with the direction actually displayed there", () => {
+    const o = computeDisplayOrientation(LPS_AFFINE);
+    expect(o.planes.axial.labels).toEqual({ left: "R", right: "L", top: "A", bottom: "P" });
+    expect(o.planes.coronal.labels).toEqual({ left: "R", right: "L", top: "S", bottom: "I" });
+    expect(o.planes.sagittal.labels).toEqual({ left: "A", right: "P", top: "S", bottom: "I" });
+  });
+});
+
+describe("crosshair ↔ click mapping under flips", () => {
+  it.each([
+    ["LPS", LPS_AFFINE],
+    ["RAS", RAS_AFFINE],
+    ["permuted", PERMUTED_AFFINE],
+  ])("a click lands on the voxel under the cursor and the crosshair returns there (%s)", (_name, affine) => {
+    const shape: [number, number, number] = [7, 9, 11];
+    const volume = volumeWith(affine, shape);
+    const o = computeDisplayOrientation(affine);
+    for (const plane of ["axial", "coronal", "sagittal"] as PlaneId[]) {
+      const g = o.planes[plane];
+      const width = shape[g.col.axis];
+      const height = shape[g.row.axis];
+      for (const [c, r] of [[0, 0], [2, 5], [width - 1, height - 1]] as const) {
+        const updates = crosshairClickToSlices(plane, (c + 0.5) / width, (r + 0.5) / height, shape, o);
+        const slices = { axial: { index: 3 }, coronal: { index: 4 }, sagittal: { index: 5 } };
+        for (const [target, index] of Object.entries(updates)) slices[target as PlaneId] = { index: index! };
+
+        // The voxel selected by the click is the one drawn at that pixel.
+        const pixelVoxel = decode(extractDisplaySlice(volume, g, slices[plane].index).values[r * width + c]!);
+        for (const target of ["axial", "coronal", "sagittal"] as PlaneId[]) {
+          expect(pixelVoxel[o.planes[target].sliceAxis]).toBe(slices[target].index);
+        }
+        // And the crosshair is drawn back at the clicked pixel.
+        const cross = getPlaneCrosshair(plane, slices, shape, o);
+        expect(Math.round(cross.xFraction * (width - 1))).toBe(c);
+        expect(Math.round(cross.yFraction * (height - 1))).toBe(r);
+      }
+    }
+  });
+});
