@@ -74,16 +74,13 @@ const LIGHT_RIG = /* glsl */ `
 `;
 
 const CORTEX_VERT = /* glsl */ `
-  attribute vec4 aCurvature;
   varying vec3 vNormal;
   varying vec3 vView;
-  varying vec3 vCurvature;
   varying vec3 vLocal;
   void main() {
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     vNormal = normalize(normalMatrix * normal);
     vView = normalize(-mv.xyz);
-    vCurvature = aCurvature.rgb;
     vLocal = position;
     gl_Position = projectionMatrix * mv;
   }
@@ -91,37 +88,29 @@ const CORTEX_VERT = /* glsl */ `
 
 const CORTEX_FRAG = /* glsl */ `
   uniform vec3 uTissue;
-  uniform vec3 uSulcus;
   uniform float uOpacity;
   uniform float uRim;
   uniform float uFacing;
   uniform float uGloss;
   varying vec3 vNormal;
   varying vec3 vView;
-  varying vec3 vCurvature;
   varying vec3 vLocal;
   ${LIGHT_RIG}
   void main() {
     vec3 n = normalize(vNormal) * uFacing;
     vec3 v = normalize(vView);
-    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
+    float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
 
-    float fine = (vCurvature.r - 0.5) * 2.0;
-    float sulcal = (vCurvature.g - 0.5) * 2.0;
-    float lobar = (vCurvature.b - 0.5) * 2.0;
-    float cavity = clamp(0.5 * fine + 0.78 * sulcal + 0.46 * lobar, -1.0, 1.0);
-
-    vec3 albedo = mix(uTissue, uSulcus, smoothstep(-0.30, 0.60, cavity));
+    vec3 albedo = uTissue;
     vec3 lit = rigLight(n, v, albedo, 0.55, uGloss);
 
-    // Subtle cool rim for translucent glass anatomical shell
-    lit += vec3(0.70, 0.82, 0.92) * fresnel * uRim * 0.50;
+    // Subtle cool cyan/sky-blue rim for translucent glass anatomical shell
+    lit += vec3(0.68, 0.84, 0.96) * fresnel * uRim * 0.65;
 
-    // Translucent anatomical surface: low base opacity with subtle sulcal modulation
-    float baseAlpha = uOpacity * (0.80 + 0.30 * smoothstep(-0.35, 0.55, cavity));
-    float alpha = baseAlpha + fresnel * uRim * 0.30;
+    // Translucent anatomical surface: low base opacity in center, distinct at rim
+    float alpha = uOpacity + fresnel * uRim * 0.35;
     if (alpha < 0.003) discard;
-    gl_FragColor = vec4(lit, clamp(alpha, 0.0, 0.30));
+    gl_FragColor = vec4(lit, clamp(alpha, 0.0, 0.45));
   }
 `;
 
@@ -169,28 +158,24 @@ const LESION_FRAG = /* glsl */ `
 /* ------------------------------------------------------------------ cortex surface */
 
 function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
-  const hasCurvature = !!geometry.attributes.aCurvature;
-
-  // Front material: ~0.12 opacity for subdued translucent anatomical context
+  // Front material: translucent anatomical context with sleek cyan-slate tone
   const frontUniforms = useMemo(
     () => ({
-      uOpacity: { value: 0.12 },
-      uTissue: { value: new THREE.Color("#c2bfc3") },
-      uSulcus: { value: new THREE.Color("#544f53") },
-      uRim: { value: 0.40 },
+      uOpacity: { value: 0.15 },
+      uTissue: { value: new THREE.Color("#9cb0c6") },
+      uRim: { value: 0.55 },
       uFacing: { value: 1 },
-      uGloss: { value: 0.045 },
+      uGloss: { value: 0.06 },
     }),
     [],
   );
 
-  // Back material: ~0.06 opacity
+  // Back material: subtle anatomical depth for the rear hemisphere
   const backUniforms = useMemo(
     () => ({
       uOpacity: { value: 0.06 },
-      uTissue: { value: new THREE.Color("#c2bfc3") },
-      uSulcus: { value: new THREE.Color("#544f53") },
-      uRim: { value: 0.20 },
+      uTissue: { value: new THREE.Color("#607286") },
+      uRim: { value: 0.25 },
       uFacing: { value: -1 },
       uGloss: { value: 0.0 },
     }),
@@ -198,55 +183,40 @@ function CorticalSurface({ geometry }: { geometry: THREE.BufferGeometry }) {
   );
 
   const frontMat = useMemo(() => {
-    if (hasCurvature) {
-      return new THREE.ShaderMaterial({
-        vertexShader: CORTEX_VERT,
-        fragmentShader: CORTEX_FRAG,
-        uniforms: frontUniforms,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.NormalBlending,
-        side: THREE.FrontSide,
-      });
-    }
-    return new THREE.MeshPhysicalMaterial({
-      color: "#c2bfc3",
+    return new THREE.ShaderMaterial({
+      vertexShader: CORTEX_VERT,
+      fragmentShader: CORTEX_FRAG,
+      uniforms: frontUniforms,
       transparent: true,
-      opacity: 0.12,
-      roughness: 0.35,
-      metalness: 0.02,
-      side: THREE.FrontSide,
       depthWrite: false,
+      blending: THREE.NormalBlending,
+      side: THREE.FrontSide,
     });
-  }, [hasCurvature, frontUniforms]);
+  }, [frontUniforms]);
 
   const backMat = useMemo(() => {
-    if (hasCurvature) {
-      return new THREE.ShaderMaterial({
-        vertexShader: CORTEX_VERT,
-        fragmentShader: CORTEX_FRAG,
-        uniforms: backUniforms,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.NormalBlending,
-        side: THREE.BackSide,
-      });
-    }
-    return new THREE.MeshPhysicalMaterial({
-      color: "#c2bfc3",
+    return new THREE.ShaderMaterial({
+      vertexShader: CORTEX_VERT,
+      fragmentShader: CORTEX_FRAG,
+      uniforms: backUniforms,
       transparent: true,
-      opacity: 0.06,
-      roughness: 0.45,
-      metalness: 0.02,
-      side: THREE.BackSide,
       depthWrite: false,
+      blending: THREE.NormalBlending,
+      side: THREE.BackSide,
     });
-  }, [hasCurvature, backUniforms]);
+  }, [backUniforms]);
+
+  useEffect(() => {
+    return () => {
+      frontMat.dispose();
+      backMat.dispose();
+    };
+  }, [frontMat, backMat]);
 
   return (
     <>
-      <mesh geometry={geometry} material={backMat} renderOrder={10} />
-      <mesh geometry={geometry} material={frontMat} renderOrder={70} />
+      <mesh geometry={geometry} material={backMat} renderOrder={10} raycast={() => null} />
+      <mesh geometry={geometry} material={frontMat} renderOrder={70} raycast={() => null} />
     </>
   );
 }
@@ -492,9 +462,7 @@ function SceneContent({
   const controlsRef = useRef(null);
   const groupRef = useRef<THREE.Group>(null);
 
-  // Build a Three.js geometry from the patient's own marching-cubes brain
-  // surface. With no aCurvature attribute, CorticalSurface automatically
-  // falls back to a plain MeshPhysicalMaterial for it (see hasCurvature below).
+  // Build a Three.js geometry from the patient's own marching-cubes brain surface.
   const brainGeo = useMemo(() => {
     if (!brainMesh) return null;
     const geo = new THREE.BufferGeometry();
@@ -505,6 +473,12 @@ function SceneContent({
     geo.computeBoundingSphere();
     return geo;
   }, [brainMesh]);
+
+  useEffect(() => {
+    return () => {
+      if (brainGeo) brainGeo.dispose();
+    };
+  }, [brainGeo]);
 
   // Maintain explicit references to individual region meshes
   const edemaMesh = useMemo(
