@@ -1,51 +1,86 @@
 import { useState, useCallback, useRef } from "react";
 
-interface Point {
+export interface Point {
   x: number;
   y: number;
 }
 
+export interface TransformState {
+  scale: number;
+  offset: Point;
+}
+
+export interface ContainerRect {
+  left: number;
+  top: number;
+}
+
+export const MIN_SCALE = 0.5;
+export const MAX_SCALE = 10;
+export const ZOOM_SENSITIVITY = 0.005;
+
 export function useCanvasZoomPan(initialScale = 1) {
-  const [scale, setScale] = useState(initialScale);
-  const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
+  const [transform, setTransform] = useState<TransformState>({
+    scale: initialScale,
+    offset: { x: 0, y: 0 },
+  });
+
   const isDragging = useRef(false);
   const lastMousePos = useRef<Point>({ x: 0, y: 0 });
 
-  const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
-    // Only intercept wheel events if Shift is held or if we're already zoomed
-    // This allows normal page scrolling if the user just scrolls over the canvas
-    if (!e.shiftKey && scale === 1 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      return;
-    }
-    
-    e.preventDefault();
-    e.stopPropagation();
-    
-    // Determine zoom direction and factor
-    const zoomSensitivity = 0.005;
-    const zoomDelta = -e.deltaY * zoomSensitivity;
-    
-    setScale((prevScale) => {
-      const newScale = Math.min(Math.max(0.5, prevScale * Math.exp(zoomDelta)), 10);
-      
-      // We want to zoom in on the mouse pointer.
-      // 1. Find mouse position relative to the container
-      const rect = e.currentTarget.getBoundingClientRect();
-      const mouseX = e.clientX - rect.left;
-      const mouseY = e.clientY - rect.top;
-      
-      // 2. Adjust offset so the point under the mouse stays in the same place
-      setOffset((prevOffset) => {
-        const scaleRatio = newScale / prevScale;
+  /**
+   * Pointer-centered zoom helper.
+   *
+   * Takes captured primitive coordinates and applies an atomic update to
+   * { scale, offset } in a single state pass without nested setState calls
+   * or asynchronous event property access.
+   */
+  const zoomAtPoint = useCallback(
+    (
+      deltaY: number,
+      clientX: number,
+      clientY: number,
+      containerRect: ContainerRect,
+    ) => {
+      const zoomDelta = -deltaY * ZOOM_SENSITIVITY;
+      const mouseX = clientX - containerRect.left;
+      const mouseY = clientY - containerRect.top;
+
+      setTransform((prev) => {
+        const newScale = Math.min(
+          Math.max(MIN_SCALE, prev.scale * Math.exp(zoomDelta)),
+          MAX_SCALE,
+        );
+        const scaleRatio = newScale / prev.scale;
+
         return {
-          x: mouseX - (mouseX - prevOffset.x) * scaleRatio,
-          y: mouseY - (mouseY - prevOffset.y) * scaleRatio,
+          scale: newScale,
+          offset: {
+            x: mouseX - (mouseX - prev.offset.x) * scaleRatio,
+            y: mouseY - (mouseY - prev.offset.y) * scaleRatio,
+          },
         };
       });
-      
-      return newScale;
-    });
-  }, [scale]);
+    },
+    [],
+  );
+
+  /**
+   * React wheel handler that synchronously extracts primitive values before
+   * any state update. Never accesses e.currentTarget inside an updater.
+   */
+  const handleWheel = useCallback(
+    (e: React.WheelEvent<HTMLDivElement>) => {
+      const clientX = e.clientX;
+      const clientY = e.clientY;
+      const deltaY = e.deltaY;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const containerRect = { left: rect.left, top: rect.top };
+
+      zoomAtPoint(deltaY, clientX, clientY, containerRect);
+    },
+    [zoomAtPoint],
+  );
 
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     // Drag on middle click (button 1) or Shift+LeftClick (button 0 + shift)
@@ -59,12 +94,15 @@ export function useCanvasZoomPan(initialScale = 1) {
 
   const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDragging.current) return;
-    
+
     const dx = e.clientX - lastMousePos.current.x;
     const dy = e.clientY - lastMousePos.current.y;
     lastMousePos.current = { x: e.clientX, y: e.clientY };
-    
-    setOffset((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
+
+    setTransform((prev) => ({
+      ...prev,
+      offset: { x: prev.offset.x + dx, y: prev.offset.y + dy },
+    }));
   }, []);
 
   const handlePointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -73,43 +111,49 @@ export function useCanvasZoomPan(initialScale = 1) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
   }, []);
-  
+
   const reset = useCallback(() => {
-    setScale(initialScale);
-    setOffset({ x: 0, y: 0 });
+    setTransform({
+      scale: initialScale,
+      offset: { x: 0, y: 0 },
+    });
   }, [initialScale]);
 
   // Convert a client click back to the unscaled, unpanned fraction coordinates
-  const getFractionsFromClick = useCallback((e: React.MouseEvent<HTMLDivElement>): { xFrac: number, yFrac: number } => {
-     const rect = e.currentTarget.getBoundingClientRect(); // Get the wrapper rect
-     const clickX = e.clientX - rect.left;
-     const clickY = e.clientY - rect.top;
-     
-     // Inverse transform: remove offset, then divide by scale
-     const unscaledX = (clickX - offset.x) / scale;
-     const unscaledY = (clickY - offset.y) / scale;
-     
-     const xFrac = unscaledX / rect.width;
-     const yFrac = unscaledY / rect.height;
-     
-     return { xFrac, yFrac };
-  }, [offset, scale]);
+  const getFractionsFromClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>): { xFrac: number; yFrac: number } => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const clickX = e.clientX - rect.left;
+      const clickY = e.clientY - rect.top;
+
+      // Inverse transform: remove offset, then divide by scale
+      const unscaledX = (clickX - transform.offset.x) / transform.scale;
+      const unscaledY = (clickY - transform.offset.y) / transform.scale;
+
+      const xFrac = unscaledX / rect.width;
+      const yFrac = unscaledY / rect.height;
+
+      return { xFrac, yFrac };
+    },
+    [transform.offset.x, transform.offset.y, transform.scale],
+  );
 
   const transformStyle = {
-    transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+    transform: `translate(${transform.offset.x}px, ${transform.offset.y}px) scale(${transform.scale})`,
     transformOrigin: "0 0",
     willChange: "transform",
   };
 
   return {
-    scale,
-    offset,
+    scale: transform.scale,
+    offset: transform.offset,
+    zoomAtPoint,
     handleWheel,
     handlePointerDown,
     handlePointerMove,
     handlePointerUp,
     reset,
     transformStyle,
-    getFractionsFromClick
+    getFractionsFromClick,
   };
 }

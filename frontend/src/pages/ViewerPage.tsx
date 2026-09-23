@@ -27,6 +27,7 @@ import { OverlayControls } from "../components/viewer/OverlayControls";
 import { ImageControls } from "../components/viewer/ImageControls";
 import { RegionVisibility } from "../components/viewer/RegionVisibility";
 import { Tumor3DViewer } from "../components/viewer/Tumor3DViewer";
+import { ViewerErrorBoundary } from "../components/common/ErrorBoundary";
 
 /** Default slice state when volume is unknown. */
 function defaultSlices(): Record<PlaneId, SliceState> {
@@ -363,134 +364,136 @@ export function ViewerPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-paper-50">
-      <ViewerToolbar caseId={caseId} jobId={effectiveJobId || job?.job_id} />
+    <ViewerErrorBoundary>
+      <div className="viewer-page-root flex min-h-screen flex-col bg-paper-50">
+        <ViewerToolbar caseId={caseId} jobId={effectiveJobId || job?.job_id} />
 
-      <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6">
-        {/* Navigation / Back link */}
-        <div className="flex items-center justify-between">
-          {(effectiveJobId || job?.job_id) ? (
-            <Link
-              to={`/app/cases/${caseId}/jobs/${effectiveJobId || job?.job_id}`}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-700 transition-colors hover:text-accent-600"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back to inference results
-            </Link>
-          ) : (
-            <Link
-              to="/app"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-700 transition-colors hover:text-accent-600"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back to home
-            </Link>
+        <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6">
+          {/* Navigation / Back link */}
+          <div className="flex items-center justify-between">
+            {(effectiveJobId || job?.job_id) ? (
+              <Link
+                to={`/app/cases/${caseId}/jobs/${effectiveJobId || job?.job_id}`}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-700 transition-colors hover:text-accent-600"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Back to inference results
+              </Link>
+            ) : (
+              <Link
+                to="/app"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-700 transition-colors hover:text-accent-600"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Back to home
+              </Link>
+            )}
+
+            {(effectiveJobId || job?.job_id) && (
+              <Link
+                to={`/app/cases/${caseId}/jobs/${effectiveJobId || job?.job_id}/report`}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-500 transition-colors hover:text-ink-900"
+              >
+                <FileText className="h-4 w-4" />
+                View full report
+              </Link>
+            )}
+          </div>
+
+          {/* Disclaimer */}
+          <ViewerDisclaimer />
+
+          {/* Case metadata */}
+          <CaseMetadataPanel
+            caseId={caseId}
+            caseData={caseData}
+            job={job}
+            loading={metadataLoading}
+            error={metadataError}
+          />
+
+          {/* Controls row: modality + overlay */}
+          <div className="grid gap-6 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-3">
+            <ModalitySelector
+              value={state.modality}
+              onChange={handleModalityChange}
+              disabled={loadingModality}
+            />
+            <OverlayControls
+              overlayVisible={state.overlayVisible}
+              onToggleOverlay={handleToggleOverlay}
+              overlayOpacity={state.overlayOpacity}
+              onOpacityChange={handleOpacityChange}
+              viewMode={state.segmentationViewMode}
+              onViewModeChange={handleViewModeChange}
+            />
+            <ImageControls
+              brightness={state.brightness}
+              contrast={state.contrast}
+              onBrightnessChange={handleBrightnessChange}
+              onContrastChange={handleContrastChange}
+            />
+          </div>
+
+          {/* Error state */}
+          {state.status === "error" && state.errorMessage && (
+            <div className="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-4">
+              <AlertTriangle className="h-5 w-5 flex-shrink-0 text-red-500" />
+              <div>
+                <p className="text-sm font-medium text-red-800">
+                  Failed to load viewer
+                </p>
+                <p className="text-xs text-red-600">{state.errorMessage}</p>
+              </div>
+            </div>
           )}
 
-          {(effectiveJobId || job?.job_id) && (
-            <Link
-              to={`/app/cases/${caseId}/jobs/${effectiveJobId || job?.job_id}/report`}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-500 transition-colors hover:text-ink-900"
-            >
-              <FileText className="h-4 w-4" />
-              View full report
-            </Link>
+          {/* Loading state */}
+          {state.status === "loading" && !state.mriVolume && (
+            <div className="flex flex-col items-center justify-center py-20">
+              <Loader2 className="h-8 w-8 animate-spin text-accent-600" />
+              <p className="mt-3 text-sm text-ink-500">Loading MRI volumes…</p>
+            </div>
           )}
-        </div>
 
-        {/* Disclaimer */}
-        <ViewerDisclaimer />
-
-        {/* Case metadata */}
-        <CaseMetadataPanel
-          caseId={caseId}
-          caseData={caseData}
-          job={job}
-          loading={metadataLoading}
-          error={metadataError}
-        />
-
-        {/* Controls row: modality + overlay */}
-        <div className="grid gap-6 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-2 xl:grid-cols-3">
-          <ModalitySelector
-            value={state.modality}
-            onChange={handleModalityChange}
-            disabled={loadingModality}
-          />
-          <OverlayControls
-            overlayVisible={state.overlayVisible}
-            onToggleOverlay={handleToggleOverlay}
-            overlayOpacity={state.overlayOpacity}
-            onOpacityChange={handleOpacityChange}
-            viewMode={state.segmentationViewMode}
-            onViewModeChange={handleViewModeChange}
-          />
-          <ImageControls
-            brightness={state.brightness}
-            contrast={state.contrast}
-            onBrightnessChange={handleBrightnessChange}
-            onContrastChange={handleContrastChange}
-          />
-        </div>
-
-        {/* Error state */}
-        {state.status === "error" && state.errorMessage && (
-          <div className="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-4">
-            <AlertTriangle className="h-5 w-5 flex-shrink-0 text-red-500" />
-            <div>
-              <p className="text-sm font-medium text-red-800">
-                Failed to load viewer
-              </p>
-              <p className="text-xs text-red-600">{state.errorMessage}</p>
-            </div>
-          </div>
-        )}
-
-        {/* Loading state */}
-        {state.status === "loading" && !state.mriVolume && (
-          <div className="flex flex-col items-center justify-center py-20">
-            <Loader2 className="h-8 w-8 animate-spin text-accent-600" />
-            <p className="mt-3 text-sm text-ink-500">Loading MRI volumes…</p>
-          </div>
-        )}
-
-        {/* Three planes */}
-        {state.mriVolume && (
-          <>
-            {/* Legend and class toggles use the same centralized colors as the canvas. */}
-            <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <RegionVisibility
-                visibility={state.regionVisibility}
-                onToggle={handleToggleRegion}
-                onShowAll={handleShowAll}
-                onHideAll={handleHideAll}
-              />
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-3">
-              {(["axial", "coronal", "sagittal"] as PlaneId[]).map((plane) => (
-                <PlaneView
-                  key={plane}
-                  plane={plane}
-                  active={plane === activePlane}
-                  onActivate={setActivePlane}
-                  mriVolume={state.mriVolume}
-                  segVolume={state.segVolume}
-                  sliceIndex={state.slices[plane].index}
-                  totalSlices={state.slices[plane].total}
-                  loading={loadingModality}
-                  error={null}
-                  overlayVisible={state.overlayVisible}
-                  overlayOpacity={state.overlayOpacity}
-                  regionVisibility={state.regionVisibility}
-                  viewMode={state.segmentationViewMode}
-                  brightness={state.brightness}
-                  contrast={state.contrast}
-                  crosshair={getPlaneCrosshair(plane, state.slices, state.mriVolume!.shape)}
-                  onCrosshairClick={handleCrosshairClick}
+          {/* Three planes */}
+          {state.mriVolume && (
+            <>
+              {/* Legend and class toggles use the same centralized colors as the canvas. */}
+              <div className="rounded-lg border border-slate-200 bg-white p-4">
+                <RegionVisibility
+                  visibility={state.regionVisibility}
+                  onToggle={handleToggleRegion}
+                  onShowAll={handleShowAll}
+                  onHideAll={handleHideAll}
                 />
-              ))}
-            </div>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-3">
+                {(["axial", "coronal", "sagittal"] as PlaneId[]).map((plane) => (
+                  <PlaneView
+                    key={plane}
+                    plane={plane}
+                    active={plane === activePlane}
+                    onActivate={setActivePlane}
+                    mriVolume={state.mriVolume}
+                    segVolume={state.segVolume}
+                    sliceIndex={state.slices[plane].index}
+                    totalSlices={state.slices[plane].total}
+                    loading={loadingModality}
+                    error={null}
+                    overlayVisible={state.overlayVisible}
+                    overlayOpacity={state.overlayOpacity}
+                    regionVisibility={state.regionVisibility}
+                    viewMode={state.segmentationViewMode}
+                    brightness={state.brightness}
+                    contrast={state.contrast}
+                    crosshair={getPlaneCrosshair(plane, state.slices, state.mriVolume!.shape)}
+                    onCrosshairClick={handleCrosshairClick}
+                    onSliceChange={handleSliceChange}
+                  />
+                ))}
+              </div>
 
             {/* Slice controls */}
             <div className="rounded-lg border border-slate-200 bg-white p-4">
@@ -533,5 +536,6 @@ export function ViewerPage() {
         )}
       </div>
     </div>
+    </ViewerErrorBoundary>
   );
 }

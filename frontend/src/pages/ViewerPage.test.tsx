@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, within as getWithin } from "@testing-library/react";
+import { render, screen, fireEvent, within as getWithin } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
@@ -392,5 +392,130 @@ describe("ViewerPage back navigation to results", () => {
       expect(link).toHaveAttribute("href", "/app");
     }
   });
+
+  describe("Wheel interactions on slice viewports", () => {
+    beforeEach(() => {
+      vi.mocked(fetchCase).mockResolvedValue(mockCase);
+      vi.mocked(loadNiftiFromUrl).mockResolvedValue(mockVolume);
+      vi.mocked(fetchJob).mockResolvedValue(undefined as never);
+    });
+
+    it("navigates to next slice on normal vertical wheel down", async () => {
+      renderViewer();
+
+      await screen.findByText(/slice navigation/i);
+
+      const viewports = screen.getAllByTitle(/scroll to navigate slices/i);
+      expect(viewports.length).toBe(3);
+
+      const axialViewport = viewports[0];
+      const axialCounter = axialViewport.closest(".viewer-plane-card")?.querySelector(".viewer-plane-slice-counter");
+      expect(axialCounter?.textContent).toBe("5/8");
+
+      fireEvent.wheel(axialViewport, { deltaY: 50 });
+
+      expect(axialCounter?.textContent).toBe("6/8");
+    });
+
+    it("navigates to previous slice on normal vertical wheel up", async () => {
+      renderViewer();
+
+      await screen.findByText(/slice navigation/i);
+
+      const viewports = screen.getAllByTitle(/scroll to navigate slices/i);
+      const axialViewport = viewports[0];
+      const axialCounter = axialViewport.closest(".viewer-plane-card")?.querySelector(".viewer-plane-slice-counter");
+      expect(axialCounter?.textContent).toBe("5/8");
+
+      fireEvent.wheel(axialViewport, { deltaY: -50 });
+
+      expect(axialCounter?.textContent).toBe("4/8");
+    });
+
+    it("does not change slice when Ctrl key is held (zoom mode)", async () => {
+      renderViewer();
+
+      await screen.findByText(/slice navigation/i);
+
+      const viewports = screen.getAllByTitle(/scroll to navigate slices/i);
+      const axialViewport = viewports[0];
+      const axialCounter = axialViewport.closest(".viewer-plane-card")?.querySelector(".viewer-plane-slice-counter");
+      expect(axialCounter?.textContent).toBe("5/8");
+
+      fireEvent.wheel(axialViewport, { deltaY: 50, ctrlKey: true });
+
+      expect(axialCounter?.textContent).toBe("5/8");
+    });
+
+    it("does not change slice when Cmd (meta) key is held (macOS zoom mode)", async () => {
+      renderViewer();
+
+      await screen.findByText(/slice navigation/i);
+
+      const viewports = screen.getAllByTitle(/scroll to navigate slices/i);
+      const axialViewport = viewports[0];
+      const axialCounter = axialViewport.closest(".viewer-plane-card")?.querySelector(".viewer-plane-slice-counter");
+      expect(axialCounter?.textContent).toBe("5/8");
+
+      fireEvent.wheel(axialViewport, { deltaY: 50, metaKey: true });
+
+      expect(axialCounter?.textContent).toBe("5/8");
+    });
+
+    it("does not change slice on horizontal trackpad drift", async () => {
+      renderViewer();
+
+      await screen.findByText(/slice navigation/i);
+
+      const viewports = screen.getAllByTitle(/scroll to navigate slices/i);
+      const axialViewport = viewports[0];
+      const axialCounter = axialViewport.closest(".viewer-plane-card")?.querySelector(".viewer-plane-slice-counter");
+      expect(axialCounter?.textContent).toBe("5/8");
+
+      fireEvent.wheel(axialViewport, { deltaX: 80, deltaY: 10 });
+
+      expect(axialCounter?.textContent).toBe("5/8");
+    });
+
+    it("clamps slice index at the boundary and never produces invalid indices", async () => {
+      renderViewer();
+
+      await screen.findByText(/slice navigation/i);
+
+      const viewports = screen.getAllByTitle(/scroll to navigate slices/i);
+      const axialViewport = viewports[0];
+      const axialCounter = axialViewport.closest(".viewer-plane-card")?.querySelector(".viewer-plane-slice-counter");
+
+      // Repeatedly scroll down past the max slice (total = 8)
+      for (let i = 0; i < 15; i++) {
+        fireEvent.wheel(axialViewport, { deltaY: 50 });
+      }
+
+      expect(axialCounter?.textContent).toBe("8/8");
+
+      // Repeatedly scroll up past the minimum slice (1)
+      for (let i = 0; i < 20; i++) {
+        fireEvent.wheel(axialViewport, { deltaY: -50 });
+      }
+
+      expect(axialCounter?.textContent).toBe("1/8");
+    });
+
+    it("activates the wheeled plane for subsequent keyboard shortcuts", async () => {
+      renderViewer();
+
+      await screen.findByText(/slice navigation/i);
+
+      const viewports = screen.getAllByTitle(/scroll to navigate slices/i);
+      const coronalViewport = viewports[1];
+
+      fireEvent.wheel(coronalViewport, { deltaY: 50 });
+
+      expect(
+        screen.getByText("(active for keyboard navigation)"),
+      ).toBeInTheDocument();
+    });
+  });
 });
+
 

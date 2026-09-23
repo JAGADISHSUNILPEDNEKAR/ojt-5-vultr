@@ -31,9 +31,11 @@ body {
   @apply bg-accent-600/30 text-ink-950;
 }
 
-/* ================================================================== *
- *  Viewer — Plane cards                                               *
- * ================================================================== */
+/* Scoped viewer page overscroll prevention to avoid browser pull-to-refresh */
+.viewer-page-root {
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: none;
+}
 
 .viewer-plane-card {
   display: flex;
@@ -43,6 +45,7 @@ body {
   border: 1px solid rgba(148, 163, 184, 0.24);
   background: #10171d;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  overscroll-behavior: none;
 }
 
 .viewer-plane-header {
@@ -117,6 +120,7 @@ body {
   overflow: hidden;
   user-select: none;
   background: radial-gradient(ellipse at 50% 46%, #141c21 0%, #0a0e12 100%);
+  overscroll-behavior: none;
 }
 
 /* Orientation labels (A, P, S, I, L, R) */

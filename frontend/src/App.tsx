@@ -6,6 +6,7 @@ import { UploadPage } from "./pages/UploadPage";
 import { ResultsPage } from "./pages/ResultsPage";
 import { ReportPage } from "./pages/ReportPage";
 import { ViewerPage } from "./pages/ViewerPage";
+import { ViewerErrorBoundary } from "./components/common/ErrorBoundary";
 import LandingApp from "./landing/LandingApp";
 
 export default function App() {
@@ -21,7 +22,14 @@ export default function App() {
           <Route path="upload" element={<UploadPage />} />
           <Route path="cases/:caseId/jobs/:jobId" element={<ResultsPage />} />
           <Route path="cases/:caseId/jobs/:jobId/report" element={<ReportPage />} />
-          <Route path="cases/:caseId/viewer" element={<ViewerPage />} />
+          <Route
+            path="cases/:caseId/viewer"
+            element={
+              <ViewerErrorBoundary>
+                <ViewerPage />
+              </ViewerErrorBoundary>
+            }
+          />
         </Route>
       </Routes>
     </BrowserRouter>

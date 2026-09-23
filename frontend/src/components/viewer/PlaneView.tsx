@@ -54,6 +54,8 @@ interface PlaneViewProps {
   active?: boolean;
   /** Called when this plane should become the keyboard target. */
   onActivate?: (plane: PlaneId) => void;
+  /** Called when the user scrolls the wheel over this plane to change slices. */
+  onSliceChange?: (plane: PlaneId, index: number) => void;
 }
 
 const PLANE_LABELS: Record<PlaneId, string> = {
@@ -94,11 +96,15 @@ export function PlaneView({
   onCrosshairClick,
   active = false,
   onActivate,
+  onSliceChange,
 }: PlaneViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasAreaRef = useRef<HTMLDivElement>(null);
+  const accumulatedDeltaYRef = useRef(0);
+
   const {
     scale,
-    handleWheel,
+    zoomAtPoint,
     handlePointerDown,
     handlePointerMove,
     handlePointerUp,
@@ -108,6 +114,83 @@ export function PlaneView({
   } = useCanvasZoomPan();
   const accent = PLANE_ACCENT[plane];
   const orientLabels = ORIENTATION_LABELS[plane];
+
+  // Ref to hold latest props for wheel handler without re-attaching listeners
+  const latestPropsRef = useRef({
+    sliceIndex,
+    totalSlices,
+    onSliceChange,
+    onActivate,
+    plane,
+    zoomAtPoint,
+  });
+
+  latestPropsRef.current = {
+    sliceIndex,
+    totalSlices,
+    onSliceChange,
+    onActivate,
+    plane,
+    zoomAtPoint,
+  };
+
+  // Attach non-passive wheel listener directly to canvas area DOM node
+  useEffect(() => {
+    const element = canvasAreaRef.current;
+    if (!element) return;
+
+    const handleNativeWheel = (e: WheelEvent) => {
+      // Step 1: Prevent default browser scrolling and macOS pull-to-refresh
+      e.preventDefault();
+      e.stopPropagation();
+
+      const {
+        sliceIndex: curSlice,
+        totalSlices: total,
+        onSliceChange: changeSlice,
+        onActivate: activate,
+        plane: curPlane,
+        zoomAtPoint: zoom,
+      } = latestPropsRef.current;
+
+      // Step 2: Zoom on Ctrl+wheel or Cmd+wheel
+      if (e.ctrlKey || e.metaKey) {
+        const rect = element.getBoundingClientRect();
+        zoom(e.deltaY, e.clientX, e.clientY, { left: rect.left, top: rect.top });
+        return;
+      }
+
+      // Step 3: Horizontal trackpad drift
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        return;
+      }
+
+      // Step 4: Normal vertical wheel for slice navigation
+      activate?.(curPlane);
+
+      if (!changeSlice || total <= 1) return;
+
+      // Accumulate trackpad deltas so high-precision trackpads do not jump excessive slices
+      accumulatedDeltaYRef.current += e.deltaY;
+      const STEP_THRESHOLD = 30; // pixels of delta per slice step
+
+      if (Math.abs(accumulatedDeltaYRef.current) >= STEP_THRESHOLD) {
+        const steps = Math.trunc(accumulatedDeltaYRef.current / STEP_THRESHOLD);
+        const clampedSteps = Math.min(Math.max(steps, -5), 5);
+        accumulatedDeltaYRef.current -= steps * STEP_THRESHOLD;
+
+        const nextIndex = Math.max(0, Math.min(total - 1, curSlice + clampedSteps));
+        if (nextIndex !== curSlice) {
+          changeSlice(curPlane, nextIndex);
+        }
+      }
+    };
+
+    element.addEventListener("wheel", handleNativeWheel, { passive: false });
+    return () => {
+      element.removeEventListener("wheel", handleNativeWheel);
+    };
+  }, []);
 
   // Expensive source extraction and marching-squares geometry are cached until
   // a volume, plane, or slice changes. Opacity/window changes reuse this data.
@@ -268,14 +351,14 @@ export function PlaneView({
 
       {/* Canvas area container - handles events and clipping */}
       <div 
+        ref={canvasAreaRef}
         className="viewer-plane-canvas-area"
-        onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
         onClick={handleContainerClick}
-        title="Scroll to zoom, Shift+Drag to pan"
+        title="Scroll to navigate slices · Ctrl/Cmd+Scroll to zoom · Shift+Drag to pan"
       >
         {/* Orientation corner labels */}
         <span className="viewer-orient viewer-orient-top">{orientLabels[0]}</span>
