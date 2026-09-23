@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class SegmentationInfo(BaseModel):
@@ -65,12 +65,30 @@ class EvaluationInfo(BaseModel):
 
 
 class ProvenanceInfo(BaseModel):
+    """Where a result came from, and whether that can be trusted.
+
+    Fields are reported exactly as recorded: a missing value stays missing
+    (``None`` / ``"unknown"``) instead of being defaulted. `status` is the
+    backend's authoritative verdict (see app/services/provenance.py):
+
+    * ``verified_real`` — trained-model output with consistent metadata
+    * ``synthetic``     — explicitly synthetic (mock) output
+    * ``invalid``       — missing, malformed, unknown or contradictory; the
+                          viewer must not present it as a prediction
+    """
+
     inference_source: str
     model_version: str | None = None
     checkpoint_id: str | None = None
-    synthetic: bool = True
+    synthetic: bool | None = None
     inference_timestamp: datetime | None = None
     description: str | None = None
+    status: Literal["verified_real", "synthetic", "invalid"] = "invalid"
+    issues: list[str] = Field(default_factory=list)
+    case_id: str | None = None
+    job_id: str | None = None
+    input_sha256: dict[str, str] | None = None
+    segmentation_sha256: str | None = None
 
 
 class ResultResponse(BaseModel):
