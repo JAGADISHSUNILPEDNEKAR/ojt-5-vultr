@@ -157,13 +157,28 @@ export interface EvaluationInfo {
   mean_hd95: HD95Metric | null;
 }
 
+/**
+ * The backend's authoritative provenance verdict for a stored result
+ * (backend/app/services/provenance.py). Anything other than these literal
+ * values must be treated as invalid by clients.
+ */
+export type ProvenanceStatus = "verified_real" | "synthetic" | "invalid";
+
 export interface ProvenanceInfo {
+  /** "pytorch" | "mock" as recorded, or "unknown" when it was missing. */
   inference_source: string;
   model_version: string | null;
   checkpoint_id: string | null;
-  synthetic: boolean;
+  /** null when the result never recorded the flag — never defaulted. */
+  synthetic: boolean | null;
   inference_timestamp: string | null;
   description: string | null;
+  status: ProvenanceStatus;
+  issues: string[];
+  case_id: string | null;
+  job_id: string | null;
+  input_sha256: Record<string, string> | null;
+  segmentation_sha256: string | null;
 }
 
 export interface ResultResponse {

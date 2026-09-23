@@ -9,7 +9,7 @@
 import * as nifti from "nifti-reader-js";
 import * as pako from "pako";
 
-import { fetchArtifact } from "./api";
+import { fetchArtifact, fetchResultSegmentation } from "./api";
 import type { NiftiVolume } from "../types/viewer";
 
 /**
@@ -24,6 +24,13 @@ export async function loadNiftiFromUrl(
   artifact: string,
 ): Promise<NiftiVolume> {
   return parseNiftiBuffer(await fetchArtifact(caseId, artifact));
+}
+
+/**
+ * Fetch and parse the segmentation that belongs to one specific result.
+ */
+export async function loadResultSegmentation(resultId: string): Promise<NiftiVolume> {
+  return parseNiftiBuffer(await fetchResultSegmentation(resultId));
 }
 
 /**

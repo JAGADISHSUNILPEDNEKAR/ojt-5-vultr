@@ -132,7 +132,10 @@ export function uploadCaseFile(
 }
 
 /**
- * Fetch a NIfTI artifact as an ArrayBuffer.
+ * Fetch a case-level NIfTI artifact as an ArrayBuffer.
+ *
+ * The medical viewer uses this for the four input modalities only. A
+ * segmentation must be fetched per result via {@link fetchResultSegmentation}.
  *
  * @param caseId   - UUID of the case
  * @param artifact - Allowlisted artifact name (t1, t1ce, t2, flair, segmentation)
@@ -151,3 +154,20 @@ export async function fetchArtifact(
   return response.arrayBuffer();
 }
 
+
+/**
+ * Fetch the segmentation produced by one specific result.
+ *
+ * The backend serves the file from that result's own job directory and
+ * verifies it against the SHA-256 recorded when the job ran, so a viewer
+ * opened for an older job can never receive a newer job's segmentation.
+ */
+export async function fetchResultSegmentation(resultId: string): Promise<ArrayBuffer> {
+  const response = await fetch(
+    `${apiBaseUrl()}/api/v1/results/${encodeURIComponent(resultId)}/artifacts/segmentation`,
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+  return response.arrayBuffer();
+}
