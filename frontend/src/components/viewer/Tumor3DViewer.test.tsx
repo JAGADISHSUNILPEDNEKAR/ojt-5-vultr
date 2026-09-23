@@ -20,9 +20,6 @@ vi.mock("@react-three/fiber", () => ({
 
 vi.mock("@react-three/drei", () => ({
   OrbitControls: () => null,
-  useGLTF: Object.assign(() => ({ scene: { traverse: vi.fn(), updateMatrixWorld: vi.fn() } }), {
-    preload: vi.fn(),
-  }),
 }));
 
 import {

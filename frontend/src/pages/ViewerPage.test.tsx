@@ -33,7 +33,6 @@ vi.mock("@react-three/fiber", () => ({
 
 vi.mock("@react-three/drei", () => ({
   OrbitControls: () => null,
-  useGLTF: Object.assign(() => ({}), { preload: () => undefined }),
 }));
 
 import userEventDefault from "@testing-library/user-event";

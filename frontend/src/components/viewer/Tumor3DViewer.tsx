@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { OrbitControls, useGLTF } from "@react-three/drei";
+import { OrbitControls } from "@react-three/drei";
 import { Loader2, AlertTriangle, Box, RotateCw } from "lucide-react";
 import * as THREE from "three";
 
@@ -11,8 +11,6 @@ import type {
 } from "../../types/viewer";
 import { REGION_CONFIG, BRATS_LABELS } from "../../types/viewer";
 import { generateAllMeshes, generateBrainMesh } from "../../lib/meshGeneration";
-
-const BRAIN_MODEL = "/models/brain-lo.glb";
 
 // ─── Region & View Mode Model ───────────────────────────────────────────────
 
@@ -167,72 +165,6 @@ const LESION_FRAG = /* glsl */ `
 `;
 
 
-
-
-/* ------------------------------------------------------------------ geometry helpers */
-
-/** Prepare brain GLB geometry — apply dequantization transforms and extract curvature. */
-const preparedCache = new WeakMap<THREE.Object3D, THREE.BufferGeometry | null>();
-
-function prepareBrainGeometry(root: THREE.Object3D): THREE.BufferGeometry | null {
-  if (preparedCache.has(root)) return preparedCache.get(root)!;
-
-  let result: THREE.BufferGeometry | null = null;
-  root.updateMatrixWorld(true);
-
-  root.traverse((child) => {
-    if (result) return;
-    const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry) return;
-
-    const posAttr = mesh.geometry.attributes.position;
-    if (!posAttr) return;
-
-    const floatPos = new Float32Array(posAttr.count * 3);
-    for (let i = 0; i < posAttr.count; i++) {
-      floatPos[i * 3] = posAttr.getX(i);
-      floatPos[i * 3 + 1] = posAttr.getY(i);
-      floatPos[i * 3 + 2] = posAttr.getZ(i);
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(floatPos, 3));
-    if (mesh.geometry.index) {
-      geometry.setIndex(mesh.geometry.index.clone());
-    }
-
-    const normAttr = mesh.geometry.attributes.normal;
-    if (normAttr) {
-      const floatNorm = new Float32Array(normAttr.count * 3);
-      for (let i = 0; i < normAttr.count; i++) {
-        floatNorm[i * 3] = normAttr.getX(i);
-        floatNorm[i * 3 + 1] = normAttr.getY(i);
-        floatNorm[i * 3 + 2] = normAttr.getZ(i);
-      }
-      geometry.setAttribute("normal", new THREE.BufferAttribute(floatNorm, 3));
-    }
-
-    const colAttr = mesh.geometry.attributes.color;
-    if (colAttr) {
-      const floatCol = new Float32Array(colAttr.count * 4);
-      for (let i = 0; i < colAttr.count; i++) {
-        floatCol[i * 4] = colAttr.getX(i);
-        floatCol[i * 4 + 1] = colAttr.getY(i);
-        floatCol[i * 4 + 2] = colAttr.getZ(i);
-        floatCol[i * 4 + 3] = (colAttr as THREE.BufferAttribute).itemSize >= 4 ? colAttr.getW(i) : 1;
-      }
-      geometry.setAttribute("aCurvature", new THREE.BufferAttribute(floatCol, 4));
-    }
-
-    geometry.applyMatrix4(mesh.matrixWorld);
-    if (!geometry.attributes.normal) geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    result = geometry;
-  });
-
-  preparedCache.set(root, result);
-  return result;
-}
 
 /* ------------------------------------------------------------------ cortex surface */
 
@@ -517,28 +449,6 @@ function TumorRegion({
 
 
 
-
-/* ------------------------------------------------------------------ brain shell */
-
-/** Dedicated component for the brain model so useGLTF is called unconditionally. */
-function BrainShell({ onLoaded }: { onLoaded: (geo: THREE.BufferGeometry) => void }) {
-  const brainGltf = useGLTF(BRAIN_MODEL);
-  const brainGeo = useMemo(() => prepareBrainGeometry(brainGltf.scene), [brainGltf]);
-
-  // Report geometry to parent once ready
-  const reported = useRef(false);
-  if (brainGeo && !reported.current) {
-    reported.current = true;
-    onLoaded(brainGeo);
-  }
-
-  if (!brainGeo) return null;
-  return <CorticalSurface geometry={brainGeo} />;
-}
-
-// Preload the brain model so drei can start fetching immediately
-useGLTF.preload(BRAIN_MODEL);
-
 /* ------------------------------------------------------------------ scene */
 
 /** Canonical fallback directions if dynamic vectors are degenerate */
@@ -557,7 +467,7 @@ const SEPARATION_FACTORS: Record<SegmentationRegion, number> = {
 
 interface SceneContentProps {
   meshes: MeshData[];
-  /** Patient-derived brain surface mesh, or null to fall back to the static template. */
+  /** Patient-derived brain surface mesh, or null when MRI is unavailable. */
   brainMesh: MeshData | null;
   regionVisibility: RegionVisibilityType;
   autoRotate: boolean;
@@ -581,12 +491,11 @@ function SceneContent({
 }: SceneContentProps) {
   const controlsRef = useRef(null);
   const groupRef = useRef<THREE.Group>(null);
-  const [brainGeo, setBrainGeo] = useState<THREE.BufferGeometry | null>(null);
 
   // Build a Three.js geometry from the patient's own marching-cubes brain
   // surface. With no aCurvature attribute, CorticalSurface automatically
   // falls back to a plain MeshPhysicalMaterial for it (see hasCurvature below).
-  const patientBrainGeo = useMemo(() => {
+  const brainGeo = useMemo(() => {
     if (!brainMesh) return null;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(brainMesh.vertices, 3));
@@ -596,14 +505,6 @@ function SceneContent({
     geo.computeBoundingSphere();
     return geo;
   }, [brainMesh]);
-
-  // Prefer the patient's own brain surface once it's ready; otherwise the
-  // template geometry reported by BrainShell's onLoaded callback is used.
-  useEffect(() => {
-    if (patientBrainGeo) {
-      setBrainGeo(patientBrainGeo);
-    }
-  }, [patientBrainGeo]);
 
   // Maintain explicit references to individual region meshes
   const edemaMesh = useMemo(
@@ -619,20 +520,42 @@ function SceneContent({
     [meshes],
   );
 
-  const handleBrainLoaded = useCallback((geo: THREE.BufferGeometry) => {
-    setBrainGeo(geo);
-  }, []);
+  // Scene centering: prefer the patient's brain bounding sphere; if the brain
+  // is unavailable (MRI not yet loaded or mesh generation failed), fall back to
+  // the tumor bounding sphere so the camera frames whatever geometry exists.
+  const sceneCenter = useMemo(() => {
+    if (brainGeo?.boundingSphere) return brainGeo.boundingSphere.center.clone();
+    // Fallback: center on the tumor geometry
+    if (meshes.length === 0) return new THREE.Vector3(0, 0, 0);
+    const combined = new THREE.Box3();
+    for (const m of meshes) {
+      const tmpGeo = new THREE.BufferGeometry();
+      tmpGeo.setAttribute("position", new THREE.BufferAttribute(m.vertices, 3));
+      tmpGeo.computeBoundingBox();
+      if (tmpGeo.boundingBox) combined.union(tmpGeo.boundingBox);
+      tmpGeo.dispose();
+    }
+    const center = new THREE.Vector3();
+    combined.getCenter(center);
+    return center;
+  }, [brainGeo, meshes]);
 
-  // Brain bounding info
-  const brainCenter = useMemo(() => {
-    if (!brainGeo?.boundingSphere) return new THREE.Vector3(0, 0, 0);
-    return brainGeo.boundingSphere.center.clone();
-  }, [brainGeo]);
-
-  const brainRadius = useMemo(() => {
-    if (!brainGeo?.boundingSphere) return 1;
-    return brainGeo.boundingSphere.radius;
-  }, [brainGeo]);
+  const sceneRadius = useMemo(() => {
+    if (brainGeo?.boundingSphere) return brainGeo.boundingSphere.radius;
+    // Fallback: radius from tumor bounds
+    if (meshes.length === 0) return 50; // safe default for camera framing
+    const combined = new THREE.Box3();
+    for (const m of meshes) {
+      const tmpGeo = new THREE.BufferGeometry();
+      tmpGeo.setAttribute("position", new THREE.BufferAttribute(m.vertices, 3));
+      tmpGeo.computeBoundingBox();
+      if (tmpGeo.boundingBox) combined.union(tmpGeo.boundingBox);
+      tmpGeo.dispose();
+    }
+    const sizeVec = new THREE.Vector3();
+    combined.getSize(sizeVec);
+    return Math.max(sizeVec.x, sizeVec.y, sizeVec.z) * 0.6;
+  }, [brainGeo, meshes]);
 
   // Compute the combined bounding box of all tumor meshes
   const tumorBounds = useMemo(() => {
@@ -760,7 +683,7 @@ function SceneContent({
 
   const resetCamera = useCallback(() => {
     const dir = new THREE.Vector3(-1.35, 0.65, 1.55).normalize();
-    const dist = brainRadius * 2.15;
+    const dist = sceneRadius * 2.15;
     camera.position.copy(dir.multiplyScalar(dist));
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
@@ -770,14 +693,16 @@ function SceneContent({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (controlsRef.current as any).update();
     }
-  }, [brainRadius, camera]);
+  }, [sceneRadius, camera]);
 
+  // Initialize camera when any geometry (brain or tumor) first becomes available.
+  const hasGeometry = brainGeo !== null || meshes.length > 0;
   useEffect(() => {
-    if (brainGeo && !cameraInitialized.current) {
+    if (hasGeometry && !cameraInitialized.current) {
       cameraInitialized.current = true;
       resetCamera();
     }
-  }, [brainGeo, resetCamera]);
+  }, [hasGeometry, resetCamera]);
 
   // Respond to reset signal
   const isFirstRender = useRef(true);
@@ -805,16 +730,12 @@ function SceneContent({
           segVolume share shape/spacing), so their mesh vertices already live
           in one shared millimeter coordinate space. No relative scaling or
           re-centering between them is needed — translating the whole group
-          by -brainCenter centers the head at the origin while preserving the
-          tumor's true anatomical position inside it.
+          by -sceneCenter centers the geometry at the origin while preserving
+          the tumor's true anatomical position inside the brain.
         */}
-        <group position={[-brainCenter.x, -brainCenter.y, -brainCenter.z]}>
-          {/* Brain cortex shell: the patient's own surface, or the static template as a fallback */}
-          {patientBrainGeo ? (
-            <CorticalSurface geometry={patientBrainGeo} />
-          ) : (
-            <BrainShell onLoaded={handleBrainLoaded} />
-          )}
+        <group position={[-sceneCenter.x, -sceneCenter.y, -sceneCenter.z]}>
+          {/* Brain cortex shell: the patient's own surface extracted from MRI */}
+          {brainGeo && <CorticalSurface geometry={brainGeo} />}
 
           {/* Tumor sub-regions, rendered directly in the shared mm coordinate space */}
           {ORDERED_REGIONS.map((region) => {
@@ -854,8 +775,8 @@ function SceneContent({
         target={[0, 0, 0]}
         enableDamping
         dampingFactor={0.08}
-        minDistance={brainRadius * 0.4}
-        maxDistance={brainRadius * 4.5}
+        minDistance={sceneRadius * 0.4}
+        maxDistance={sceneRadius * 4.5}
         rotateSpeed={0.65}
       />
     </>
