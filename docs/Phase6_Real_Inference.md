@@ -140,7 +140,7 @@ drifts from training silently breaks inference, so it lives in source control.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `INFERENCE_BACKEND` | `mock` | `mock` or `pytorch` |
+| `INFERENCE_BACKEND` | `pytorch` | `pytorch` or `mock` (mock is explicit opt-in only, refused when `ENVIRONMENT=production`) |
 | `MODEL_PATH` | *(empty)* | Path to `best_model.pth`. Required for `pytorch` |
 | `MODEL_VERSION` | *(empty)* | Optional label; otherwise derived from the checkpoint |
 | `INFERENCE_DEVICE` | `auto` | `auto` \| `cpu` \| `cuda` \| `cuda:0` |

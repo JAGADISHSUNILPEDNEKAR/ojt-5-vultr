@@ -8,10 +8,18 @@ The 3D U-Net is trained in a separate notebook. This repository contains **Phase
 
 Two inference backends are selectable at runtime via `INFERENCE_BACKEND`:
 
-- `mock` (default) — `MockInferenceService` synthesizes a geometric ellipsoid mask. No checkpoint, no PyTorch. Every screen that shows such a result is marked synthetic.
-- `pytorch` — `RealBraTSInferenceService` runs the trained checkpoint. Results carry `inference_source: "pytorch"` and `synthetic: false`.
+- `pytorch` (default) — `RealBraTSInferenceService` runs the trained checkpoint. Results carry `inference_source: "pytorch"` and `synthetic: false`.
+- `mock` — `MockInferenceService` synthesizes a geometric mask for pipeline tests. **Explicit opt-in only**: it is never selected because the variable is missing, and it is refused when `ENVIRONMENT=production`. Every screen that shows such a result is marked synthetic.
 
-No trained checkpoint is committed to this repository (`models/*.pth` is gitignored). With `INFERENCE_BACKEND=pytorch` and no usable `MODEL_PATH`, the API fails fast at startup to prevent silent degradation to synthetic output.
+The trained checkpoint is committed at `models/best_model.pth` (the only `.pth` exempted from `.gitignore`); set `MODEL_PATH=models/best_model.pth`. With the default backend and no usable `MODEL_PATH`, the API fails fast at startup instead of degrading to synthetic output.
+
+### Result provenance and the medical viewer
+
+- Every job writes to its own directory, `cases/<case_id>/jobs/<job_id>/`, so re-running a case never overwrites an earlier result. Each result records `case_id`, `job_id`, the SHA-256 of the four input volumes and of its segmentation, alongside `inference_source`, `model_version` and `checkpoint_id`.
+- `provenance.status` in every result response is the backend's verdict: `verified_real`, `synthetic`, or `invalid` (missing, malformed or contradictory metadata — never defaulted to "real").
+- The viewer loads a segmentation only through `GET /api/v1/results/{result_id}/artifacts/segmentation` (hash-verified; 409 if the file changed) and only when provenance is `verified_real` or explicitly `synthetic`; otherwise it shows the MRI and withholds the segmentation with the reasons. `GET /cases/{id}/artifacts/segmentation` remains for compatibility and returns the latest result, named in `X-Result-Id`.
+- Results created before job-scoping can be migrated when provably attributable: `python backend/scripts/migrate_job_scoped_results.py` (dry run) then `--apply`.
+- Modality identity (T1/T1ce/T2/FLAIR) comes from the upload slot. Validation checks co-registration, finite and non-empty voxels, and flags byte-identical volumes in two slots; it does not determine MRI contrast from the image.
 
 ### Phase 7: Production Hardening & Deployment [✓]
 
@@ -92,7 +100,7 @@ Copy `.env.example` to `.env` and adjust if needed. Do not commit secrets.
 | `LOG_LEVEL` | Backend log level |
 | `CORS_ORIGINS` | Comma-separated browser origins |
 | `VITE_API_URL` | Browser API origin. Empty = same-origin / Vite proxy |
-| `INFERENCE_BACKEND` | `mock` (default) or `pytorch` |
+| `INFERENCE_BACKEND` | `pytorch` (default) or `mock` (explicit opt-in; refused in production) |
 | `MODEL_PATH` | Path to the trained `best_model.pth`. Required for `pytorch` |
 | `MODEL_VERSION` | Optional label. Empty = derived from the checkpoint's digest and epoch |
 | `INFERENCE_DEVICE` | `auto` (default) / `cpu` / `mps` / `cuda` / `cuda:0` |
