@@ -267,19 +267,179 @@ describe("decimateMesh", () => {
     expect(result.vertices.length).toBe(9);
   });
 
-  it("reduces triangle count when over budget", () => {
-    // Create a mesh with 100 triangles
+  it("reduces a closed surface to the budget without opening holes or distorting it", () => {
+    const sphere = generateMeshForLabel(
+      makeSyntheticSeg(40, 40, 40, (x, y, z) =>
+        (x - 20) ** 2 + (y - 20) ** 2 + (z - 20) ** 2 <= 15 ** 2 ? 1 : 0,
+      ),
+      1,
+    )!;
+    const original = { vertices: Array.from(sphere.vertices), indices: Array.from(sphere.indices) };
+    const originalTriangles = original.indices.length / 3;
+    expect(boundaryEdgeCount(original.indices)).toBe(0);
+
+    const budget = Math.floor(originalTriangles / 4);
+    const result = decimateMesh(original.vertices, original.indices, budget);
+    const resultTriangles = result.indices.length / 3;
+
+    expect(resultTriangles).toBeLessThanOrEqual(budget);
+    expect(resultTriangles).toBeGreaterThan(budget / 4);
+    // Still closed: every edge is shared by an even number (>= 2) of triangles.
+    expect(boundaryEdgeCount(result.indices)).toBe(0);
+    // Shape preserved: same extent within a voxel or two.
+    const before = bounds(original.vertices);
+    const after = bounds(result.vertices);
+    for (let axis = 0; axis < 3; axis++) {
+      expect(Math.abs(after.min[axis]! - before.min[axis]!)).toBeLessThan(2);
+      expect(Math.abs(after.max[axis]! - before.max[axis]!)).toBeLessThan(2);
+    }
+  });
+
+  it("never discards geometry to meet the budget", () => {
+    // 100 disconnected slivers cannot be clustered below the budget without
+    // collapsing them all; the mesh is kept rather than destroyed.
     const vertices: number[] = [];
     const indices: number[] = [];
     for (let i = 0; i < 100; i++) {
       const base = vertices.length / 3;
-      vertices.push(i, 0, 0, i + 1, 0, 0, i, 1, 0);
+      vertices.push(i * 3, 0, 0, i * 3 + 1, 0, 0, i * 3, 1, 0);
       indices.push(base, base + 1, base + 2);
     }
-
     const result = decimateMesh(vertices, indices, 20);
-    const resultTriangles = result.indices.length / 3;
-    expect(resultTriangles).toBeLessThanOrEqual(20);
-    expect(resultTriangles).toBeGreaterThan(0);
+    expect(result.indices.length / 3).toBeGreaterThan(0);
+  });
+});
+/** Edges used by an odd number of triangles — i.e. holes in the surface. */
+function boundaryEdgeCount(indices: ArrayLike<number>): number {
+  const uses = new Map<string, number>();
+  for (let t = 0; t < indices.length; t += 3) {
+    const tri = [indices[t]!, indices[t + 1]!, indices[t + 2]!];
+    for (let e = 0; e < 3; e++) {
+      const a = tri[e]!, b = tri[(e + 1) % 3]!;
+      const key = a < b ? `${a},${b}` : `${b},${a}`;
+      uses.set(key, (uses.get(key) ?? 0) + 1);
+    }
+  }
+  let odd = 0;
+  for (const n of uses.values()) if (n % 2 === 1) odd++;
+  return odd;
+}
+
+function bounds(vertices: ArrayLike<number>): { min: number[]; max: number[] } {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let v = 0; v < vertices.length; v += 3) {
+    for (let axis = 0; axis < 3; axis++) {
+      min[axis] = Math.min(min[axis]!, vertices[v + axis]!);
+      max[axis] = Math.max(max[axis]!, vertices[v + axis]!);
+    }
+  }
+  return { min, max };
+}
+
+// ─── NIfTI affine → world coordinates ───────────────────────────────────────
+
+import { applyAffine, generateAllMeshes as meshesFor } from "./meshGeneration";
+
+/** BraTS-style LPS affine with a non-zero origin. */
+const LPS_AFFINE = new Float64Array([-1, 0, 0, 0, 0, -1, 0, 239, 0, 0, 1, -17, 0, 0, 0, 1]);
+
+function withAffine(volume: NiftiVolume, affine: Float64Array): NiftiVolume {
+  return { ...volume, affine };
+}
+
+/** Signed volume of a closed mesh: > 0 when faces wind outward. */
+function signedVolume(mesh: { vertices: Float32Array; indices: Uint32Array }): number {
+  let total = 0;
+  const v = mesh.vertices;
+  for (let t = 0; t < mesh.indices.length; t += 3) {
+    const [a, b, c] = [mesh.indices[t]! * 3, mesh.indices[t + 1]! * 3, mesh.indices[t + 2]! * 3];
+    total +=
+      v[a]! * (v[b + 1]! * v[c + 2]! - v[b + 2]! * v[c + 1]!) -
+      v[a + 1]! * (v[b]! * v[c + 2]! - v[b + 2]! * v[c]!) +
+      v[a + 2]! * (v[b]! * v[c + 1]! - v[b + 1]! * v[c]!);
+  }
+  return total / 6;
+}
+
+function meshBounds(vertices: Float32Array) {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < vertices.length; i += 3)
+    for (let a = 0; a < 3; a++) {
+      min[a] = Math.min(min[a]!, vertices[i + a]!);
+      max[a] = Math.max(max[a]!, vertices[i + a]!);
+    }
+  return { min, max };
+}
+
+describe("affine-aware mesh coordinates", () => {
+  it("applyAffine maps voxel indices to world mm including origin and axis flips", () => {
+    const vertices = [0, 0, 0, 10, 20, 30];
+    applyAffine(vertices, LPS_AFFINE);
+    expect(vertices).toEqual([0, 239, -17, -10, 219, 13]);
+  });
+
+  it("places the tumor at its world position, not at voxel-index × spacing", () => {
+    const seg = withAffine(
+      makeSyntheticSeg(12, 12, 12, (x, y, z) => (x >= 2 && x <= 4 && y >= 6 && y <= 8 && z >= 3 && z <= 5 ? 4 : 0)),
+      LPS_AFFINE,
+    );
+    const mesh = generateMeshForLabel(seg, 4)!;
+    const { min, max } = meshBounds(mesh.vertices);
+    // x: voxels 2..4 (surface 1.5..4.5) → world −4.5..−1.5
+    expect(min[0]).toBeCloseTo(-4.5); expect(max[0]).toBeCloseTo(-1.5);
+    // y: voxels 6..8 (5.5..8.5) → 239 − 8.5 .. 239 − 5.5
+    expect(min[1]).toBeCloseTo(230.5); expect(max[1]).toBeCloseTo(233.5);
+    // z: voxels 3..5 (2.5..5.5) → −14.5 .. −11.5
+    expect(min[2]).toBeCloseTo(-14.5); expect(max[2]).toBeCloseTo(-11.5);
+  });
+
+  it("keeps faces outward-facing under a reflecting affine", () => {
+    const cube = (x: number, y: number, z: number) => (x >= 2 && x <= 6 && y >= 2 && y <= 6 && z >= 2 && z <= 6 ? 1 : 0);
+    const reflecting = new Float64Array([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    const plain = generateMeshForLabel(makeSyntheticSeg(10, 10, 10, cube), 1)!;
+    const mirrored = generateMeshForLabel(withAffine(makeSyntheticSeg(10, 10, 10, cube), reflecting), 1)!;
+    expect(Math.sign(signedVolume(mirrored))).toBe(Math.sign(signedVolume(plain)));
+    expect(Math.abs(signedVolume(mirrored))).toBeCloseTo(Math.abs(signedVolume(plain)), 3);
+  });
+
+  it("puts brain and tumor in one frame: the tumor lies inside the brain it came from", () => {
+    const inBrain = (x: number, y: number, z: number) => (x - 12) ** 2 + (y - 12) ** 2 + (z - 12) ** 2 <= 100;
+    const inTumor = (x: number, y: number, z: number) => (x - 15) ** 2 + (y - 10) ** 2 + (z - 13) ** 2 <= 9;
+    const mri = withAffine(makeSyntheticSeg(24, 24, 24, (x, y, z) => (inBrain(x, y, z) ? 500 : 0)), LPS_AFFINE);
+    const seg = withAffine(makeSyntheticSeg(24, 24, 24, (x, y, z) => (inTumor(x, y, z) ? 2 : 0)), LPS_AFFINE);
+
+    const brain = meshBounds(generateBrainMesh(mri)!.vertices);
+    const tumor = meshBounds(meshesFor(seg)[0]!.vertices);
+    for (let axis = 0; axis < 3; axis++) {
+      expect(tumor.min[axis]).toBeGreaterThan(brain.min[axis]!);
+      expect(tumor.max[axis]).toBeLessThan(brain.max[axis]!);
+    }
+    // The tumor centre is exactly where the affine puts voxel (15, 10, 13).
+    const centre = [0, 1, 2].map((a) => (tumor.min[a]! + tumor.max[a]!) / 2);
+    expect(centre[0]).toBeCloseTo(-15, 0);
+    expect(centre[1]).toBeCloseTo(239 - 10, 0);
+    expect(centre[2]).toBeCloseTo(-17 + 13, 0);
+  });
+
+  it("different cases produce different brain and tumor meshes", () => {
+    const caseA = {
+      mri: makeSyntheticSeg(20, 20, 20, (x, y, z) => ((x - 10) ** 2 + (y - 10) ** 2 + (z - 10) ** 2 <= 64 ? 300 : 0)),
+      seg: makeSyntheticSeg(20, 20, 20, (x, y, z) => ((x - 8) ** 2 + (y - 9) ** 2 + (z - 10) ** 2 <= 4 ? 4 : 0)),
+    };
+    const caseB = {
+      mri: makeSyntheticSeg(20, 20, 20, (x, y, z) => ((x - 9) ** 2 + (y - 11) ** 2 + (z - 10) ** 2 <= 49 ? 300 : 0)),
+      seg: makeSyntheticSeg(20, 20, 20, (x, y, z) => ((x - 12) ** 2 + (y - 12) ** 2 + (z - 9) ** 2 <= 9 ? 4 : 0)),
+    };
+    const brainA = meshBounds(generateBrainMesh(caseA.mri, 1)!.vertices);
+    const brainB = meshBounds(generateBrainMesh(caseB.mri, 1)!.vertices);
+    const tumorA = meshBounds(generateMeshForLabel(caseA.seg, 4)!.vertices);
+    const tumorB = meshBounds(generateMeshForLabel(caseB.seg, 4)!.vertices);
+    expect(brainA).not.toEqual(brainB);
+    expect(tumorA).not.toEqual(tumorB);
+    // Each mesh reflects its own case's label geometry.
+    expect((tumorA.min[0]! + tumorA.max[0]!) / 2).toBeCloseTo(8, 0);
+    expect((tumorB.min[0]! + tumorB.max[0]!) / 2).toBeCloseTo(12, 0);
   });
 });

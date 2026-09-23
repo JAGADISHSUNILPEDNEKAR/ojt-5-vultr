@@ -1,17 +1,21 @@
 /**
  * 3D mesh generation from NIfTI volumes using marching cubes.
  *
- * Two pipelines share the same marching-cubes core:
- *   - Segmentation → label mask → marching cubes → vertices + faces
- *     → optional decimation → mesh scaled by voxel spacing (generateMeshForLabel)
- *   - MRI volume → skull-stripped tissue mask (downsampled) → marching cubes
- *     → optional decimation → mesh scaled by voxel spacing × stride (generateBrainMesh)
+ * Two pipelines share the same marching-cubes core and the same
+ * voxel → world transform:
+ *   - Segmentation → label mask → marching cubes (voxel-index space)
+ *     → NIfTI affine → world mm (generateMeshForLabel)
+ *   - MRI volume → skull-stripped tissue mask (downsampled by `stride`)
+ *     → marching cubes (original voxel-index space) → NIfTI affine → world mm
+ *     (generateBrainMesh)
  *
- * Vertices are in physical (mm) coordinates relative to volume origin,
- * scaled by voxel spacing to maintain correct proportions in the 3D scene.
- * Because the segmentation and MRI volumes for a case are co-registered on
- * the same voxel grid, meshes from both pipelines share one coordinate
- * space and can be composed without any additional alignment.
+ * Vertices are therefore in the NIfTI world frame (RAS+, millimetres),
+ * obtained by applying each volume's own 4×4 affine — origin, spacing, axis
+ * directions and any rotation included. The MRI and its segmentation share one
+ * voxel grid and one affine (checked by the viewer before composing them), so
+ * brain and tumor meshes land in the same coordinate frame with no extra
+ * alignment. Meshes above the triangle budget are simplified by vertex
+ * clustering (simplifyMesh), which keeps closed surfaces closed.
  */
 
 import type { NiftiVolume, MeshData } from "../types/viewer";
@@ -115,7 +119,7 @@ export function generateMeshForLabel(
   segVolume: NiftiVolume,
   label: number,
 ): MeshData | null {
-  const { data, shape, spacing } = segVolume;
+  const { data, shape } = segVolume;
   const [nx, ny, nz] = shape;
 
   // Quick check: does this label exist?
@@ -134,34 +138,17 @@ export function generateMeshForLabel(
     binary[i] = Math.round(data[i] ?? 0) === label ? 1 : 0;
   }
 
-  // Run marching cubes
-  const result = marchingCubes(binary, nx, ny, nz, spacing);
+  // Run marching cubes in voxel-index space, then map through the affine.
+  const result = marchingCubes(binary, nx, ny, nz, [1, 1, 1]);
 
   if (result.vertices.length === 0) return null;
-
-  // Apply triangle budget
-  let { vertices, indices } = result;
-  let triangleCount = indices.length / 3;
-
-  if (triangleCount > MAX_TRIANGLES_PER_REGION) {
-    const decimated = decimateMesh(vertices, indices, MAX_TRIANGLES_PER_REGION);
-    vertices = decimated.vertices;
-    indices = decimated.indices;
-    triangleCount = indices.length / 3;
-  }
-
-  return {
-    vertices: new Float32Array(vertices),
-    indices: new Uint32Array(indices),
-    triangleCount,
-    label,
-  };
+  return finalizeMesh(result, segVolume, label);
 }
 
 /**
  * Extract the patient's own brain surface directly from their MRI volume
- * using marching cubes, so the 3D viewer shows real anatomy instead of a
- * static template.
+ * using marching cubes, so the 3D viewer shows this patient's anatomy (no
+ * static or template brain model is used anywhere in the medical viewer).
  *
  * BraTS MRI volumes are skull-stripped: any voxel with intensity above a
  * small noise floor is brain tissue, everything else is background. To stay
@@ -169,10 +156,10 @@ export function generateMeshForLabel(
  * downsampled by `stride` before marching cubes runs (default 2× — half
  * resolution on each axis, ~1/8th the cubes to process).
  *
- * Vertices are scaled by the volume's physical voxel spacing (and the
- * downsampling stride) so the resulting mesh lives in the same millimeter
- * coordinate space as meshes generated from the co-registered segmentation
- * volume via {@link generateMeshForLabel}.
+ * Vertices are mapped through the volume's NIfTI affine (after undoing the
+ * downsampling stride), so the brain lives in the same world-mm frame as the
+ * tumor meshes built from the co-registered segmentation by
+ * {@link generateMeshForLabel}.
  *
  * @param mriVolume - Skull-stripped MRI volume (any modality)
  * @param stride    - Voxel stride for downsampling (default: BRAIN_MESH_STRIDE)
@@ -182,7 +169,7 @@ export function generateBrainMesh(
   mriVolume: NiftiVolume,
   stride: number = BRAIN_MESH_STRIDE,
 ): MeshData | null {
-  const { data, shape, spacing } = mriVolume;
+  const { data, shape } = mriVolume;
   const [nx, ny, nz] = shape;
   const safeStride = Math.max(1, Math.floor(stride));
 
@@ -211,43 +198,88 @@ export function generateBrainMesh(
 
   if (!hasTissue) return null;
 
-  // Downsampled spacing: each downsampled voxel spans `safeStride` original
-  // voxels, so scale spacing accordingly to keep vertices in true mm-space.
-  const downsampledSpacing: [number, number, number] = [
-    spacing[0] * safeStride,
-    spacing[1] * safeStride,
-    spacing[2] * safeStride,
-  ];
-
-  const result = marchingCubes(binary, dnx, dny, dnz, downsampledSpacing);
+  // Each downsampled voxel spans `safeStride` original voxels; scaling by the
+  // stride returns vertices to ORIGINAL voxel-index space, so the brain goes
+  // through exactly the same affine as the full-resolution tumor meshes.
+  const result = marchingCubes(binary, dnx, dny, dnz, [safeStride, safeStride, safeStride]);
   if (result.vertices.length === 0) return null;
+  return finalizeMesh(result, mriVolume, BRAIN_MESH_LABEL);
+}
 
-  let { vertices, indices } = result;
-  let triangleCount = indices.length / 3;
+// ─── Voxel → world transform ────────────────────────────────────────────────
 
-  if (triangleCount > MAX_TRIANGLES_PER_REGION) {
-    const decimated = decimateMesh(vertices, indices, MAX_TRIANGLES_PER_REGION);
-    vertices = decimated.vertices;
-    indices = decimated.indices;
-    triangleCount = indices.length / 3;
+/**
+ * The volume's voxel-to-world matrix (row-major 4×4). Falls back to a
+ * spacing-scaled identity only when the stored affine is unusable
+ * (non-finite or singular); the viewer reports such volumes separately.
+ */
+export function voxelToWorldMatrix(volume: NiftiVolume): Float64Array {
+  const m = volume.affine;
+  const finite = m.length === 16 && Array.from(m).every(Number.isFinite);
+  if (finite && Math.abs(determinant3(m)) > 1e-12) return m;
+  const [sx, sy, sz] = volume.spacing;
+  return new Float64Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1]);
+}
+
+function determinant3(m: Float64Array): number {
+  const a = m[0]!, b = m[1]!, c = m[2]!;
+  const d = m[4]!, e = m[5]!, f = m[6]!;
+  const g = m[8]!, h = m[9]!, i = m[10]!;
+  return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+}
+
+/** Apply a row-major 4×4 affine to voxel-index vertices, in place. */
+export function applyAffine(vertices: number[], matrix: Float64Array): void {
+  for (let v = 0; v < vertices.length; v += 3) {
+    const i = vertices[v]!, j = vertices[v + 1]!, k = vertices[v + 2]!;
+    vertices[v] = matrix[0]! * i + matrix[1]! * j + matrix[2]! * k + matrix[3]!;
+    vertices[v + 1] = matrix[4]! * i + matrix[5]! * j + matrix[6]! * k + matrix[7]!;
+    vertices[v + 2] = matrix[8]! * i + matrix[9]! * j + matrix[10]! * k + matrix[11]!;
+  }
+}
+
+/** Voxel-index mesh → world mm, winding fixed, triangle budget applied. */
+function finalizeMesh(
+  mesh: { vertices: number[]; indices: number[] },
+  volume: NiftiVolume,
+  label: number,
+): MeshData {
+  const matrix = voxelToWorldMatrix(volume);
+  applyAffine(mesh.vertices, matrix);
+
+  // A reflecting affine (negative determinant) reverses triangle orientation;
+  // swap two corners so normals keep pointing out of the structure.
+  if (determinant3(matrix) < 0) {
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const tmp = mesh.indices[t + 1]!;
+      mesh.indices[t + 1] = mesh.indices[t + 2]!;
+      mesh.indices[t + 2] = tmp;
+    }
   }
 
+  const simplified = simplifyMesh(mesh.vertices, mesh.indices, MAX_TRIANGLES_PER_REGION);
   return {
-    vertices: new Float32Array(vertices),
-    indices: new Uint32Array(indices),
-    triangleCount,
-    label: BRAIN_MESH_LABEL,
+    vertices: new Float32Array(simplified.vertices),
+    indices: new Uint32Array(simplified.indices),
+    triangleCount: simplified.indices.length / 3,
+    label,
   };
 }
 
 // ─── Marching Cubes Implementation ──────────────────────────────────────────
 
+/**
+ * Marching cubes over a binary grid. `scale` multiplies grid coordinates to
+ * produce voxel-index coordinates of the ORIGINAL volume (1 at full
+ * resolution, the stride for a downsampled grid); world placement is applied
+ * afterwards by the affine.
+ */
 function marchingCubes(
   binary: Uint8Array,
   nx: number,
   ny: number,
   nz: number,
-  spacing: [number, number, number],
+  scale: [number, number, number],
 ): { vertices: number[]; indices: number[] } {
   const vertices: number[] = [];
   const indices: number[] = [];
@@ -289,9 +321,9 @@ function marchingCubes(
           const e1 = triList[t + 1]!;
           const e2 = triList[t + 2]!;
 
-          const i0 = getOrCreateVertex(e0, x, y, z, cornerVals, spacing, vertices, edgeCache);
-          const i1 = getOrCreateVertex(e1, x, y, z, cornerVals, spacing, vertices, edgeCache);
-          const i2 = getOrCreateVertex(e2, x, y, z, cornerVals, spacing, vertices, edgeCache);
+          const i0 = getOrCreateVertex(e0, x, y, z, cornerVals, scale, vertices, edgeCache);
+          const i1 = getOrCreateVertex(e1, x, y, z, cornerVals, scale, vertices, edgeCache);
+          const i2 = getOrCreateVertex(e2, x, y, z, cornerVals, scale, vertices, edgeCache);
 
           indices.push(i0, i1, i2);
         }
@@ -308,7 +340,7 @@ function getOrCreateVertex(
   y: number,
   z: number,
   cornerVals: number[],
-  spacing: [number, number, number],
+  scale: [number, number, number],
   vertices: number[],
   cache: Map<string, number>,
 ): number {
@@ -338,10 +370,10 @@ function getOrCreateVertex(
     t = Math.max(0, Math.min(1, t));
   }
 
-  // Position in voxel coordinates, scaled by spacing
-  const px = ((gx0 + t * (gx1 - gx0))) * spacing[0];
-  const py = ((gy0 + t * (gy1 - gy0))) * spacing[1];
-  const pz = ((gz0 + t * (gz1 - gz0))) * spacing[2];
+  // Position in original voxel-index coordinates (grid coords × scale)
+  const px = ((gx0 + t * (gx1 - gx0))) * scale[0];
+  const py = ((gy0 + t * (gy1 - gy0))) * scale[1];
+  const pz = ((gz0 + t * (gz1 - gz0))) * scale[2];
 
   const idx = vertices.length / 3;
   vertices.push(px, py, pz);
@@ -349,55 +381,129 @@ function getOrCreateVertex(
   return idx;
 }
 
-// ─── Simple Mesh Decimation ─────────────────────────────────────────────────
+// ─── Mesh simplification (vertex clustering) ────────────────────────────────
 
 /**
- * Simple stride-based triangle decimation.
- * Keeps every Nth triangle to stay under the budget.
- * This is a simple safeguard, not a quality decimation algorithm.
+ * Reduce a mesh to at most `maxTriangles` by vertex clustering
+ * (Rossignac & Borrel): vertices are snapped to a uniform grid, each occupied
+ * cell becomes one vertex at the mean of its members, and triangles whose
+ * corners collapse into fewer than three cells are removed.
+ *
+ * Unlike dropping every Nth triangle, this never punches holes: coincident
+ * triangles produced by the collapse are cancelled in pairs (mod 2), so the
+ * boundary of the result equals the image of the input's boundary — a closed
+ * surface stays closed. The cell size grows from the mean edge length until
+ * the budget is met. If reaching the budget would collapse the geometry
+ * entirely, the finest non-empty result is returned (over budget) rather than
+ * discarding patient geometry for performance.
  */
+export function simplifyMesh(
+  vertices: ArrayLike<number>,
+  indices: ArrayLike<number>,
+  maxTriangles: number,
+): { vertices: number[]; indices: number[] } {
+  const triangleCount = Math.floor(indices.length / 3);
+  if (triangleCount <= maxTriangles) {
+    return { vertices: Array.from(vertices), indices: Array.from(indices) };
+  }
+
+  let cell = meanEdgeLength(vertices, indices);
+  let best: { vertices: number[]; indices: number[] } | null = null;
+  for (let attempt = 0; attempt < 40 && cell > 0 && Number.isFinite(cell); attempt++) {
+    const clustered = clusterVertices(vertices, indices, cell);
+    const count = clustered.indices.length / 3;
+    if (count === 0) break;
+    best = clustered;
+    if (count <= maxTriangles) return clustered;
+    cell *= 1.2;
+  }
+  return best ?? { vertices: Array.from(vertices), indices: Array.from(indices) };
+}
+
+/** @deprecated Kept for API compatibility; delegates to {@link simplifyMesh}. */
 export function decimateMesh(
   vertices: number[],
   indices: number[],
   maxTriangles: number,
 ): { vertices: number[]; indices: number[] } {
-  const currentTriangles = indices.length / 3;
-  if (currentTriangles <= maxTriangles) {
-    return { vertices, indices };
+  return simplifyMesh(vertices, indices, maxTriangles);
+}
+
+function meanEdgeLength(vertices: ArrayLike<number>, indices: ArrayLike<number>): number {
+  const triangles = Math.floor(indices.length / 3);
+  const step = Math.max(1, Math.floor(triangles / 2000));
+  let total = 0;
+  let n = 0;
+  for (let t = 0; t < triangles; t += step) {
+    const a = indices[t * 3]!, b = indices[t * 3 + 1]!;
+    const dx = vertices[a * 3]! - vertices[b * 3]!;
+    const dy = vertices[a * 3 + 1]! - vertices[b * 3 + 1]!;
+    const dz = vertices[a * 3 + 2]! - vertices[b * 3 + 2]!;
+    total += Math.hypot(dx, dy, dz);
+    n++;
+  }
+  return n > 0 ? total / n : 0;
+}
+
+function clusterVertices(
+  vertices: ArrayLike<number>,
+  indices: ArrayLike<number>,
+  cell: number,
+): { vertices: number[]; indices: number[] } {
+  const vertexCount = Math.floor(vertices.length / 3);
+  const clusterOf = new Int32Array(vertexCount);
+  const cellIds = new Map<string, number>();
+  const sums: number[] = [];
+  const counts: number[] = [];
+
+  for (let v = 0; v < vertexCount; v++) {
+    const x = vertices[v * 3]!, y = vertices[v * 3 + 1]!, z = vertices[v * 3 + 2]!;
+    const key = `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+    let id = cellIds.get(key);
+    if (id === undefined) {
+      id = counts.length;
+      cellIds.set(key, id);
+      sums.push(0, 0, 0);
+      counts.push(0);
+    }
+    clusterOf[v] = id;
+    sums[id * 3] = (sums[id * 3] ?? 0) + x;
+    sums[id * 3 + 1] = (sums[id * 3 + 1] ?? 0) + y;
+    sums[id * 3 + 2] = (sums[id * 3 + 2] ?? 0) + z;
+    counts[id] = (counts[id] ?? 0) + 1;
   }
 
-  const stride = Math.ceil(currentTriangles / maxTriangles);
-  const newIndices: number[] = [];
-  const usedVertices = new Set<number>();
-
-  for (let t = 0; t < currentTriangles; t += stride) {
-    const base = t * 3;
-    const i0 = indices[base]!;
-    const i1 = indices[base + 1]!;
-    const i2 = indices[base + 2]!;
-    usedVertices.add(i0);
-    usedVertices.add(i1);
-    usedVertices.add(i2);
+  // Keep each distinct (unordered) triangle iff it occurs an odd number of
+  // times: coincident pairs cancel, which keeps closed surfaces closed.
+  const occurrences = new Map<string, { tri: [number, number, number]; n: number }>();
+  const triangles = Math.floor(indices.length / 3);
+  for (let t = 0; t < triangles; t++) {
+    const a = clusterOf[indices[t * 3]!]!;
+    const b = clusterOf[indices[t * 3 + 1]!]!;
+    const c = clusterOf[indices[t * 3 + 2]!]!;
+    if (a === b || b === c || a === c) continue;
+    const key = [a, b, c].sort((p, q) => p - q).join(",");
+    const entry = occurrences.get(key);
+    if (entry) entry.n += 1;
+    else occurrences.set(key, { tri: [a, b, c], n: 1 });
   }
 
-  // Remap vertex indices
-  const vertexMap = new Map<number, number>();
-  const newVertices: number[] = [];
-  let nextIdx = 0;
-
-  for (const vi of usedVertices) {
-    vertexMap.set(vi, nextIdx++);
-    newVertices.push(vertices[vi * 3]!, vertices[vi * 3 + 1]!, vertices[vi * 3 + 2]!);
+  const remap = new Map<number, number>();
+  const outVertices: number[] = [];
+  const outIndices: number[] = [];
+  const vertexFor = (cluster: number) => {
+    let index = remap.get(cluster);
+    if (index === undefined) {
+      index = outVertices.length / 3;
+      remap.set(cluster, index);
+      const n = counts[cluster]!;
+      outVertices.push(sums[cluster * 3]! / n, sums[cluster * 3 + 1]! / n, sums[cluster * 3 + 2]! / n);
+    }
+    return index;
+  };
+  for (const { tri, n } of occurrences.values()) {
+    if (n % 2 === 0) continue;
+    outIndices.push(vertexFor(tri[0]), vertexFor(tri[1]), vertexFor(tri[2]));
   }
-
-  for (let t = 0; t < currentTriangles; t += stride) {
-    const base = t * 3;
-    newIndices.push(
-      vertexMap.get(indices[base]!)!,
-      vertexMap.get(indices[base + 1]!)!,
-      vertexMap.get(indices[base + 2]!)!,
-    );
-  }
-
-  return { vertices: newVertices, indices: newIndices };
+  return { vertices: outVertices, indices: outIndices };
 }
