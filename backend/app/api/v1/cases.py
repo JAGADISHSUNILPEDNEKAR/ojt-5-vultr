@@ -1,9 +1,10 @@
 from fastapi import APIRouter, Depends, UploadFile
 from fastapi.responses import FileResponse
 
-from app.api.deps import get_case_service
+from app.api.deps import get_case_service, get_result_service
 from app.schemas.cases import CaseCreateResponse, CaseResponse
 from app.services.case_service import CaseService
+from app.services.result_service import ResultService
 
 router = APIRouter(prefix="/cases", tags=["cases"])
 
@@ -47,14 +48,30 @@ def get_case_artifact(
     case_id: str,
     artifact: str,
     service: CaseService = Depends(get_case_service),
+    result_service: ResultService = Depends(get_result_service),
 ) -> FileResponse:
-    """Stream an allowlisted NIfTI artifact. Does not expose storage paths."""
-    path = service.get_artifact_file(case_id, artifact)
+    """Stream an allowlisted NIfTI artifact. Does not expose storage paths.
+
+    `segmentation` is kept for API compatibility and resolves to the case's
+    most recent result (named in the `X-Result-Id` header). Clients that view
+    a specific result must use GET /results/{result_id}/artifacts/segmentation.
+    """
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if artifact == "segmentation":
+        service.get_case(case_id)
+        latest = result_service.latest_result_for_case(case_id)
+        if latest is not None:
+            path = result_service.get_segmentation_file(latest.result_id)
+            headers["X-Result-Id"] = latest.result_id
+        else:
+            path = service.get_artifact_file(case_id, artifact)
+    else:
+        path = service.get_artifact_file(case_id, artifact)
     media_type = "application/gzip" if path.name.endswith(".gz") else "application/octet-stream"
     return FileResponse(
         path=path,
         media_type=media_type,
         filename=path.name,
         content_disposition_type="inline",
-        headers={"X-Content-Type-Options": "nosniff"},
+        headers=headers,
     )
