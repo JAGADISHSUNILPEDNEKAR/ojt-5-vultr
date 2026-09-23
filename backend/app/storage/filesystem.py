@@ -8,6 +8,12 @@ from app.core.constants import ALLOWED_NIFTI_EXTENSIONS, ErrorCode, VIEWER_ARTIF
 from app.core.errors import AppError
 
 
+# Legacy (pre job-scoping) results recorded their segmentation as a bare file
+# name inside the shared case-level `output/` directory, which every re-run of
+# the same case overwrote.
+LEGACY_SEGMENTATION_FILENAME = "segmentation.nii.gz"
+
+
 @dataclass
 class CasePaths:
     root: Path
@@ -15,6 +21,7 @@ class CasePaths:
     output_dir: Path
     metadata_dir: Path
     metadata_file: Path
+    jobs_dir: Path
 
 
 class CaseStorage:
@@ -36,7 +43,65 @@ class CaseStorage:
             output_dir=output_dir,
             metadata_dir=metadata_dir,
             metadata_file=metadata_dir / "case.json",
+            jobs_dir=root / "jobs",
         )
+
+    def job_output_dir(self, case_id: str, job_id: str) -> Path:
+        """Per-job artifact directory: cases/<case_id>/jobs/<job_id>/.
+
+        Every inference job writes into its own directory, so re-running a
+        case can never overwrite the segmentation an earlier result points to.
+        """
+        _assert_safe_identifier(job_id, case_id)
+        directory = (self.paths_for(case_id).jobs_dir / job_id).resolve()
+        self._assert_inside(directory)
+        return directory
+
+    def job_relpath(self, case_id: str, job_id: str, filename: str) -> str:
+        """Path of a job artifact relative to the case root (what the DB stores)."""
+        if filename != Path(filename).name or ".." in filename:
+            raise AppError(
+                ErrorCode.STORAGE_ERROR,
+                "Refusing to record an unsafe artifact filename.",
+                status_code=500,
+                case_id=case_id,
+            )
+        _assert_safe_identifier(job_id, case_id)
+        return f"jobs/{job_id}/{filename}"
+
+    def resolve_result_segmentation(self, case_id: str, recorded_path: str | None) -> Path:
+        """Resolve the segmentation file a result record points to.
+
+        `recorded_path` is relative to the case root (`jobs/<job_id>/...`). A
+        bare legacy file name resolves to the shared `output/` directory.
+        """
+        if not recorded_path:
+            raise AppError(
+                ErrorCode.ARTIFACT_NOT_FOUND,
+                "This result has no segmentation artifact.",
+                status_code=404,
+                case_id=case_id,
+            )
+        paths = self.paths_for(case_id)
+        if "/" not in recorded_path and "\\" not in recorded_path:
+            candidate = (paths.output_dir / recorded_path).resolve()
+        else:
+            candidate = (paths.root / recorded_path).resolve()
+        if candidate != paths.root and paths.root not in candidate.parents:
+            raise AppError(
+                ErrorCode.STORAGE_ERROR,
+                "Storage path escaped the case directory.",
+                status_code=500,
+                case_id=case_id,
+            )
+        if not candidate.is_file():
+            raise AppError(
+                ErrorCode.ARTIFACT_NOT_FOUND,
+                "The segmentation artifact for this result is missing.",
+                status_code=404,
+                case_id=case_id,
+            )
+        return candidate
 
     def prepare_case(self, case_id: str) -> CasePaths:
         paths = self.paths_for(case_id)
@@ -75,6 +140,10 @@ class CaseStorage:
             for f in paths.input_dir.iterdir():
                 if f.is_file() and f.name.endswith(".tmp"):
                     f.unlink(missing_ok=True)
+            if paths.jobs_dir.is_dir():
+                for f in paths.jobs_dir.glob("*/*.tmp"):
+                    if f.is_file():
+                        f.unlink(missing_ok=True)
         except Exception:
             pass # Best effort
 
@@ -132,6 +201,21 @@ class CaseStorage:
                 "Storage path escaped the upload root.",
                 status_code=500,
             )
+
+
+def _assert_safe_identifier(identifier: str, case_id: str | None = None) -> None:
+    if (
+        not identifier
+        or not identifier.isascii()
+        or any(part in identifier for part in ("/", "\\", ".."))
+        or not identifier.replace("-", "").isalnum()
+    ):
+        raise AppError(
+            ErrorCode.STORAGE_ERROR,
+            "Invalid job identifier.",
+            status_code=500,
+            case_id=case_id,
+        )
 
 
 def _is_safe_artifact_name(artifact: str) -> bool:

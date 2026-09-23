@@ -85,7 +85,9 @@ def test_mock_inference_deterministic_and_safe_output(client: TestClient, tmp_pa
     # Check filesystem
     from app.core.config import get_settings
     upload_root = Path(get_settings().upload_dir).resolve()
-    output_dir = upload_root / "cases" / case_id / "output"
+    # Artifacts are job-scoped: cases/<case_id>/jobs/<job_id>/
+    output_dir = upload_root / "cases" / case_id / "jobs" / job_id
+    assert not (upload_root / "cases" / case_id / "output" / "segmentation.nii.gz").exists()
     
     seg_path = output_dir / "segmentation.nii.gz"
     assert seg_path.exists(), "Segmentation artifact was not written"
