@@ -1,12 +1,25 @@
-import { ArrowLeft, TestTube2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Link } from "react-router-dom";
+
+import type { ProvenanceKind } from "../../lib/provenance";
 
 interface ViewerToolbarProps {
   caseId: string;
   jobId?: string | null;
+  /** Verified provenance of the displayed result; drives the badge. */
+  provenanceKind: ProvenanceKind;
 }
 
-export function ViewerToolbar({ caseId, jobId }: ViewerToolbarProps) {
+const BADGE: Record<ProvenanceKind, { label: string; className: string }> = {
+  loading: { label: "Verifying…", className: "border-slate-200 bg-white text-ink-500" },
+  none: { label: "MRI only", className: "border-slate-200 bg-white text-ink-500" },
+  real: { label: "Trained model", className: "border-accent-700/30 bg-accent-700/5 text-accent-700" },
+  synthetic: { label: "Synthetic demo", className: "border-amber-400/40 bg-amber-50 text-amber-700" },
+  invalid: { label: "Unverified result", className: "border-red-300 bg-red-50 text-red-700" },
+};
+
+export function ViewerToolbar({ caseId, jobId, provenanceKind }: ViewerToolbarProps) {
+  const badge = BADGE[provenanceKind];
   return (
     <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
       <div className="flex items-center gap-3">
@@ -38,12 +51,12 @@ export function ViewerToolbar({ caseId, jobId }: ViewerToolbarProps) {
           {caseId.slice(0, 8)}…
         </span>
       </div>
-      <div className="flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-50 px-3 py-1.5">
-        <TestTube2 className="h-4 w-4 text-amber-600" />
-        <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">
-          Synthetic Demo
-        </span>
-      </div>
+      <span
+        className={`rounded-full border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider ${badge.className}`}
+        data-testid="provenance-badge"
+      >
+        {badge.label}
+      </span>
     </div>
   );
 }
