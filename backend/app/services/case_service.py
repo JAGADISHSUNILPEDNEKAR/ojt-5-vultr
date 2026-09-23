@@ -27,12 +27,25 @@ from app.schemas.cases import (
     SpatialChecks,
 )
 from app.storage.filesystem import CaseStorage
-from app.validation.nifti import VolumeInfo, assert_spatially_compatible, inspect_nifti
+from app.validation.nifti import (
+    VolumeInfo,
+    assert_spatially_compatible,
+    duplicate_content_warnings,
+    inspect_nifti,
+)
 
 logger = logging.getLogger(__name__)
 
 _CHUNK_SIZE = 1024 * 1024
 _MUTABLE_STATUSES = {CaseStatus.CREATED, CaseStatus.UPLOADING}
+
+# Validation proves the four volumes are co-registered, finite and non-empty.
+# It cannot prove which MRI contrast each one is; that comes from the slot.
+MODALITY_IDENTITY_NOTE = (
+    "Modality identity (T1, T1ce, T2, FLAIR) is taken from the upload slot. "
+    "The service verifies geometry and content integrity but does not "
+    "determine MRI contrast from the image data."
+)
 
 
 def nifti_extension(filename: str) -> str:
@@ -215,8 +228,20 @@ class CaseService:
                 path = Path(self.settings.upload_dir).resolve() / file.stored_relpath
                 info = inspect_nifti(path, is_segmentation=(file.modality == "seg"), case_id=case_id)
                 volumes[file.modality] = info
+            missing_volumes = [name for name in REQUIRED_MODALITIES if name not in volumes]
+            if missing_volumes:
+                raise AppError(
+                    ErrorCode.MISSING_MODALITY,
+                    f"Required modality '{missing_volumes[0].upper()}' could not be validated.",
+                    status_code=400,
+                    case_id=case_id,
+                )
             notes = assert_spatially_compatible(volumes, case_id=case_id)
-            report = self._build_report(case, volumes, notes, ready=True)
+            notes.append(MODALITY_IDENTITY_NOTE)
+            report = self._build_report(
+                case, volumes, notes, ready=True,
+                extra_warnings=duplicate_content_warnings(volumes),
+            )
             case.validation_json = report.model_dump_json()
             case.status = CaseStatus.READY.value
             case.error_code = None
@@ -292,11 +317,13 @@ class CaseService:
         notes: list[str],
         *,
         ready: bool,
+        extra_warnings: list[str] | None = None,
     ) -> CaseValidationReport:
         present = {file.modality for file in case.files}
         warnings: list[str] = []
         for info in volumes.values():
             warnings.extend(info.warnings)
+        warnings.extend(extra_warnings or [])
         spatial_ok = ready and not case.error_code
         return CaseValidationReport(
             modalities={name: name in present for name in ALL_MODALITIES},

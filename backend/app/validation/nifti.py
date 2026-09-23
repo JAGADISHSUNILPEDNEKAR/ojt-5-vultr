@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,6 +27,9 @@ class VolumeInfo:
     orientation: tuple[str, str, str]
     warnings: list[str] = field(default_factory=list)
     unique_labels: list[int] | None = None
+    content_sha256: str | None = None
+    """SHA-256 of the squeezed voxel array; detects the same volume uploaded
+    under two modality slots. It says nothing about MRI contrast."""
 
 
 def inspect_nifti(path: Path, *, is_segmentation: bool, case_id: str | None = None) -> VolumeInfo:
@@ -93,9 +97,26 @@ def inspect_nifti(path: Path, *, is_segmentation: bool, case_id: str | None = No
             case_id=case_id,
         )
 
+    if abs(float(np.linalg.det(affine[:3, :3]))) < 1e-12:
+        raise AppError(
+            ErrorCode.INVALID_NIFTI,
+            "NIfTI affine is singular; voxel-to-world orientation is undefined.",
+            status_code=422,
+            case_id=case_id,
+        )
+
     warnings: list[str] = []
     if np.all(data == 0):
-        warnings.append("Volume is entirely zero. Technically valid, but unusual for MRI.")
+        if not is_segmentation:
+            # A blank MRI volume carries no signal: the model would receive an
+            # all-background channel and the viewer would show nothing real.
+            raise AppError(
+                ErrorCode.EMPTY_VOLUME,
+                "MRI volume is entirely zero and contains no image data.",
+                status_code=422,
+                case_id=case_id,
+            )
+        warnings.append("Segmentation is entirely background (no tumor labels).")
 
     qform, qcode = image.get_qform(coded=True)
     sform, scode = image.get_sform(coded=True)
@@ -125,7 +146,31 @@ def inspect_nifti(path: Path, *, is_segmentation: bool, case_id: str | None = No
         orientation=(orientation[0], orientation[1], orientation[2]),
         warnings=warnings,
         unique_labels=unique_labels,
+        content_sha256=hashlib.sha256(np.ascontiguousarray(data).tobytes()).hexdigest(),
     )
+
+
+def duplicate_content_warnings(volumes: dict[str, VolumeInfo]) -> list[str]:
+    """Warn when two modality slots hold byte-identical voxel data.
+
+    This is an integrity check, not modality detection: it catches the same
+    file uploaded twice, but cannot tell whether a volume really is T1, T1ce,
+    T2 or FLAIR. Modality identity is taken from the upload slot.
+    """
+    seen: dict[str, str] = {}
+    warnings: list[str] = []
+    for name, info in volumes.items():
+        if name == "seg" or not info.content_sha256:
+            continue
+        previous = seen.get(info.content_sha256)
+        if previous is not None:
+            warnings.append(
+                f"{name.upper()} and {previous.upper()} contain identical voxel data; "
+                "the same volume may have been uploaded under two modality slots."
+            )
+        else:
+            seen[info.content_sha256] = name
+    return warnings
 
 
 def assert_spatially_compatible(

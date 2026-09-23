@@ -115,6 +115,10 @@ class ErrorCode(StrEnum):
     # Artifact access (Phase 4)
     INVALID_ARTIFACT = "INVALID_ARTIFACT"
     ARTIFACT_NOT_FOUND = "ARTIFACT_NOT_FOUND"
+    ARTIFACT_INTEGRITY_ERROR = "ARTIFACT_INTEGRITY_ERROR"
+
+    # Input content (hardening)
+    EMPTY_VOLUME = "EMPTY_VOLUME"
 
 
 def to_brats_labels(mask: np.ndarray) -> np.ndarray:
