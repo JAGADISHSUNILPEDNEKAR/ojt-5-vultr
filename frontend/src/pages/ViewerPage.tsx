@@ -474,6 +474,7 @@ export function ViewerPage() {
             {state.show3D && (
               <Tumor3DViewer
                 segVolume={state.segVolume}
+                mriVolume={state.mriVolume}
                 regionVisibility={state.regionVisibility}
                 loading={state.segVolume === null && state.status === "loading"}
                 error={

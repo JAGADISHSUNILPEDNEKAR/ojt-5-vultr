@@ -10,7 +10,7 @@ import type {
   RegionVisibility as RegionVisibilityType,
 } from "../../types/viewer";
 import { REGION_CONFIG, BRATS_LABELS } from "../../types/viewer";
-import { generateAllMeshes } from "../../lib/meshGeneration";
+import { generateAllMeshes, generateBrainMesh } from "../../lib/meshGeneration";
 
 const BRAIN_MODEL = "/models/brain-lo.glb";
 
@@ -45,6 +45,8 @@ export const ORDERED_REGIONS: readonly SegmentationRegion[] = [
 
 interface Tumor3DViewerProps {
   segVolume: NiftiVolume | null;
+  /** The patient's own MRI volume, used to extract their real brain surface. */
+  mriVolume: NiftiVolume | null;
   regionVisibility: RegionVisibilityType;
   loading: boolean;
   error: string | null;
@@ -163,6 +165,9 @@ const LESION_FRAG = /* glsl */ `
     gl_FragColor = vec4(lit, clamp(alpha, 0.0, 1.0));
   }
 `;
+
+
+
 
 /* ------------------------------------------------------------------ geometry helpers */
 
@@ -510,6 +515,9 @@ function TumorRegion({
   );
 }
 
+
+
+
 /* ------------------------------------------------------------------ brain shell */
 
 /** Dedicated component for the brain model so useGLTF is called unconditionally. */
@@ -549,6 +557,8 @@ const SEPARATION_FACTORS: Record<SegmentationRegion, number> = {
 
 interface SceneContentProps {
   meshes: MeshData[];
+  /** Patient-derived brain surface mesh, or null to fall back to the static template. */
+  brainMesh: MeshData | null;
   regionVisibility: RegionVisibilityType;
   autoRotate: boolean;
   viewMode: SegmentationViewMode;
@@ -560,6 +570,7 @@ interface SceneContentProps {
 
 function SceneContent({
   meshes,
+  brainMesh,
   regionVisibility,
   autoRotate,
   viewMode,
@@ -571,6 +582,28 @@ function SceneContent({
   const controlsRef = useRef(null);
   const groupRef = useRef<THREE.Group>(null);
   const [brainGeo, setBrainGeo] = useState<THREE.BufferGeometry | null>(null);
+
+  // Build a Three.js geometry from the patient's own marching-cubes brain
+  // surface. With no aCurvature attribute, CorticalSurface automatically
+  // falls back to a plain MeshPhysicalMaterial for it (see hasCurvature below).
+  const patientBrainGeo = useMemo(() => {
+    if (!brainMesh) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(brainMesh.vertices, 3));
+    geo.setIndex(new THREE.BufferAttribute(brainMesh.indices, 1));
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    return geo;
+  }, [brainMesh]);
+
+  // Prefer the patient's own brain surface once it's ready; otherwise the
+  // template geometry reported by BrainShell's onLoaded callback is used.
+  useEffect(() => {
+    if (patientBrainGeo) {
+      setBrainGeo(patientBrainGeo);
+    }
+  }, [patientBrainGeo]);
 
   // Maintain explicit references to individual region meshes
   const edemaMesh = useMemo(
@@ -618,13 +651,6 @@ function SceneContent({
     combined.getSize(sizeVec);
     return { center, size: Math.max(sizeVec.x, sizeVec.y, sizeVec.z) };
   }, [meshes]);
-
-  // Scale factor: size tumor appropriately inside the brain
-  const tumorScale = useMemo(() => {
-    if (!brainGeo || tumorBounds.size === 0) return 1;
-    const targetSize = brainRadius * 0.95;
-    return targetSize / tumorBounds.size;
-  }, [brainGeo, brainRadius, tumorBounds]);
 
   // Compute bounding info and centroids for each region mesh
   const regionGeometry = useMemo(() => {
@@ -773,49 +799,53 @@ function SceneContent({
   return (
     <>
       <group ref={groupRef}>
+        {/*
+          The patient's brain surface and tumor sub-regions are both derived
+          from the same case's co-registered voxel grid (mriVolume and
+          segVolume share shape/spacing), so their mesh vertices already live
+          in one shared millimeter coordinate space. No relative scaling or
+          re-centering between them is needed — translating the whole group
+          by -brainCenter centers the head at the origin while preserving the
+          tumor's true anatomical position inside it.
+        */}
         <group position={[-brainCenter.x, -brainCenter.y, -brainCenter.z]}>
-          {/* Brain cortex shell */}
-          <BrainShell onLoaded={handleBrainLoaded} />
+          {/* Brain cortex shell: the patient's own surface, or the static template as a fallback */}
+          {patientBrainGeo ? (
+            <CorticalSurface geometry={patientBrainGeo} />
+          ) : (
+            <BrainShell onLoaded={handleBrainLoaded} />
+          )}
 
-          {/* Tumor group: scale down from voxel space → brain space, then translate to brain center */}
-          <group
-            position={[
-              brainCenter.x - tumorBounds.center.x * tumorScale,
-              brainCenter.y - tumorBounds.center.y * tumorScale,
-              brainCenter.z - tumorBounds.center.z * tumorScale,
-            ]}
-            scale={[tumorScale, tumorScale, tumorScale]}
-          >
-            {ORDERED_REGIONS.map((region) => {
-              const mesh =
-                region === "edema"
-                  ? edemaMesh
-                  : region === "enhancing"
-                    ? enhancingMesh
-                    : coreMesh;
+          {/* Tumor sub-regions, rendered directly in the shared mm coordinate space */}
+          {ORDERED_REGIONS.map((region) => {
+            const mesh =
+              region === "edema"
+                ? edemaMesh
+                : region === "enhancing"
+                  ? enhancingMesh
+                  : coreMesh;
 
-              if (!mesh) return null;
+            if (!mesh) return null;
 
-              // Fallback to outer regionVisibility if in "all" mode
-              if (viewMode === "all" && regionVisibility[mesh.label] === false) {
-                return null;
-              }
+            // Fallback to outer regionVisibility if in "all" mode
+            if (viewMode === "all" && regionVisibility[mesh.label] === false) {
+              return null;
+            }
 
-              return (
-                <TumorRegion
-                  key={region}
-                  mesh={mesh}
-                  region={region}
-                  viewMode={viewMode}
-                  targetOffset={getTargetOffset(region)}
-                  originalTransform={originalTransforms.current[region]}
-                  isHovered={hoveredRegion === region}
-                  onHover={onHover}
-                  onSelect={onSelect}
-                />
-              );
-            })}
-          </group>
+            return (
+              <TumorRegion
+                key={region}
+                mesh={mesh}
+                region={region}
+                viewMode={viewMode}
+                targetOffset={getTargetOffset(region)}
+                originalTransform={originalTransforms.current[region]}
+                isHovered={hoveredRegion === region}
+                onHover={onHover}
+                onSelect={onSelect}
+              />
+            );
+          })}
         </group>
       </group>
 
@@ -836,6 +866,7 @@ function SceneContent({
 
 export function Tumor3DViewer({
   segVolume,
+  mriVolume,
   regionVisibility,
   loading,
   error,
@@ -854,6 +885,17 @@ export function Tumor3DViewer({
       return [];
     }
   }, [segVolume]);
+
+  // Extract the patient's real brain surface from their own MRI volume.
+  // Falls back to null (→ static template) if unavailable or generation fails.
+  const brainMesh = useMemo<MeshData | null>(() => {
+    if (!mriVolume) return null;
+    try {
+      return generateBrainMesh(mriVolume);
+    } catch {
+      return null;
+    }
+  }, [mriVolume]);
 
   const hasMeshes = meshes.length > 0;
   const meshError =
@@ -988,9 +1030,8 @@ export function Tumor3DViewer({
               onClick={() => handleSelectRegion(region)}
               onMouseEnter={() => setHoveredRegion(region)}
               onMouseLeave={() => setHoveredRegion(null)}
-              className={`viewer-3d-legend-btn ${
-                isIsolated ? "isolated" : isDimmed ? "dimmed" : ""
-              }`}
+              className={`viewer-3d-legend-btn ${isIsolated ? "isolated" : isDimmed ? "dimmed" : ""
+                }`}
               aria-pressed={isIsolated}
               title={
                 meshPresent
@@ -1081,6 +1122,7 @@ export function Tumor3DViewer({
             <Suspense fallback={null}>
               <SceneContent
                 meshes={meshes}
+                brainMesh={brainMesh}
                 regionVisibility={regionVisibility}
                 autoRotate={autoRotate}
                 viewMode={viewMode}

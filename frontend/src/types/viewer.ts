@@ -132,6 +132,28 @@ export interface MeshData {
 /** Maximum triangle count per region mesh. */
 export const MAX_TRIANGLES_PER_REGION = 200_000;
 
+/**
+ * Sentinel label for the patient's own brain-surface mesh, extracted directly
+ * from their MRI volume. It is not a BraTS segmentation region, so it is kept
+ * out of the 0/1/2/4 label space used by REGION_CONFIG and FOREGROUND_LABELS.
+ */
+export const BRAIN_MESH_LABEL = -1;
+
+/**
+ * Voxel stride used when extracting the patient brain surface with marching
+ * cubes. BraTS volumes are up to 240×240×155 voxels; striding by 2 keeps
+ * mesh generation fast and interaction at 60fps while preserving the overall
+ * cortical shape.
+ */
+export const BRAIN_MESH_STRIDE = 2;
+
+/**
+ * Minimum voxel intensity treated as brain tissue when extracting the brain
+ * surface. BraTS MRI volumes are skull-stripped, so background voxels are
+ * (near-)zero; anything above this small noise floor is considered tissue.
+ */
+export const BRAIN_INTENSITY_THRESHOLD = 1e-3;
+
 // ─── Viewer State ────────────────────────────────────────────────────────────
 
 /** Available MRI modalities. */

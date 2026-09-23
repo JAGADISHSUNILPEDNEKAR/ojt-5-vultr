@@ -76,6 +76,29 @@ function createSyntheticSegVolume(labels: number[] = [1, 2, 4], size = 10): Nift
   };
 }
 
+/** Helper to create a synthetic, skull-stripped MRI volume with a solid tissue region. */
+function createSyntheticMriVolume(size = 12): NiftiVolume {
+  const data = new Float32Array(size * size * size);
+  const r = size / 2 - 1;
+  const c = size / 2;
+  for (let z = 0; z < size; z++) {
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = x - c, dy = y - c, dz = z - c;
+        if (dx * dx + dy * dy + dz * dz <= r * r) {
+          data[x + y * size + z * size * size] = 600;
+        }
+      }
+    }
+  }
+  return {
+    data,
+    shape: [size, size, size],
+    affine: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+    spacing: [1, 1, 1],
+  };
+}
+
 describe("Tumor3DViewer mappings and types", () => {
   it("maps BraTS labels to region identifiers correctly", () => {
     expect(BRATS_LABEL_TO_REGION[BRATS_LABELS.ED]).toBe("edema");
@@ -104,6 +127,7 @@ describe("Tumor3DViewer interactive controls", () => {
     render(
       <Tumor3DViewer
         segVolume={vol}
+        mriVolume={null}
         regionVisibility={defaultRegionVisibility()}
         loading={false}
         error={null}
@@ -124,6 +148,7 @@ describe("Tumor3DViewer interactive controls", () => {
     render(
       <Tumor3DViewer
         segVolume={vol}
+        mriVolume={null}
         regionVisibility={defaultRegionVisibility()}
         loading={false}
         error={null}
@@ -142,6 +167,7 @@ describe("Tumor3DViewer interactive controls", () => {
     render(
       <Tumor3DViewer
         segVolume={vol}
+        mriVolume={null}
         regionVisibility={defaultRegionVisibility()}
         loading={false}
         error={null}
@@ -170,6 +196,7 @@ describe("Tumor3DViewer interactive controls", () => {
     render(
       <Tumor3DViewer
         segVolume={vol}
+        mriVolume={null}
         regionVisibility={defaultRegionVisibility()}
         loading={false}
         error={null}
@@ -199,6 +226,7 @@ describe("Tumor3DViewer interactive controls", () => {
     render(
       <Tumor3DViewer
         segVolume={vol}
+        mriVolume={null}
         regionVisibility={defaultRegionVisibility()}
         loading={false}
         error={null}
@@ -229,6 +257,7 @@ describe("Tumor3DViewer interactive controls", () => {
     render(
       <Tumor3DViewer
         segVolume={vol}
+        mriVolume={null}
         regionVisibility={defaultRegionVisibility()}
         loading={false}
         error={null}
@@ -263,6 +292,7 @@ describe("Tumor3DViewer interactive controls", () => {
     render(
       <Tumor3DViewer
         segVolume={vol}
+        mriVolume={null}
         regionVisibility={defaultRegionVisibility()}
         loading={false}
         error={null}
@@ -280,6 +310,7 @@ describe("Tumor3DViewer interactive controls", () => {
     render(
       <Tumor3DViewer
         segVolume={vol}
+        mriVolume={null}
         regionVisibility={defaultRegionVisibility()}
         loading={false}
         error={null}
@@ -294,6 +325,98 @@ describe("Tumor3DViewer interactive controls", () => {
     expect(edemaBtn).not.toBeDisabled();
     expect(enhancingBtn).toBeDisabled();
     expect(coreBtn).toBeDisabled();
+  });
+});
+
+describe("Tumor3DViewer patient brain mesh integration", () => {
+  const onCloseMock = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("renders normally when a real MRI volume is supplied for brain surface extraction", () => {
+    const segVol = createSyntheticSegVolume([1, 2, 4]);
+    const mriVol = createSyntheticMriVolume();
+    render(
+      <Tumor3DViewer
+        segVolume={segVol}
+        mriVolume={mriVol}
+        regionVisibility={defaultRegionVisibility()}
+        loading={false}
+        error={null}
+        onClose={onCloseMock}
+      />,
+    );
+
+    // Extracting and rendering the patient's own brain surface should not
+    // change any of the surrounding UI — header, mode controls, and legend
+    // all still render the same as with the static template fallback.
+    expect(screen.getByText("3D Segmentation Mesh")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ALL" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /edema/i })).toBeInTheDocument();
+  });
+
+  it("falls back gracefully with no mriVolume (static template path)", () => {
+    const segVol = createSyntheticSegVolume([1, 2, 4]);
+    render(
+      <Tumor3DViewer
+        segVolume={segVol}
+        mriVolume={null}
+        regionVisibility={defaultRegionVisibility()}
+        loading={false}
+        error={null}
+        onClose={onCloseMock}
+      />,
+    );
+
+    expect(screen.getByText("3D Segmentation Mesh")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ALL" })).toBeInTheDocument();
+  });
+
+  it("falls back gracefully when the MRI volume yields no brain tissue (all-background)", () => {
+    const segVol = createSyntheticSegVolume([1, 2, 4]);
+    const emptyMriVol: NiftiVolume = {
+      data: new Float32Array(8 * 8 * 8),
+      shape: [8, 8, 8],
+      affine: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+      spacing: [1, 1, 1],
+    };
+    render(
+      <Tumor3DViewer
+        segVolume={segVol}
+        mriVolume={emptyMriVol}
+        regionVisibility={defaultRegionVisibility()}
+        loading={false}
+        error={null}
+        onClose={onCloseMock}
+      />,
+    );
+
+    // generateBrainMesh returns null for an empty volume; the viewer should
+    // still render using the static template rather than crashing.
+    expect(screen.getByText("3D Segmentation Mesh")).toBeInTheDocument();
+  });
+
+  it("still supports sub-region isolation with a patient-derived brain surface", async () => {
+    const user = userEvent.setup();
+    const segVol = createSyntheticSegVolume([1, 2, 4]);
+    const mriVol = createSyntheticMriVolume();
+    render(
+      <Tumor3DViewer
+        segVolume={segVol}
+        mriVolume={mriVol}
+        regionVisibility={defaultRegionVisibility()}
+        loading={false}
+        error={null}
+        onClose={onCloseMock}
+      />,
+    );
+
+    const edemaBtn = screen.getByRole("button", { name: /edema/i });
+    await user.click(edemaBtn);
+    expect(edemaBtn).toHaveAttribute("aria-pressed", "true");
+    expect(within(edemaBtn).getByText("ISOLATED")).toBeInTheDocument();
   });
 });
 

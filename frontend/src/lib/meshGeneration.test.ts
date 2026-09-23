@@ -13,7 +13,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { NiftiVolume } from "../types/viewer";
-import { generateMeshForLabel, generateAllMeshes, decimateMesh } from "./meshGeneration";
+import { BRAIN_MESH_LABEL } from "../types/viewer";
+import {
+  generateMeshForLabel,
+  generateAllMeshes,
+  decimateMesh,
+  generateBrainMesh,
+} from "./meshGeneration";
 
 function makeSyntheticSeg(
   nx: number,
@@ -141,6 +147,114 @@ describe("generateAllMeshes", () => {
     const vol = makeSyntheticSeg(8, 8, 8, () => 0);
     const meshes = generateAllMeshes(vol);
     expect(meshes.length).toBe(0);
+  });
+});
+
+describe("generateBrainMesh", () => {
+  it("returns null for an all-background (zero intensity) volume", () => {
+    const vol = makeSyntheticSeg(10, 10, 10, () => 0);
+    const mesh = generateBrainMesh(vol);
+    expect(mesh).toBeNull();
+  });
+
+  it("generates a mesh for a skull-stripped volume with positive-intensity tissue", () => {
+    // Simulate a skull-stripped brain: a solid, roughly spherical region of
+    // positive MRI intensity surrounded by zero background.
+    const vol = makeSyntheticSeg(24, 24, 24, (x, y, z) => {
+      const dx = x - 12, dy = y - 12, dz = z - 12;
+      return dx * dx + dy * dy + dz * dz <= 81 ? 850 : 0;
+    });
+    const mesh = generateBrainMesh(vol);
+    expect(mesh).not.toBeNull();
+    expect(mesh!.triangleCount).toBeGreaterThan(0);
+    expect(mesh!.vertices.length).toBeGreaterThan(0);
+    expect(mesh!.indices.length).toBeGreaterThan(0);
+    expect(mesh!.label).toBe(BRAIN_MESH_LABEL);
+  });
+
+  it("treats any intensity above the noise floor as brain tissue, not just high values", () => {
+    const vol = makeSyntheticSeg(10, 10, 10, (x, y, z) =>
+      x >= 2 && x <= 7 && y >= 2 && y <= 7 && z >= 2 && z <= 7 ? 0.5 : 0,
+    );
+    const mesh = generateBrainMesh(vol, 1);
+    expect(mesh).not.toBeNull();
+  });
+
+  it("ignores background noise at or below the intensity threshold", () => {
+    const vol = makeSyntheticSeg(10, 10, 10, () => 0);
+    // Every voxel sits at the noise floor, not above it.
+    for (let i = 0; i < vol.data.length; i++) {
+      vol.data[i] = 1e-3;
+    }
+    const mesh = generateBrainMesh(vol, 1);
+    expect(mesh).toBeNull();
+  });
+
+  it("downsamples with the default stride, producing no more triangles than full resolution", () => {
+    const vol = makeSyntheticSeg(20, 20, 20, (x, y, z) =>
+      x >= 4 && x <= 15 && y >= 4 && y <= 15 && z >= 4 && z <= 15 ? 500 : 0,
+    );
+    const fullRes = generateBrainMesh(vol, 1);
+    const downsampled = generateBrainMesh(vol, 2);
+    expect(fullRes).not.toBeNull();
+    expect(downsampled).not.toBeNull();
+    expect(downsampled!.triangleCount).toBeLessThanOrEqual(fullRes!.triangleCount);
+  });
+
+  it("scales vertex positions by voxel spacing combined with the downsampling stride", () => {
+    const spacing: [number, number, number] = [2, 2, 2];
+    const vol = makeSyntheticSeg(
+      20, 20, 20,
+      (x, y, z) => (x >= 4 && x <= 15 && y >= 4 && y <= 15 && z >= 4 && z <= 15 ? 500 : 0),
+      spacing,
+    );
+    const mesh = generateBrainMesh(vol, 2);
+    expect(mesh).not.toBeNull();
+
+    let maxX = -Infinity;
+    for (let i = 0; i < mesh!.vertices.length; i += 3) {
+      maxX = Math.max(maxX, mesh!.vertices[i]!);
+    }
+    // The tissue block spans roughly voxels 4-16 on x; at spacing 2 that's
+    // well beyond a single unscaled voxel step, confirming spacing (and not
+    // raw voxel indices) drives the output coordinates.
+    expect(maxX).toBeGreaterThan(15);
+  });
+
+  it("shares the same physical coordinate space as a co-registered segmentation mesh", () => {
+    // Same shape/spacing as a segmentation volume would have for this case;
+    // a tumor voxel sitting inside the brain region should map to the same
+    // mm-space bounding box as the brain surface around it.
+    const spacing: [number, number, number] = [1, 1, 1];
+    const mriVol = makeSyntheticSeg(
+      16, 16, 16,
+      (x, y, z) => (x >= 2 && x <= 13 && y >= 2 && y <= 13 && z >= 2 && z <= 13 ? 700 : 0),
+      spacing,
+    );
+    const brainMesh = generateBrainMesh(mriVol, 1);
+    expect(brainMesh).not.toBeNull();
+
+    let maxX = -Infinity, minX = Infinity;
+    for (let i = 0; i < brainMesh!.vertices.length; i += 3) {
+      maxX = Math.max(maxX, brainMesh!.vertices[i]!);
+      minX = Math.min(minX, brainMesh!.vertices[i]!);
+    }
+    // Marching cubes places the surface at the interpolated midpoint between
+    // the last background voxel and the first tissue voxel, so the boundary
+    // sits at x=1.5 and x=13.5 for a tissue block spanning voxels 2-13 — the
+    // same mm-space coordinate frame a co-registered tumor mesh would use.
+    expect(minX).toBeGreaterThanOrEqual(1.5);
+    expect(maxX).toBeLessThanOrEqual(13.5);
+  });
+
+  it("respects the shared triangle budget", () => {
+    const vol = makeSyntheticSeg(40, 40, 40, (x, y, z) => {
+      const dx = x - 20, dy = y - 20, dz = z - 20;
+      return dx * dx + dy * dy + dz * dz <= 324 ? 900 : 0;
+    });
+    const mesh = generateBrainMesh(vol, 1);
+    expect(mesh).not.toBeNull();
+    expect(mesh!.triangleCount).toBeLessThanOrEqual(200_000);
   });
 });
 
