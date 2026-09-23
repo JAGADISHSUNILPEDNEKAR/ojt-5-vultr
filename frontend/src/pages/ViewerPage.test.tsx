@@ -16,12 +16,14 @@ import { ViewerPage } from "./ViewerPage";
 // Mock the nifti loader to avoid real network requests
 vi.mock("../lib/nifti", () => ({
   loadNiftiFromUrl: vi.fn(),
+  loadResultSegmentation: vi.fn(),
 }));
 
 // Metadata panel calls the API client; keep it off the network.
 vi.mock("../lib/api", () => ({
   fetchCase: vi.fn(),
   fetchJob: vi.fn(),
+  fetchResult: vi.fn(),
 }));
 
 // Mock react-three-fiber since jsdom doesn't support WebGL
@@ -90,15 +92,16 @@ describe("ViewerPage", () => {
     expect(screen.getByText(/loading mri volumes/i)).toBeInTheDocument();
   });
 
-  it("shows synthetic demo disclaimer", async () => {
+  it("states that only MRI is shown when no inference result is selected", async () => {
     const mockedLoad = vi.mocked(loadNiftiFromUrl);
     mockedLoad.mockResolvedValue(mockVolume);
 
     renderViewer();
 
     expect(
-      await screen.findByText(/synthetic demo mode/i),
+      await screen.findByText(/mri only — no inference result selected/i),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/synthetic/i)).not.toBeInTheDocument();
   });
 
   it("shows modality selector after loading", async () => {

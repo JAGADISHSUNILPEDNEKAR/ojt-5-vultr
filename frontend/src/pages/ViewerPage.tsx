@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Box, Loader2, AlertTriangle, FileText } from "lucide-react";
 
@@ -11,10 +11,26 @@ import type {
   ViewerState,
 } from "../types/viewer";
 import { defaultRegionVisibility } from "../types/viewer";
-import { loadNiftiFromUrl } from "../lib/nifti";
-import { fetchCase, fetchJob } from "../lib/api";
+import { loadNiftiFromUrl, loadResultSegmentation } from "../lib/nifti";
+import { fetchCase, fetchJob, fetchResult } from "../lib/api";
 import type { CaseResponse, JobStatusResponse } from "../types/api";
-import { getPlaneCrosshair, getSliceCount, PLANE_AXIS } from "../lib/sliceExtraction";
+import {
+  computeDisplayOrientation,
+  crosshairClickToSlices,
+  getPlaneCrosshair,
+  getSliceCount,
+  RAW_ORIENTATION,
+  type DisplayOrientation,
+} from "../lib/sliceExtraction";
+import {
+  assessResultProvenance,
+  canDisplaySegmentation,
+  checkJob,
+  invalidResult,
+  LOADING_RESULT,
+  NO_RESULT,
+  type ProvenanceAssessment,
+} from "../lib/provenance";
 import { useSliceKeyboard } from "../hooks/useSliceKeyboard";
 
 import { ViewerToolbar } from "../components/viewer/ViewerToolbar";
@@ -38,22 +54,20 @@ function defaultSlices(): Record<PlaneId, SliceState> {
   };
 }
 
-/** Compute initial slice indices at the center of each axis. */
-function computeSlices(volume: NiftiVolume): Record<PlaneId, SliceState> {
-  return {
-    axial: {
-      index: Math.floor(getSliceCount(volume, PLANE_AXIS.axial) / 2),
-      total: getSliceCount(volume, PLANE_AXIS.axial),
-    },
-    coronal: {
-      index: Math.floor(getSliceCount(volume, PLANE_AXIS.coronal) / 2),
-      total: getSliceCount(volume, PLANE_AXIS.coronal),
-    },
-    sagittal: {
-      index: Math.floor(getSliceCount(volume, PLANE_AXIS.sagittal) / 2),
-      total: getSliceCount(volume, PLANE_AXIS.sagittal),
-    },
+/** Compute initial slice indices at the center of each plane's slicing axis. */
+function computeSlices(
+  volume: NiftiVolume,
+  orientation: DisplayOrientation,
+): Record<PlaneId, SliceState> {
+  const center = (plane: PlaneId): SliceState => {
+    const total = getSliceCount(volume, orientation.planes[plane].sliceAxis);
+    return { index: Math.floor(total / 2), total };
   };
+  return { axial: center("axial"), coronal: center("coronal"), sagittal: center("sagittal") };
+}
+
+function describeError(err: unknown): string {
+  return err instanceof Error && err.message ? err.message : "unknown error";
 }
 
 export function ViewerPage() {
@@ -88,6 +102,9 @@ export function ViewerPage() {
   const [job, setJob] = useState<JobStatusResponse | null>(null);
   const [metadataLoading, setMetadataLoading] = useState(true);
   const [metadataError, setMetadataError] = useState<string | null>(null);
+  const [provenance, setProvenance] = useState<ProvenanceAssessment>(
+    effectiveJobId ? LOADING_RESULT : NO_RESULT,
+  );
 
   // Load case metadata (modalities, upload time) and the latest job status
   useEffect(() => {
@@ -125,44 +142,78 @@ export function ViewerPage() {
     }
   }, [caseId, queryJobId]);
 
-  // Track the job associated with this viewer session (from query string or storage).
-  // Absent that, the panel reports "Not started".
-  useEffect(() => {
-    const targetJobId =
-      queryJobId ||
-      (caseId && typeof window !== "undefined"
-        ? window.sessionStorage?.getItem(`last_job_${caseId}`)
-        : null);
-    if (!targetJobId) return;
-    let cancelled = false;
-
-    fetchJob(targetJobId)
-      .then((data) => { if (!cancelled) setJob(data); })
-      .catch(() => { /* Job status is supplementary; the viewer works without it. */ });
-
-    return () => { cancelled = true; };
-  }, [caseId, queryJobId]);
-
-  // Load segmentation once
+  // Job → result → provenance → segmentation, for exactly the job this viewer
+  // was opened for. The segmentation is fetched from that result's own
+  // (hash-verified) artifact and only when provenance is verified real or
+  // explicitly synthetic. Everything is reset when the case or job changes so
+  // a previous case's segmentation can never be shown under a new case.
   useEffect(() => {
     if (!caseId) return;
     let cancelled = false;
+    setJob(null);
+    setState((prev) => ({ ...prev, segVolume: null }));
 
-    async function loadSegmentation() {
+    if (!effectiveJobId) {
+      setProvenance(NO_RESULT);
+      return;
+    }
+    setProvenance(LOADING_RESULT);
+    const jobId = effectiveJobId;
+
+    async function loadResult() {
+      let jobData: JobStatusResponse;
       try {
-        const seg = await loadNiftiFromUrl(caseId!, "segmentation");
-        if (!cancelled) {
-          setState((prev) => ({ ...prev, segVolume: seg }));
-        }
+        jobData = await fetchJob(jobId);
       } catch (err) {
-        console.warn("Could not load segmentation:", err);
-        // Non-fatal: viewer works without overlay
+        if (!cancelled) {
+          setProvenance(invalidResult([`The inference job could not be loaded (${describeError(err)}).`]));
+        }
+        return;
+      }
+      if (cancelled) return;
+      if (!jobData) {
+        setProvenance(invalidResult(["The inference job could not be loaded."]));
+        return;
+      }
+      setJob(jobData);
+
+      const jobIssues = checkJob(jobData, caseId!, jobId);
+      if (jobIssues.length > 0) {
+        setProvenance(invalidResult(jobIssues));
+        return;
+      }
+
+      let assessment: ProvenanceAssessment;
+      try {
+        const result = await fetchResult(jobData.result_id!);
+        if (cancelled) return;
+        assessment = assessResultProvenance(result, { caseId: caseId!, jobId });
+      } catch (err) {
+        if (!cancelled) {
+          setProvenance(invalidResult([`The inference result could not be loaded (${describeError(err)}).`]));
+        }
+        return;
+      }
+      setProvenance(assessment);
+      if (!canDisplaySegmentation(assessment) || !assessment.resultId) return;
+
+      try {
+        const seg = await loadResultSegmentation(assessment.resultId);
+        if (!cancelled) setState((prev) => ({ ...prev, segVolume: seg }));
+      } catch (err) {
+        if (!cancelled) {
+          setProvenance({
+            ...assessment,
+            kind: "invalid",
+            issues: [`The segmentation artifact could not be loaded (${describeError(err)}).`],
+          });
+        }
       }
     }
 
-    loadSegmentation();
+    loadResult();
     return () => { cancelled = true; };
-  }, [caseId]);
+  }, [caseId, effectiveJobId]);
 
   // Load MRI volume when modality changes
   useEffect(() => {
@@ -171,10 +222,13 @@ export function ViewerPage() {
 
     async function loadMRI() {
       setLoadingModality(true);
+      // Drop the previous volume first: a new case (or modality) must never be
+      // rendered with the last one's voxels while its own are loading.
+      setState((prev) => ({ ...prev, status: "loading", mriVolume: null }));
       try {
         const volume = await loadNiftiFromUrl(caseId!, state.modality);
         if (!cancelled) {
-          const slices = computeSlices(volume);
+          const slices = computeSlices(volume, computeDisplayOrientation(volume.affine));
           setState((prev) => ({
             ...prev,
             status: "loaded",
@@ -275,74 +329,37 @@ export function ViewerPage() {
     enabled: state.mriVolume !== null,
   });
 
+  // Display layout of the three planes, derived from the MRI affine (not an
+  // assumed RAS layout). The segmentation shares the MRI's grid and affine.
+  const orientation = useMemo<DisplayOrientation>(
+    () => (state.mriVolume ? computeDisplayOrientation(state.mriVolume.affine) : RAW_ORIENTATION),
+    [state.mriVolume],
+  );
+
+  // Belt and braces: even if a segmentation were in state, it is only handed
+  // to the 2D and 3D views while provenance permits displaying it.
+  const displayedSegVolume = canDisplaySegmentation(provenance) ? state.segVolume : null;
+
   /**
-   * Crosshair synchronization: clicking on one plane updates the
-   * other two planes' slice indices.
+   * Crosshair synchronization: clicking on one plane updates the other two
+   * planes' slice indices. The click is in displayed-image coordinates, so it
+   * is mapped back through the same flips used to render the plane.
    */
   const handleCrosshairClick = useCallback(
     (plane: PlaneId, xFrac: number, yFrac: number) => {
       if (!state.mriVolume) return;
       setActivePlane(plane);
+      const updates = crosshairClickToSlices(plane, xFrac, yFrac, state.mriVolume.shape, orientation);
 
       setState((prev) => {
         const newSlices = { ...prev.slices };
-
-        // Map click coordinates to slice indices on the other planes
-        // Axial (axis 2): displays dim0 (x-axis) × dim1 (y-axis)
-        // Coronal (axis 1): displays dim0 (x-axis) × dim2 (y-axis)
-        // Sagittal (axis 0): displays dim1 (x-axis) × dim2 (y-axis)
-        const vol = prev.mriVolume!;
-        const [d0, d1, d2] = vol.shape;
-
-        switch (plane) {
-          case "axial": {
-            // Click on axial → x maps to sagittal, y maps to coronal
-            const sagIdx = Math.floor(xFrac * d0);
-            const corIdx = Math.floor(yFrac * d1);
-            newSlices.sagittal = {
-              ...newSlices.sagittal,
-              index: Math.max(0, Math.min(sagIdx, d0 - 1)),
-            };
-            newSlices.coronal = {
-              ...newSlices.coronal,
-              index: Math.max(0, Math.min(corIdx, d1 - 1)),
-            };
-            break;
-          }
-          case "coronal": {
-            // Click on coronal → x maps to sagittal, y maps to axial
-            const sagIdx = Math.floor(xFrac * d0);
-            const axIdx = Math.floor(yFrac * d2);
-            newSlices.sagittal = {
-              ...newSlices.sagittal,
-              index: Math.max(0, Math.min(sagIdx, d0 - 1)),
-            };
-            newSlices.axial = {
-              ...newSlices.axial,
-              index: Math.max(0, Math.min(axIdx, d2 - 1)),
-            };
-            break;
-          }
-          case "sagittal": {
-            // Click on sagittal → x maps to coronal, y maps to axial
-            const corIdx = Math.floor(xFrac * d1);
-            const axIdx = Math.floor(yFrac * d2);
-            newSlices.coronal = {
-              ...newSlices.coronal,
-              index: Math.max(0, Math.min(corIdx, d1 - 1)),
-            };
-            newSlices.axial = {
-              ...newSlices.axial,
-              index: Math.max(0, Math.min(axIdx, d2 - 1)),
-            };
-            break;
-          }
+        for (const [target, index] of Object.entries(updates) as [PlaneId, number][]) {
+          newSlices[target] = { ...newSlices[target], index };
         }
-
         return { ...prev, slices: newSlices };
       });
     },
-    [state.mriVolume],
+    [state.mriVolume, orientation],
   );
 
   if (!caseId) {
@@ -366,7 +383,11 @@ export function ViewerPage() {
   return (
     <ViewerErrorBoundary>
       <div className="viewer-page-root flex min-h-screen flex-col bg-paper-50">
-        <ViewerToolbar caseId={caseId} jobId={effectiveJobId || job?.job_id} />
+        <ViewerToolbar
+          caseId={caseId}
+          jobId={effectiveJobId || job?.job_id}
+          provenanceKind={provenance.kind}
+        />
 
         <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6">
           {/* Navigation / Back link */}
@@ -400,8 +421,15 @@ export function ViewerPage() {
             )}
           </div>
 
-          {/* Disclaimer */}
-          <ViewerDisclaimer />
+          {/* What the displayed segmentation is, from verified provenance */}
+          <ViewerDisclaimer provenance={provenance} />
+
+          {state.mriVolume && !orientation.derivedFromAffine && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800" role="status">
+              Anatomical orientation could not be derived from this volume&apos;s affine;
+              slices are shown in raw voxel order without orientation labels.
+            </p>
+          )}
 
           {/* Case metadata */}
           <CaseMetadataPanel
@@ -477,7 +505,7 @@ export function ViewerPage() {
                     active={plane === activePlane}
                     onActivate={setActivePlane}
                     mriVolume={state.mriVolume}
-                    segVolume={state.segVolume}
+                    segVolume={displayedSegVolume}
                     sliceIndex={state.slices[plane].index}
                     totalSlices={state.slices[plane].total}
                     loading={loadingModality}
@@ -488,7 +516,8 @@ export function ViewerPage() {
                     viewMode={state.segmentationViewMode}
                     brightness={state.brightness}
                     contrast={state.contrast}
-                    crosshair={getPlaneCrosshair(plane, state.slices, state.mriVolume!.shape)}
+                    crosshair={getPlaneCrosshair(plane, state.slices, state.mriVolume!.shape, orientation)}
+                    geometry={orientation.planes[plane]}
                     onCrosshairClick={handleCrosshairClick}
                     onSliceChange={handleSliceChange}
                   />
@@ -520,14 +549,18 @@ export function ViewerPage() {
             {/* 3D Viewer */}
             {state.show3D && (
               <Tumor3DViewer
-                segVolume={state.segVolume}
+                segVolume={displayedSegVolume}
                 mriVolume={state.mriVolume}
                 regionVisibility={state.regionVisibility}
-                loading={state.segVolume === null && state.status === "loading"}
+                loading={provenance.kind === "loading" && displayedSegVolume === null}
                 error={
-                  state.segVolume === null && state.status !== "loading"
-                    ? "No segmentation available for 3D visualization."
-                    : null
+                  displayedSegVolume !== null || provenance.kind === "loading"
+                    ? null
+                    : provenance.kind === "none"
+                      ? "No inference result selected. Open the viewer from a result to see its tumor segmentation."
+                      : provenance.kind === "invalid"
+                        ? "Segmentation withheld: this result's provenance could not be verified."
+                        : "No segmentation available for 3D visualization."
                 }
                 onClose={handleToggle3D}
               />
