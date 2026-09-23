@@ -31,8 +31,36 @@ def make_settings(**overrides) -> Settings:
     return Settings(**base)
 
 
-def test_default_backend_is_mock() -> None:
-    assert Settings().inference_backend == "mock"
+def test_default_backend_is_the_trained_model_not_mock() -> None:
+    assert Settings.model_fields["inference_backend"].default == "pytorch"
+
+
+def test_missing_backend_variable_never_falls_back_to_mock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No INFERENCE_BACKEND and no MODEL_PATH must fail loudly, not run mock."""
+    from pydantic import ValidationError
+
+    monkeypatch.delenv("INFERENCE_BACKEND", raising=False)
+    monkeypatch.delenv("MODEL_PATH", raising=False)
+    with pytest.raises(ValidationError) as exc:
+        Settings(_env_file=None)
+    assert "requires MODEL_PATH" in str(exc.value)
+    assert "INFERENCE_BACKEND=mock is set explicitly" in str(exc.value)
+
+
+def test_empty_backend_value_selects_pytorch_not_mock() -> None:
+    service = build_inference_service(make_settings(inference_backend=""))
+    assert not isinstance(service, MockInferenceService)
+    assert service.inference_source == "unavailable"
+
+
+def test_mock_is_refused_in_production() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError) as exc:
+        make_settings(inference_backend="mock", environment="production")
+    assert "not permitted" in str(exc.value)
 
 
 def test_mock_backend_builds_the_mock_service() -> None:

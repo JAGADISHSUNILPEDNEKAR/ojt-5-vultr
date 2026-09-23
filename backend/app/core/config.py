@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 _REPO_DIR = Path(__file__).resolve().parents[3]
+_PRODUCTION_ENVIRONMENTS = frozenset({"production", "prod"})
 
 
 class Settings(BaseSettings):
@@ -21,9 +22,21 @@ class Settings(BaseSettings):
     
     @model_validator(mode="after")
     def _validate_startup_config(self) -> "Settings":
-        if self.inference_backend.lower() == "pytorch":
+        backend = (self.inference_backend or "").strip().lower()
+        if backend == "mock" and self.environment.strip().lower() in _PRODUCTION_ENVIRONMENTS:
+            raise ValueError(
+                "INFERENCE_BACKEND=mock is not permitted when ENVIRONMENT="
+                f"{self.environment!r}: mock inference produces a synthetic "
+                "segmentation, not a prediction."
+            )
+        if backend == "pytorch":
             if not self.model_path:
-                raise ValueError("INFERENCE_BACKEND=pytorch requires MODEL_PATH to be set")
+                raise ValueError(
+                    "INFERENCE_BACKEND=pytorch requires MODEL_PATH to be set "
+                    "(e.g. MODEL_PATH=models/best_model.pth). pytorch is the "
+                    "default backend; synthetic mock inference is only used when "
+                    "INFERENCE_BACKEND=mock is set explicitly."
+                )
             p = Path(self.model_path).expanduser()
             if not p.is_absolute():
                 candidates = [
@@ -52,9 +65,11 @@ class Settings(BaseSettings):
     model_version: str | None = None
 
     # ── Inference backend (Phase 6) ──────────────────────────────────────────
-    # "mock"    -> MockInferenceService (synthetic geometry, no checkpoint)
-    # "pytorch" -> RealBraTSInferenceService (requires MODEL_PATH)
-    inference_backend: str = "mock"
+    # "pytorch" -> RealBraTSInferenceService (requires MODEL_PATH). Default.
+    # "mock"    -> MockInferenceService (synthetic geometry, no checkpoint).
+    #              Explicit opt-in only; never selected because a variable is
+    #              missing, and refused outright when ENVIRONMENT=production.
+    inference_backend: str = "pytorch"
     # "auto" resolves to CUDA when torch reports a device, otherwise CPU.
     inference_device: str = "auto"
     # Refuse a checkpoint whose recorded model/patch/preprocessing fingerprint

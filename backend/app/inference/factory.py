@@ -1,10 +1,12 @@
 """Selection of the inference backend from configuration.
 
-INFERENCE_BACKEND=mock     -> MockInferenceService      (default)
-INFERENCE_BACKEND=pytorch  -> RealBraTSInferenceService (requires MODEL_PATH)
+INFERENCE_BACKEND=pytorch  -> RealBraTSInferenceService (default; requires MODEL_PATH)
+INFERENCE_BACKEND=mock     -> MockInferenceService      (explicit opt-in only)
 
-Torch is imported only on the `pytorch` path, so a mock-mode deployment — and
-the existing test suite — runs on a machine with no PyTorch installed.
+Mock inference is never chosen because the variable is missing or empty: a
+synthetic mask must never reach the viewer unless someone asked for one. Torch
+is imported only on the `pytorch` path, so an explicit mock-mode deployment —
+and the test suite, which opts in — runs on a machine with no PyTorch.
 """
 
 from __future__ import annotations
@@ -31,10 +33,16 @@ def build_inference_service(settings: Settings):
     reports the problem instead of crash-looping or silently degrading to mock
     inference (which would misrepresent synthetic output as a real prediction).
     """
-    backend = (settings.inference_backend or MOCK_BACKEND).strip().lower()
+    backend = (settings.inference_backend or PYTORCH_BACKEND).strip().lower() or PYTORCH_BACKEND
 
     if backend == MOCK_BACKEND:
-        logger.info("inference_backend_selected", extra={"backend": MOCK_BACKEND})
+        logger.warning(
+            "inference_backend_selected_mock",
+            extra={
+                "backend": MOCK_BACKEND,
+                "reason": "INFERENCE_BACKEND=mock was set explicitly; results are synthetic.",
+            },
+        )
         return MockInferenceService()
 
     if backend != PYTORCH_BACKEND:

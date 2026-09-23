@@ -12,6 +12,21 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 
 
+@pytest.fixture(autouse=True)
+def _explicit_mock_inference(monkeypatch: pytest.MonkeyPatch):
+    """Opt the test suite into synthetic mock inference — explicitly.
+
+    The application default is the trained model, and mock is never selected
+    implicitly. Tests that exercise the real backend override this with
+    INFERENCE_BACKEND=pytorch. Setting it here also keeps a developer's local
+    .env from leaking a different backend into the suite.
+    """
+    monkeypatch.setenv("INFERENCE_BACKEND", "mock")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.fixture
 def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
