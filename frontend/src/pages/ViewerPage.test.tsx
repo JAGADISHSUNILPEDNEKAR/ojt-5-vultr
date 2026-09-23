@@ -62,9 +62,9 @@ const mockVolume: NiftiVolume = {
   spacing: [1, 1, 1],
 };
 
-function renderViewer(caseId = "test-case-123") {
+function renderViewer(caseId = "test-case-123", search = "") {
   return render(
-    <MemoryRouter initialEntries={[`/cases/${caseId}/viewer`]}>
+    <MemoryRouter initialEntries={[`/cases/${caseId}/viewer${search}`]}>
       <Routes>
         <Route path="/cases/:caseId/viewer" element={<ViewerPage />} />
       </Routes>
@@ -291,3 +291,106 @@ describe("ViewerPage keyboard slice navigation", () => {
     expect(axialSlider().value).toBe("4");
   });
 });
+
+describe("ViewerPage back navigation to results", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    vi.mocked(fetchCase).mockResolvedValue(mockCase);
+    vi.mocked(loadNiftiFromUrl).mockResolvedValue(mockVolume);
+  });
+
+  it("renders back to inference results link when opened with a job query param", async () => {
+    vi.mocked(fetchJob).mockResolvedValue({
+      job_id: "test-job-456",
+      case_id: "test-case-123",
+      job_type: "inference",
+      status: "COMPLETED",
+      progress: 100,
+      inference_source: "mock",
+      model_version: "v1",
+      result_id: "res-123",
+      error_code: null,
+      error_message: null,
+      created_at: "2026-01-01T10:00:00Z",
+      started_at: "2026-01-01T10:00:01Z",
+      completed_at: "2026-01-01T10:00:05Z",
+    });
+
+    renderViewer("test-case-123", "?job=test-job-456");
+
+    // Main back link to inference results
+    const backToResultsLink = await screen.findByRole("link", {
+      name: /back to inference results/i,
+    });
+    expect(backToResultsLink).toBeInTheDocument();
+    expect(backToResultsLink).toHaveAttribute(
+      "href",
+      "/app/cases/test-case-123/jobs/test-job-456",
+    );
+
+    // Toolbar back to results button
+    const toolbarBackLink = screen.getByRole("link", {
+      name: /back to results/i,
+    });
+    expect(toolbarBackLink).toBeInTheDocument();
+    expect(toolbarBackLink).toHaveAttribute(
+      "href",
+      "/app/cases/test-case-123/jobs/test-job-456",
+    );
+
+    // Full report link
+    const reportLink = screen.getByRole("link", {
+      name: /view full report/i,
+    });
+    expect(reportLink).toBeInTheDocument();
+    expect(reportLink).toHaveAttribute(
+      "href",
+      "/app/cases/test-case-123/jobs/test-job-456/report",
+    );
+  });
+
+  it("renders link to results in metadata panel when job is completed", async () => {
+    vi.mocked(fetchJob).mockResolvedValue({
+      job_id: "test-job-456",
+      case_id: "test-case-123",
+      job_type: "inference",
+      status: "COMPLETED",
+      progress: 100,
+      inference_source: "mock",
+      model_version: "v1",
+      result_id: "res-123",
+      error_code: null,
+      error_message: null,
+      created_at: "2026-01-01T10:00:00Z",
+      started_at: "2026-01-01T10:00:01Z",
+      completed_at: "2026-01-01T10:00:05Z",
+    });
+
+    renderViewer("test-case-123", "?job=test-job-456");
+
+    const metadataResultLink = await screen.findByRole("link", {
+      name: /view results/i,
+    });
+    expect(metadataResultLink).toBeInTheDocument();
+    expect(metadataResultLink).toHaveAttribute(
+      "href",
+      "/app/cases/test-case-123/jobs/test-job-456",
+    );
+  });
+
+  it("falls back to back to home when no job is associated", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(undefined as never);
+
+    renderViewer("test-case-123", "");
+
+    const backHomeLinks = await screen.findAllByRole("link", {
+      name: /back to home/i,
+    });
+    expect(backHomeLinks.length).toBeGreaterThanOrEqual(1);
+    for (const link of backHomeLinks) {
+      expect(link).toHaveAttribute("href", "/app");
+    }
+  });
+});
+

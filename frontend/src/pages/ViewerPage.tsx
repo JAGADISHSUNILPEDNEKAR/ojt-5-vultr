@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { useParams, Link } from "react-router-dom";
-import { ArrowLeft, Box, Loader2, AlertTriangle } from "lucide-react";
+import { useParams, Link, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Box, Loader2, AlertTriangle, FileText } from "lucide-react";
 
 import type {
   Modality,
@@ -57,6 +57,13 @@ function computeSlices(volume: NiftiVolume): Record<PlaneId, SliceState> {
 
 export function ViewerPage() {
   const { caseId } = useParams<{ caseId: string }>();
+  const [searchParams] = useSearchParams();
+  const queryJobId = searchParams.get("job");
+  const storedJobId =
+    typeof window !== "undefined" && caseId
+      ? window.sessionStorage?.getItem(`last_job_${caseId}`)
+      : null;
+  const effectiveJobId = queryJobId || storedJobId || null;
 
   const [state, setState] = useState<ViewerState>({
     status: "loading",
@@ -106,19 +113,34 @@ export function ViewerPage() {
     return () => { cancelled = true; };
   }, [caseId]);
 
-  // Track the job named in the query string, when the viewer was opened
-  // from a results page. Absent that, the panel reports "Not started".
+  // Remember the job ID in sessionStorage for this case if present
   useEffect(() => {
-    const jobId = new URLSearchParams(window.location.search).get("job");
-    if (!jobId) return;
+    if (caseId && queryJobId) {
+      try {
+        sessionStorage.setItem(`last_job_${caseId}`, queryJobId);
+      } catch {
+        // Storage might be disabled
+      }
+    }
+  }, [caseId, queryJobId]);
+
+  // Track the job associated with this viewer session (from query string or storage).
+  // Absent that, the panel reports "Not started".
+  useEffect(() => {
+    const targetJobId =
+      queryJobId ||
+      (caseId && typeof window !== "undefined"
+        ? window.sessionStorage?.getItem(`last_job_${caseId}`)
+        : null);
+    if (!targetJobId) return;
     let cancelled = false;
 
-    fetchJob(jobId)
+    fetchJob(targetJobId)
       .then((data) => { if (!cancelled) setJob(data); })
       .catch(() => { /* Job status is supplementary; the viewer works without it. */ });
 
     return () => { cancelled = true; };
-  }, [caseId]);
+  }, [caseId, queryJobId]);
 
   // Load segmentation once
   useEffect(() => {
@@ -342,17 +364,39 @@ export function ViewerPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-paper-50">
-      <ViewerToolbar caseId={caseId} />
+      <ViewerToolbar caseId={caseId} jobId={effectiveJobId || job?.job_id} />
 
       <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6">
-        {/* Back link */}
-        <Link
-          to={`/`}
-          className="inline-flex items-center gap-1.5 text-sm text-accent-700 transition-colors hover:text-accent-600"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to home
-        </Link>
+        {/* Navigation / Back link */}
+        <div className="flex items-center justify-between">
+          {(effectiveJobId || job?.job_id) ? (
+            <Link
+              to={`/app/cases/${caseId}/jobs/${effectiveJobId || job?.job_id}`}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-700 transition-colors hover:text-accent-600"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back to inference results
+            </Link>
+          ) : (
+            <Link
+              to="/app"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-700 transition-colors hover:text-accent-600"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back to home
+            </Link>
+          )}
+
+          {(effectiveJobId || job?.job_id) && (
+            <Link
+              to={`/app/cases/${caseId}/jobs/${effectiveJobId || job?.job_id}/report`}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-500 transition-colors hover:text-ink-900"
+            >
+              <FileText className="h-4 w-4" />
+              View full report
+            </Link>
+          )}
+        </div>
 
         {/* Disclaimer */}
         <ViewerDisclaimer />

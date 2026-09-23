@@ -56,6 +56,16 @@ export function ResultsPage() {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    if (caseId && jobId) {
+      try {
+        sessionStorage.setItem(`last_job_${caseId}`, jobId);
+      } catch {
+        // Storage might be disabled in private browsing or restricted environments
+      }
+    }
+  }, [caseId, jobId]);
+
+  useEffect(() => {
     if (!jobId) return;
     let cancelled = false;
     let consecutiveErrors = 0;

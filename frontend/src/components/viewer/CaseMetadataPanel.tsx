@@ -7,6 +7,7 @@
  */
 
 import { AlertTriangle, Loader2 } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { ALL_MODALITY_LABELS } from "../../types/viewer";
 import type { CaseResponse, JobStatusResponse } from "../../types/api";
@@ -115,7 +116,20 @@ export function CaseMetadataPanel({
               role="status"
               aria-live="polite"
             >
-              {job ? `${job.status}${job.status === "RUNNING" ? ` · ${job.progress}%` : ""}` : "Not started"}
+              {job ? (
+                <Link
+                  to={`/app/cases/${caseId}/jobs/${job.job_id}`}
+                  className="inline-flex items-center gap-1 hover:underline"
+                  title="View inference results"
+                >
+                  <span>{job.status}{job.status === "RUNNING" ? ` · ${job.progress}%` : ""}</span>
+                  <span className="text-[11px] font-normal text-accent-700 underline ml-1">
+                    (view results)
+                  </span>
+                </Link>
+              ) : (
+                "Not started"
+              )}
             </dd>
           </div>
         </dl>
