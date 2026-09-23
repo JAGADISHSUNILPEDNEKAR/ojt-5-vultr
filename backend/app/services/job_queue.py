@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import json
 import logging
 import threading
 from pathlib import Path
@@ -222,13 +223,17 @@ class JobQueue:
             # Execute inference
             try:
                 paths = storage.paths_for(item.case_id)
+                # Job-scoped output: a re-run of the same case writes into its
+                # own directory and can never overwrite an earlier result.
+                job_output_dir = storage.job_output_dir(item.case_id, item.job_id)
+                job_output_dir.mkdir(parents=True, exist_ok=True)
                 job_svc.update_progress(item.job_id, 30)
                 session.commit()
 
                 with self._inference_lock:
                     inference_result = self._inference_service.predict(
                         case_dir=paths.input_dir,
-                        output_dir=paths.output_dir,
+                        output_dir=job_output_dir,
                         case_id=item.case_id,
                         has_ground_truth=item.has_ground_truth,
                     )
@@ -242,8 +247,23 @@ class JobQueue:
                 import numpy as np
                 from app.services.measurement_service import MeasurementService
                 from app.services.metrics_service import MetricsService
+                from app.services.provenance import collect_provenance
 
-                seg_path = paths.output_dir / inference_result.segmentation_path
+                seg_path = job_output_dir / inference_result.segmentation_path
+
+                # Record exactly which inputs produced exactly which output.
+                inference_result.metadata.update(
+                    collect_provenance(
+                        case_id=item.case_id,
+                        job_id=item.job_id,
+                        input_dir=paths.input_dir,
+                        segmentation_path=seg_path,
+                    )
+                )
+                (job_output_dir / "result.json").write_text(
+                    json.dumps(inference_result.metadata, indent=2, default=str),
+                    encoding="utf-8",
+                )
                 seg_img = nib.load(str(seg_path))
                 seg_data = np.asanyarray(seg_img.dataobj)
                 spacing = tuple(float(z) for z in seg_img.header.get_zooms()[:3])
@@ -286,6 +306,9 @@ class JobQueue:
                     job_id=item.job_id,
                     case_id=item.case_id,
                     inference_result=inference_result,
+                    segmentation_path=storage.job_relpath(
+                        item.case_id, item.job_id, seg_path.name
+                    ),
                     measurements=measurements,
                     evaluation=evaluation,
                 )
