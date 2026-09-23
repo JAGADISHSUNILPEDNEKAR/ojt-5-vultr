@@ -10,12 +10,12 @@ import type {
 import { REGION_CONFIG } from "../../types/viewer";
 import {
   adjustDisplayWindow,
-  extractSlice,
+  extractDisplaySlice,
   getVolumeAlignmentIssue,
   normalizeToGrayscale,
   compositeSlice,
-  PLANE_AXIS,
   type PlaneCrosshair,
+  type PlaneGeometry,
 } from "../../lib/sliceExtraction";
 import { extractSegmentationContours } from "../../lib/segmentationContours";
 import { useCanvasZoomPan } from "../../hooks/useCanvasZoomPan";
@@ -48,6 +48,11 @@ interface PlaneViewProps {
   contrast: number;
   /** Voxel-space intersection with the other two selected planes. */
   crosshair: PlaneCrosshair;
+  /**
+   * Display layout of this plane, derived from the MRI affine: which voxel
+   * axes run along screen x/y, their flips, and the edge direction letters.
+   */
+  geometry: PlaneGeometry;
   /** Called when user clicks on the canvas to set crosshair. */
   onCrosshairClick?: (plane: PlaneId, xFrac: number, yFrac: number) => void;
   /** Whether this plane currently receives KeyJ / KeyL slice steps. */
@@ -62,13 +67,6 @@ const PLANE_LABELS: Record<PlaneId, string> = {
   axial: "AXIAL",
   coronal: "CORONAL",
   sagittal: "SAGITTAL",
-};
-
-/** Orientation corner labels for each plane: [topLeft, topRight, bottomLeft, bottomRight] */
-const ORIENTATION_LABELS: Record<PlaneId, [string, string, string, string]> = {
-  axial: ["P", "R", "A", "L"],
-  coronal: ["I", "R", "S", "L"],
-  sagittal: ["I", "A", "S", "P"],
 };
 
 /** Accent color per plane for visual differentiation */
@@ -93,6 +91,7 @@ export function PlaneView({
   brightness,
   contrast,
   crosshair,
+  geometry,
   onCrosshairClick,
   active = false,
   onActivate,
@@ -113,7 +112,9 @@ export function PlaneView({
     getFractionsFromClick,
   } = useCanvasZoomPan();
   const accent = PLANE_ACCENT[plane];
-  const orientLabels = ORIENTATION_LABELS[plane];
+  // Edge letters come from the same affine-derived geometry that lays out the
+  // pixels, so they always describe the image actually drawn.
+  const orientLabels = geometry.labels;
 
   // Ref to hold latest props for wheel handler without re-attaching listeners
   const latestPropsRef = useRef({
@@ -197,13 +198,14 @@ export function PlaneView({
   const sourceSlice = useMemo(() => {
     if (!mriVolume) return null;
 
-    const axis = PLANE_AXIS[plane];
-    const mriSlice = extractSlice(mriVolume, axis, sliceIndex);
+    // MRI and segmentation are extracted with the identical geometry, so
+    // overlay pixels and marching-squares contours share the display frame.
+    const mriSlice = extractDisplaySlice(mriVolume, geometry, sliceIndex);
     const alignmentIssue = segVolume
       ? getVolumeAlignmentIssue(mriVolume, segVolume)
       : null;
     const segSlice = segVolume && !alignmentIssue
-      ? extractSlice(segVolume, axis, sliceIndex)
+      ? extractDisplaySlice(segVolume, geometry, sliceIndex)
       : null;
 
     return {
@@ -215,7 +217,7 @@ export function PlaneView({
         : null,
       alignmentIssue,
     };
-  }, [mriVolume, segVolume, plane, sliceIndex]);
+  }, [mriVolume, segVolume, geometry, sliceIndex]);
 
   const displayPixels = useMemo(
     () => sourceSlice
@@ -361,10 +363,10 @@ export function PlaneView({
         title="Scroll to navigate slices · Ctrl/Cmd+Scroll to zoom · Shift+Drag to pan"
       >
         {/* Orientation corner labels */}
-        <span className="viewer-orient viewer-orient-top">{orientLabels[0]}</span>
-        <span className="viewer-orient viewer-orient-right">{orientLabels[1]}</span>
-        <span className="viewer-orient viewer-orient-bottom">{orientLabels[2]}</span>
-        <span className="viewer-orient viewer-orient-left">{orientLabels[3]}</span>
+        <span className="viewer-orient viewer-orient-top" data-testid={`${plane}-orient-top`}>{orientLabels.top}</span>
+        <span className="viewer-orient viewer-orient-right" data-testid={`${plane}-orient-right`}>{orientLabels.right}</span>
+        <span className="viewer-orient viewer-orient-bottom" data-testid={`${plane}-orient-bottom`}>{orientLabels.bottom}</span>
+        <span className="viewer-orient viewer-orient-left" data-testid={`${plane}-orient-left`}>{orientLabels.left}</span>
 
         {loading && (
           <div className="viewer-plane-loading">

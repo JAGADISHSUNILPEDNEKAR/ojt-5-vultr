@@ -11,6 +11,28 @@ import type {
 } from "../../types/viewer";
 import { REGION_CONFIG, BRATS_LABELS } from "../../types/viewer";
 import { generateAllMeshes, generateBrainMesh } from "../../lib/meshGeneration";
+import { getVolumeAlignmentIssue } from "../../lib/sliceExtraction";
+
+/**
+ * NIfTI world (RAS+, mm) → Three.js scene axes. One fixed rigid rotation,
+ * applied identically to the brain and every tumor mesh, so it cannot move
+ * the tumor relative to the brain:
+ *
+ *   scene +X = patient Left   (-R)   screen right, as when facing the patient
+ *   scene +Y = patient Superior (+S) Three.js "up"
+ *   scene +Z = patient Anterior (+A) toward the default camera
+ *
+ * det = +1 (proper rotation, no mirroring). Mesh vertices themselves stay in
+ * world mm as produced by lib/meshGeneration (voxel index → NIfTI affine).
+ */
+const RAS_TO_SCENE_ROTATION = new THREE.Euler().setFromRotationMatrix(
+  new THREE.Matrix4().set(
+    -1, 0, 0, 0,
+    0, 0, 1, 0,
+    0, 1, 0, 0,
+    0, 0, 0, 1,
+  ),
+);
 
 // ─── Region & View Mode Model ───────────────────────────────────────────────
 
@@ -699,14 +721,15 @@ function SceneContent({
     <>
       <group ref={groupRef}>
         {/*
-          The patient's brain surface and tumor sub-regions are both derived
-          from the same case's co-registered voxel grid (mriVolume and
-          segVolume share shape/spacing), so their mesh vertices already live
-          in one shared millimeter coordinate space. No relative scaling or
-          re-centering between them is needed — translating the whole group
-          by -sceneCenter centers the geometry at the origin while preserving
-          the tumor's true anatomical position inside the brain.
+          Brain and tumor vertices are both world-mm coordinates obtained by
+          applying the same NIfTI affine to the same voxel grid (verified in
+          Tumor3DViewer before the brain is shown with the tumor). The only
+          scene transforms are shared by both: a fixed RAS→scene rotation and
+          a translation by -sceneCenter (derived from this patient's geometry)
+          that centers the anatomy at the origin without moving the tumor
+          relative to the brain.
         */}
+        <group rotation={RAS_TO_SCENE_ROTATION}>
         <group position={[-sceneCenter.x, -sceneCenter.y, -sceneCenter.z]}>
           {/* Brain cortex shell: the patient's own surface extracted from MRI */}
           {brainGeo && <CorticalSurface geometry={brainGeo} />}
@@ -741,6 +764,7 @@ function SceneContent({
               />
             );
           })}
+        </group>
         </group>
       </group>
 
@@ -781,16 +805,24 @@ export function Tumor3DViewer({
     }
   }, [segVolume]);
 
-  // Extract the patient's real brain surface from their own MRI volume.
-  // Falls back to null (→ static template) if unavailable or generation fails.
+  // Brain and tumor may only share a scene when they share a spatial frame:
+  // same voxel grid, spacing and affine. Otherwise the brain is not drawn,
+  // rather than drawing the tumor in the wrong place inside it.
+  const frameIssue = useMemo(
+    () => (mriVolume && segVolume ? getVolumeAlignmentIssue(mriVolume, segVolume) : null),
+    [mriVolume, segVolume],
+  );
+
+  // Extract the patient's own brain surface from their MRI volume. Null when
+  // the MRI is unavailable or the frames differ — no substitute model is used.
   const brainMesh = useMemo<MeshData | null>(() => {
-    if (!mriVolume) return null;
+    if (!mriVolume || frameIssue) return null;
     try {
       return generateBrainMesh(mriVolume);
     } catch {
       return null;
     }
-  }, [mriVolume]);
+  }, [mriVolume, frameIssue]);
 
   const hasMeshes = meshes.length > 0;
   const meshError =
@@ -966,6 +998,13 @@ export function Tumor3DViewer({
             <p className="viewer-3d-overlay-title">{meshError}</p>
             <p className="viewer-3d-overlay-sub">The 2D viewer remains available.</p>
           </div>
+        )}
+
+        {frameIssue && !meshError && (
+          <p className="viewer-3d-hover-card" role="alert" data-testid="frame-issue">
+            Brain surface hidden — MRI and segmentation are not in the same
+            spatial frame ({frameIssue}).
+          </p>
         )}
 
         {/* Hover metadata HUD card */}
