@@ -297,6 +297,15 @@ foreground and per-region voxel counts, output shape, affine and spacing.
 
 ## 10. Trained checkpoint verification
 
+> **Superseded checkpoint (2026-09-24).** This section records the epoch-19
+> (20-epoch cycle) checkpoint that was verified during Phase 6. Production has
+> since moved to the epoch-28 (30-epoch cycle) checkpoint — `global_step`
+> 29,029, same `compat_fingerprint` `af663316e8bd`, `model_version`
+> `unet3d-ep28-bba425f88b63` — after a 250-case validation comparison; see the
+> README. `models/best_model.pth` is now committed to the repository (the only
+> `.pth` exempted from `.gitignore`), not gitignored as stated below. The
+> figures in §10–11 are kept as the historical record for the epoch-19 run.
+
 Verified against the supplied `best_model.pth` (copied to `models/best_model.pth`,
 which is gitignored):
 

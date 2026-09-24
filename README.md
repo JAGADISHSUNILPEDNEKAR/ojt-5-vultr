@@ -72,7 +72,8 @@ The 30-epoch production model was evaluated against the previous 20-epoch checkp
 **Evaluation Context & Caveats:**
 - **Validation vs. Test Split**: This 250-case cohort represents a held-out **validation set used for checkpoint selection** via proxy Dice during training, not an unseen external test set.
 - **TC Dice Significance**: The improvement in TC Dice (+0.0040) is not statistically significant (95% CI [−0.0014, +0.0096], p = 0.051).
-- **HD95 Distribution**: The substantial reductions in mean HD95 for TC and ET (both ~−1.7 mm) largely reflect a sharp reduction in gross boundary failure outliers (>20 mm cases decreased from 21 to 13) rather than widespread large sub-voxel shifts in typical cases.
+- **HD95 Distribution**: Most of the reduction in mean HD95 for TC and ET (both ~−1.7 mm) comes from fewer gross boundary failures (cases above 20 mm fell from 21 to 13). Typical-case medians improved by roughly one voxel step (e.g. ET 1.207 → 1.000 mm, TC 1.732 → 1.414 mm).
+- **HD95 Implementation**: The HD95 values above come from the training notebook's HD95 implementation. The application's `MetricsService` computes HD95 differently, so HD95 shown in the app for a case will not match these figures exactly (e.g. BraTS2021_00002, 20-epoch model: app 2.83 / 17.92 / 3.00 mm vs notebook 4.12 / 19.70 / 3.96 mm for NCR / ED / ET). Dice values agree exactly between the two.
 - **Known Regressions & Outliers**:
   - `BraTS2021_01551`: Identified with a distant false-positive prediction island.
   - `BraTS2021_00380`: Exhibits a genuine regression where the 30-epoch model labels ET more conservatively than the 20-epoch model.
