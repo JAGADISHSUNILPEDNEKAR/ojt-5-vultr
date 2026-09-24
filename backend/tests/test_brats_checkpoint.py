@@ -7,7 +7,7 @@ under a different preprocessing/patch configuration.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -25,7 +25,12 @@ from app.inference.brats.config import (  # noqa: E402
     checkpoint_compat_fingerprint,
 )
 from app.inference.brats.model import build_model  # noqa: E402
-from tests.phase6_helpers import small_config, write_synthetic_checkpoint  # noqa: E402
+from tests.phase6_helpers import (  # noqa: E402
+    export_inference_block,
+    small_config,
+    write_export_checkpoint,
+    write_synthetic_checkpoint,
+)
 
 DEVICE = torch.device("cpu")
 
@@ -252,3 +257,132 @@ def test_fingerprint_catches_a_change_strict_state_dict_loading_cannot(
     fresh = build_model(other_margin.model)
     with pytest.raises(CheckpointError, match="different model/patch/preprocessing"):
         load_brats_checkpoint(path, fresh, other_margin, device=DEVICE)
+
+
+# ── Later export format: no fingerprint, explicit model/inference config ─────
+
+
+def test_export_format_loads_with_embedded_config_verified(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    config = small_config()
+    path = write_export_checkpoint(tmp_path / "export.pth", config, proxy_val_dice=0.61)
+    model = build_model(config.model)
+
+    with caplog.at_level("WARNING"):
+        info = load_brats_checkpoint(path, model, config, device=DEVICE)
+
+    assert info.embedded_config_verified is True
+    # Absent fingerprint is reported as absent — never derived, never verified.
+    assert info.compat_fingerprint is None
+    assert info.fingerprint_verified is False
+    assert "checkpoint_fingerprint_absent" in caplog.text
+    assert info.best_val_metric == pytest.approx(0.61)
+    assert info.val_metric_key == "proxy_val_dice"
+    assert info.epoch == 28
+    assert info.global_step is None
+    assert info.saved_at is None
+
+
+def test_legacy_format_still_reports_best_val_metric_and_fingerprint(
+    tmp_path: Path,
+) -> None:
+    config = small_config()
+    path = write_synthetic_checkpoint(tmp_path / "legacy.pth", config)
+    payload = torch.load(path, map_location=DEVICE, weights_only=False)
+    payload["best_val_metric"] = 0.42
+    payload["proxy_val_dice"] = 0.99  # must NOT win over best_val_metric
+    torch.save(payload, path)
+
+    info = load_brats_checkpoint(path, build_model(config.model), config, device=DEVICE)
+
+    assert info.fingerprint_verified is True
+    assert info.embedded_config_verified is False
+    assert info.best_val_metric == pytest.approx(0.42)
+    assert info.val_metric_key == "best_val_metric"
+
+
+@pytest.mark.parametrize(
+    ("block", "field", "value"),
+    [
+        ("model_config", "negative_slope", 0.2),
+        ("model_config", "norm", "batch"),
+        ("inference", "patch_size", [64, 64, 64]),
+        ("inference", "sliding_window_overlap", 0.25),
+        ("inference", "gaussian_sigma_scale", 0.25),
+        ("inference", "cc_min_voxels", 10),
+        ("inference", "normalization", "global_zscore"),
+        ("inference", "crop_to_foreground", False),
+        ("inference", "crop_margin_voxels", 8),
+        ("inference", "orientation", ["R", "A", "S"]),
+        ("inference", "modality_order", ["flair", "t1", "t1ce", "t2"]),
+        ("inference", "internal_to_raw_labels", {"0": 0, "1": 1, "2": 2, "3": 3}),
+        ("inference", "resample_to_mm", 1.5),  # a setting we cannot verify
+    ],
+)
+def test_export_format_config_mismatch_is_refused_by_default(
+    tmp_path: Path, block: str, field: str, value: object
+) -> None:
+    """None of these change a tensor shape, so only this check can catch them."""
+    config = small_config()
+    blocks = {
+        "model_config": asdict(config.model),
+        "inference": export_inference_block(config),
+    }
+    blocks[block][field] = value
+    path = write_export_checkpoint(
+        tmp_path / "bad.pth",
+        config,
+        model_config=blocks["model_config"],
+        inference=blocks["inference"],
+    )
+
+    with pytest.raises(CheckpointError, match=field):
+        load_brats_checkpoint(path, build_model(config.model), config, device=DEVICE)
+
+
+def test_export_format_missing_field_is_refused(tmp_path: Path) -> None:
+    config = small_config()
+    inference = export_inference_block(config)
+    del inference["gaussian_sigma_scale"]
+    path = write_export_checkpoint(tmp_path / "missing.pth", config, inference=inference)
+
+    with pytest.raises(CheckpointError, match="gaussian_sigma_scale: absent"):
+        load_brats_checkpoint(path, build_model(config.model), config, device=DEVICE)
+
+
+def test_export_format_mismatch_override_never_marks_verified(tmp_path: Path) -> None:
+    config = small_config()
+    inference = export_inference_block(config)
+    inference["crop_margin_voxels"] = 8
+    path = write_export_checkpoint(tmp_path / "bad.pth", config, inference=inference)
+
+    info = load_brats_checkpoint(
+        path, build_model(config.model), config, device=DEVICE, strict_fingerprint=False
+    )
+
+    assert info.embedded_config_verified is False
+    assert info.fingerprint_verified is False
+
+
+def test_export_format_with_only_one_block_is_not_verified(tmp_path: Path) -> None:
+    """Half the configuration checked is not the configuration verified."""
+    config = small_config()
+    path = write_export_checkpoint(tmp_path / "half.pth", config, omit=("inference",))
+
+    info = load_brats_checkpoint(path, build_model(config.model), config, device=DEVICE)
+
+    assert info.embedded_config_verified is False
+
+
+def test_export_format_still_loads_state_dict_strictly(tmp_path: Path) -> None:
+    """Matching embedded config never excuses a weight/architecture mismatch."""
+    saved = small_config()
+    path = write_export_checkpoint(tmp_path / "export.pth", saved)
+    wider = replace(saved, model=replace(saved.model, base_channels=saved.model.base_channels * 2))
+    payload = torch.load(path, map_location=DEVICE, weights_only=False)
+    payload["model_config"] = asdict(wider.model)
+    torch.save(payload, path)
+
+    with pytest.raises(CheckpointError, match="does not match the reconstructed"):
+        load_brats_checkpoint(path, build_model(wider.model), wider, device=DEVICE)

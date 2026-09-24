@@ -16,6 +16,25 @@ dict payload:
         "saved_at":             isoformat str,
     }
 
+A later notebook export writes a slimmer payload that carries no fingerprint
+but records its configuration explicitly:
+
+    {
+        "model_state_dict": ...,
+        "model_config":     {<ModelConfig fields>},
+        "epoch":            int,
+        "proxy_val_dice":   float,
+        "inference":        {modality_order, patch_size, sliding_window_overlap,
+                             gaussian_sigma_scale, cc_min_voxels, normalization,
+                             crop_to_foreground, crop_margin_voxels,
+                             orientation, internal_to_raw_labels},
+    }
+
+For that format the embedded configuration is compared field-for-field
+against the service's own; the checkpoint is reported as
+`embedded_config_verified`, never as `fingerprint_verified`, and no
+fingerprint is derived for it.
+
 A bare `model.state_dict()` and the common `{"state_dict": ...}` wrapper are
 also accepted, because a checkpoint may reasonably be re-exported in either
 form. Every other shape is rejected loudly.
@@ -29,7 +48,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +56,8 @@ import torch
 from torch import nn
 
 from app.inference.brats.config import (
+    LABEL_MAP_INTERNAL_TO_RAW,
+    MODALITY_ORDER,
     BratsInferenceConfig,
     checkpoint_compat_fingerprint,
 )
@@ -59,9 +80,16 @@ class CheckpointInfo:
     epoch: int | None = None
     global_step: int | None = None
     best_val_metric: float | None = None
+    val_metric_key: str | None = None
+    """Payload key `best_val_metric` was read from ('best_val_metric' or
+    'proxy_val_dice'), so the number is never shown without its origin."""
     compat_fingerprint: str | None = None
     saved_at: str | None = None
     fingerprint_verified: bool = False
+    embedded_config_verified: bool = False
+    """True only when the payload carries both a `model_config` and an
+    `inference` block and every field in them matches the service config.
+    Independent of `fingerprint_verified`: it is a different check."""
     synthetic_fixture: bool = False
     """True when the file self-identifies as a randomly-initialized test
     fixture (written by scripts/make_synthetic_checkpoint.py), so results
@@ -126,6 +154,79 @@ def _extract_state_dict(payload: Any, path: Path) -> tuple[dict[str, Any], str]:
         f"by the training notebook), a 'state_dict' key, or a bare state_dict. "
         f"Top-level keys present: {sorted(str(k) for k in payload)[:12]}"
     )
+
+
+# Payload keys that may hold the training-time validation metric, in order of
+# preference. Older notebook payloads write `best_val_metric`; the later export
+# writes `proxy_val_dice`.
+_VAL_METRIC_KEYS: tuple[str, ...] = ("best_val_metric", "proxy_val_dice")
+
+
+def _expected_inference_block(config: BratsInferenceConfig) -> dict[str, Any]:
+    """The service's config expressed in the export's `inference` vocabulary."""
+    return {
+        "modality_order": list(MODALITY_ORDER),
+        "patch_size": list(config.patch.selected_size),
+        "sliding_window_overlap": config.patch.sliding_window_overlap,
+        "gaussian_sigma_scale": config.patch.gaussian_sigma_scale,
+        "cc_min_voxels": config.postprocessing.connected_component_min_voxels,
+        "normalization": config.preprocessing.normalize_mode,
+        "crop_to_foreground": config.preprocessing.crop_to_foreground,
+        "crop_margin_voxels": config.preprocessing.crop_margin_voxels,
+        "orientation": list(config.preprocessing.canonical_orientation),
+        "internal_to_raw_labels": {
+            str(k): v for k, v in LABEL_MAP_INTERNAL_TO_RAW.items()
+        },
+    }
+
+
+def _normalize(value: Any) -> Any:
+    """Make tuples/lists and int/str dict keys compare structurally."""
+    if isinstance(value, (list, tuple)):
+        return [_normalize(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _normalize(v) for k, v in value.items()}
+    return value
+
+
+def _embedded_config_mismatches(
+    payload: dict[str, Any], config: BratsInferenceConfig
+) -> tuple[list[str], bool]:
+    """Compare the payload's `model_config` / `inference` blocks to `config`.
+
+    Returns (mismatch descriptions, whether both blocks were present). A key
+    the service does not know how to check is a mismatch, not a pass: an
+    unverifiable setting is never assumed to agree.
+    """
+    mismatches: list[str] = []
+    blocks = (
+        ("model_config", _normalize(asdict(config.model))),
+        ("inference", _normalize(_expected_inference_block(config))),
+    )
+    present = 0
+    for block_name, expected in blocks:
+        stored = payload.get(block_name)
+        if stored is None:
+            continue
+        if not isinstance(stored, dict):
+            mismatches.append(f"{block_name}: not a dict ({type(stored).__name__})")
+            continue
+        present += 1
+        stored = _normalize(stored)
+        for key in sorted(set(expected) | set(stored)):
+            if key not in stored:
+                mismatches.append(f"{block_name}.{key}: absent from checkpoint")
+            elif key not in expected:
+                mismatches.append(
+                    f"{block_name}.{key}: {stored[key]!r} is not a setting this "
+                    f"service can verify"
+                )
+            elif stored[key] != expected[key]:
+                mismatches.append(
+                    f"{block_name}.{key}: checkpoint {stored[key]!r} != "
+                    f"service {expected[key]!r}"
+                )
+    return mismatches, present == len(blocks)
 
 
 def _describe_load_failure(exc: Exception, path: Path) -> str:
@@ -198,6 +299,29 @@ def load_brats_checkpoint(
             extra={"checkpoint": path.name, "format": detected_format},
         )
 
+    embedded_config_verified = False
+    if isinstance(payload, dict) and (
+        "model_config" in payload or "inference" in payload
+    ):
+        mismatches, complete = _embedded_config_mismatches(payload, config)
+        if mismatches and strict_fingerprint:
+            raise CheckpointError(
+                f"Checkpoint at '{path.name}' records a model/inference "
+                f"configuration that differs from the one this service "
+                f"reconstructs. Refusing to load: the weights may fit the layer "
+                f"shapes while the configuration they were trained and exported "
+                f"under does not match.\n  " + "\n  ".join(mismatches) + "\n"
+                f"Reconcile app/inference/brats/config.py with the notebook, or "
+                f"set INFERENCE_STRICT_FINGERPRINT=false if the difference is "
+                f"understood and intentional."
+            )
+        if mismatches:
+            logger.warning(
+                "checkpoint_embedded_config_mismatch_allowed",
+                extra={"checkpoint": path.name, "mismatches": mismatches},
+            )
+        embedded_config_verified = complete and not mismatches
+
     try:
         model.load_state_dict(state_dict, strict=True)
     except RuntimeError as exc:
@@ -209,7 +333,16 @@ def load_brats_checkpoint(
 
     epoch = _maybe("epoch")
     global_step = _maybe("global_step")
-    best_val_metric = _maybe("best_val_metric")
+    val_metric_key = next(
+        (
+            key
+            for key in _VAL_METRIC_KEYS
+            if isinstance(_maybe(key), (int, float))
+            and not isinstance(_maybe(key), bool)
+        ),
+        None,
+    )
+    best_val_metric = _maybe(val_metric_key) if val_metric_key else None
     saved_at = _maybe("saved_at")
 
     info = CheckpointInfo(
@@ -220,13 +353,15 @@ def load_brats_checkpoint(
         epoch=int(epoch) if isinstance(epoch, (int, float)) else None,
         global_step=int(global_step) if isinstance(global_step, (int, float)) else None,
         best_val_metric=float(best_val_metric)
-        if isinstance(best_val_metric, (int, float))
+        if best_val_metric is not None
         else None,
+        val_metric_key=val_metric_key,
         compat_fingerprint=stored_fingerprint
         if isinstance(stored_fingerprint, str)
         else None,
         saved_at=str(saved_at) if saved_at is not None else None,
         fingerprint_verified=fingerprint_verified,
+        embedded_config_verified=embedded_config_verified,
         synthetic_fixture=bool(payload.get("synthetic_fixture", False))
         if isinstance(payload, dict)
         else False,
@@ -239,6 +374,7 @@ def load_brats_checkpoint(
             "format": detected_format,
             "epoch": info.epoch,
             "fingerprint_verified": fingerprint_verified,
+            "embedded_config_verified": embedded_config_verified,
         },
     )
     return info

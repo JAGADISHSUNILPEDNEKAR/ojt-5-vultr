@@ -147,3 +147,73 @@ def test_real_checkpoint_is_refused_by_a_mismatched_architecture() -> None:
         load_brats_checkpoint(
             CHECKPOINT, model, wrong, device=DEVICE, strict_fingerprint=False
         )
+
+
+# ── Candidate checkpoint (later export format) ───────────────────────────────
+# A retrained checkpoint kept beside production for evaluation. It carries no
+# compat_fingerprint, so it is verified through its embedded model/inference
+# configuration instead. Nothing here asserts or compares a metric.
+
+
+def _candidate_path() -> Path | None:
+    candidate = os.environ.get("BRATS_CANDIDATE_CHECKPOINT")
+    if candidate and Path(candidate).is_file():
+        return Path(candidate)
+    default = Path(__file__).resolve().parents[2] / "models" / "candidate_30ep_model.pth"
+    return default if default.is_file() else None
+
+
+CANDIDATE = _candidate_path()
+requires_candidate = pytest.mark.skipif(
+    CANDIDATE is None,
+    reason="Candidate checkpoint not present (set BRATS_CANDIDATE_CHECKPOINT)",
+)
+
+
+@requires_candidate
+def test_candidate_loads_strictly_with_embedded_config_verified() -> None:
+    model = build_model(TRAINING_CONFIG.model)
+
+    info = load_brats_checkpoint(CANDIDATE, model, TRAINING_CONFIG, device=DEVICE)
+
+    assert info.format == "model_state_dict"
+    assert count_parameters(model) == NOTEBOOK_PARAMETER_COUNT
+    assert info.embedded_config_verified is True
+    # No fingerprint in the file → none reported, none claimed as verified.
+    assert info.compat_fingerprint is None
+    assert info.fingerprint_verified is False
+    assert info.synthetic_fixture is False
+    assert isinstance(info.epoch, int)
+    assert info.val_metric_key == "proxy_val_dice"
+    assert isinstance(info.best_val_metric, float)
+
+
+@requires_candidate
+def test_candidate_is_refused_by_a_mismatched_inference_config() -> None:
+    """Guard against a false-positive: the embedded-config check has teeth."""
+    from dataclasses import replace
+
+    from app.inference.brats.checkpoint import CheckpointError
+
+    other = replace(
+        TRAINING_CONFIG,
+        patch=replace(TRAINING_CONFIG.patch, sliding_window_overlap=0.25),
+    )
+    model = build_model(other.model)
+
+    with pytest.raises(CheckpointError, match="sliding_window_overlap"):
+        load_brats_checkpoint(CANDIDATE, model, other, device=DEVICE)
+
+
+@requires_candidate
+def test_service_reports_the_candidate_honestly() -> None:
+    service = RealBraTSInferenceService(CANDIDATE, device_preference="cpu")
+    service.load()
+
+    described = service.describe()
+    assert service.synthetic is False
+    assert described["parameters"] == NOTEBOOK_PARAMETER_COUNT
+    assert described["checkpoint"]["fingerprint_verified"] is False
+    assert described["checkpoint"]["compat_fingerprint"] is None
+    assert described["checkpoint"]["embedded_config_verified"] is True
+    assert described["checkpoint"]["proxy_val_metric_key"] == "proxy_val_dice"

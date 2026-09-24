@@ -7,8 +7,9 @@ claim about segmentation quality, and no number produced here is a metric.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
+from typing import Any
 
 import nibabel as nib
 import numpy as np
@@ -90,6 +91,54 @@ def write_synthetic_checkpoint(
         payload["compat_fingerprint"] = fingerprint or checkpoint_compat_fingerprint(
             config
         )
+    torch.save(payload, path)
+    return path
+
+
+def export_inference_block(config: BratsInferenceConfig) -> dict[str, Any]:
+    """The `inference` block the later notebook export writes, for `config`."""
+    return {
+        "modality_order": ["t1", "t1ce", "t2", "flair"],
+        "patch_size": list(config.patch.selected_size),
+        "sliding_window_overlap": config.patch.sliding_window_overlap,
+        "gaussian_sigma_scale": config.patch.gaussian_sigma_scale,
+        "cc_min_voxels": config.postprocessing.connected_component_min_voxels,
+        "normalization": config.preprocessing.normalize_mode,
+        "crop_to_foreground": config.preprocessing.crop_to_foreground,
+        "crop_margin_voxels": config.preprocessing.crop_margin_voxels,
+        "orientation": list(config.preprocessing.canonical_orientation),
+        "internal_to_raw_labels": {"0": 0, "1": 1, "2": 2, "3": 4},
+    }
+
+
+def write_export_checkpoint(
+    path: Path,
+    config: BratsInferenceConfig,
+    *,
+    seed: int = 0,
+    epoch: int = 28,
+    proxy_val_dice: float | None = 0.5,
+    model_config: dict[str, Any] | None = None,
+    inference: dict[str, Any] | None = None,
+    omit: tuple[str, ...] = (),
+) -> Path:
+    """Write a checkpoint in the later export format: no fingerprint, but an
+    explicit `model_config` and `inference` block. Weights are random."""
+    torch.manual_seed(seed)
+    model = build_model(config.model)
+    payload: dict[str, Any] = {
+        "model_state_dict": model.state_dict(),
+        "model_config": model_config
+        if model_config is not None
+        else asdict(config.model),
+        "epoch": epoch,
+        "proxy_val_dice": proxy_val_dice,
+        "inference": inference
+        if inference is not None
+        else export_inference_block(config),
+    }
+    for key in omit:
+        payload.pop(key, None)
     torch.save(payload, path)
     return path
 

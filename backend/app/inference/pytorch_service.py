@@ -235,10 +235,12 @@ class RealBraTSInferenceService:
                 "saved_at": info.saved_at,
                 "compat_fingerprint": info.compat_fingerprint,
                 "fingerprint_verified": info.fingerprint_verified,
+                "embedded_config_verified": info.embedded_config_verified,
                 # Training-time proxy selection metric recorded by the
                 # notebook. NOT a validated headline Dice — reported under its
                 # own name so it can never be mistaken for one.
                 "proxy_val_mean_soft_dice": info.best_val_metric,
+                "proxy_val_metric_key": info.val_metric_key,
                 "synthetic_fixture": info.synthetic_fixture,
             }
         return description
@@ -511,6 +513,9 @@ class RealBraTSInferenceService:
             metadata["checkpoint_epoch"] = info.epoch
             metadata["checkpoint_saved_at"] = info.saved_at
             metadata["checkpoint_fingerprint_verified"] = info.fingerprint_verified
+            metadata["checkpoint_embedded_config_verified"] = (
+                info.embedded_config_verified
+            )
             if info.synthetic_fixture:
                 # The checkpoint self-identifies as randomly initialized. Say so
                 # on every result derived from it rather than letting a fixture

@@ -37,6 +37,8 @@ _LOGGED_EXTRA_FIELDS: tuple[str, ...] = (
     "format",
     "epoch",
     "fingerprint_verified",
+    "embedded_config_verified",
+    "mismatches",
     "device",
     "parameters",
     "model_load_seconds",

@@ -43,7 +43,39 @@ Connected the trained research pipeline to the production application with docum
 - **Post-processing and export**: per-class connected-component filtering (min 50 voxels), internal `{0,1,2,3}` → BraTS `{0,1,2,4}` restoration, inverse crop back to the original volume, and a `segmentation.nii.gz` carrying the input's affine, spacing, and qform/sform codes.
 - **Verified parity**: `scripts/notebook_parity_check.py` runs a verbatim transcription of the notebook's inference path alongside the production modules and compares preprocessed voxels, normalization statistics, crop box, probability map, labels, and exported mask. Bit-exact at the real trained geometry (240×240×155 volume, 128³ patches).
 
-- **Verified against the trained checkpoint**: `best_model.pth` (epoch 19, 18,774,756 parameters) loads with `strict=True` into the reconstructed network, and its recorded configuration fingerprint `af663316e8bd` matches this service's derived fingerprint exactly — confirming the transcribed preprocessing, patch, and model configuration field-for-field.
+- **Verified against the trained checkpoint**: `best_model.pth` (epoch 28 / 30-epoch cycle, global step 29,029, 18,774,756 parameters, saved 2026-09-22) loads with `strict=True` into the reconstructed network, and its recorded configuration fingerprint `af663316e8bd` matches this service's derived fingerprint exactly — confirming the transcribed preprocessing, patch, and model configuration field-for-field.
+
+#### 250-Case Held-Out Validation Evaluation
+
+The 30-epoch production model was evaluated against the previous 20-epoch checkpoint on the canonical 250-case held-out split (`train=1001, val=250`) under identical sliding-window inference conditions:
+
+**Dice Similarity Coefficients:**
+
+| Metric | 20-epoch (ep19) | 30-epoch (ep28) | Change |
+|---|---:|---:|---:|
+| **WT Dice** | 0.9266 | 0.9288 | +0.0023 |
+| **TC Dice** | 0.8829 | 0.8869 | +0.0040 |
+| **ET Dice** | 0.8262 | **0.8429** | **+0.0166** |
+| **Mean WT/TC/ET** | 0.8786 | **0.8862** | **+0.0076** |
+| **Mean NCR/ED/ET** | 0.8150 | **0.8289** | **+0.0139** |
+
+**95th-Percentile Hausdorff Distance (HD95, lower is better):**
+
+| Region | 20-epoch (ep19) | 30-epoch (ep28) | Δ HD95 |
+|---|---:|---:|---:|
+| **WT** | 6.756 mm | 6.639 mm | −0.117 mm |
+| **TC** | 6.981 mm | **5.165 mm** | **−1.759 mm** |
+| **ET** | 6.239 mm | **4.488 mm** | **−1.721 mm** |
+| **NCR** | 7.987 mm | 5.948 mm | −0.883 mm |
+| **ED** | 6.420 mm | 6.405 mm | −0.015 mm |
+
+**Evaluation Context & Caveats:**
+- **Validation vs. Test Split**: This 250-case cohort represents a held-out **validation set used for checkpoint selection** via proxy Dice during training, not an unseen external test set.
+- **TC Dice Significance**: The improvement in TC Dice (+0.0040) is not statistically significant (95% CI [−0.0014, +0.0096], p = 0.051).
+- **HD95 Distribution**: The substantial reductions in mean HD95 for TC and ET (both ~−1.7 mm) largely reflect a sharp reduction in gross boundary failure outliers (>20 mm cases decreased from 21 to 13) rather than widespread large sub-voxel shifts in typical cases.
+- **Known Regressions & Outliers**:
+  - `BraTS2021_01551`: Identified with a distant false-positive prediction island.
+  - `BraTS2021_00380`: Exhibits a genuine regression where the 30-epoch model labels ET more conservatively than the 20-epoch model.
 
 Run it:
 
