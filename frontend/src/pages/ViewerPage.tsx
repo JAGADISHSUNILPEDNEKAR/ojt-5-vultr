@@ -601,6 +601,8 @@ export function ViewerPage() {
                         : "No segmentation available for 3D visualization."
                 }
                 onClose={handleToggle3D}
+                modality={state.modality}
+                onModalityChange={handleModalityChange}
               />
               </div>
             )}
