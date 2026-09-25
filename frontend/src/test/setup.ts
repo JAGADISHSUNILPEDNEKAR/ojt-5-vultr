@@ -36,6 +36,7 @@ if (typeof HTMLCanvasElement !== "undefined") {
     ({
       putImageData: () => {},
       clearRect: () => {},
+      fillRect: () => {},
       drawImage: () => {},
       beginPath: () => {},
       moveTo: () => {},
