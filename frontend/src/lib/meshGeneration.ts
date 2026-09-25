@@ -507,3 +507,64 @@ function clusterVertices(
   }
   return { vertices: outVertices, indices: outIndices };
 }
+
+// ─── Surface smoothing (Taubin λ|μ) ─────────────────────────────────────────
+
+/**
+ * Remove the voxel "staircase" from a marching-cubes surface with Taubin's
+ * λ|μ smoothing (Taubin 1995): alternating shrink (λ > 0) and inflate
+ * (μ < -λ) Laplacian steps act as a low-pass filter on the surface without
+ * the volume loss of plain Laplacian smoothing. Connectivity is untouched —
+ * only vertex positions move, each by a fraction of a voxel toward the local
+ * average of its own neighbours — so the result is still this patient's
+ * segmentation, just without aliasing. Returns a new mesh; the input is kept.
+ */
+export function smoothMesh(
+  mesh: MeshData,
+  { iterations = 12, lambda = 0.5, mu = -0.53 } = {},
+): MeshData {
+  const vertexCount = mesh.vertices.length / 3;
+  if (vertexCount === 0 || iterations <= 0) return mesh;
+
+  // Unique-neighbour adjacency in CSR form.
+  const neighbours: Set<number>[] = Array.from({ length: vertexCount }, () => new Set<number>());
+  for (let t = 0; t < mesh.indices.length; t += 3) {
+    const a = mesh.indices[t]!, b = mesh.indices[t + 1]!, c = mesh.indices[t + 2]!;
+    neighbours[a]!.add(b).add(c);
+    neighbours[b]!.add(a).add(c);
+    neighbours[c]!.add(a).add(b);
+  }
+  const offsets = new Uint32Array(vertexCount + 1);
+  for (let v = 0; v < vertexCount; v++) offsets[v + 1] = offsets[v]! + neighbours[v]!.size;
+  const adjacency = new Uint32Array(offsets[vertexCount]!);
+  for (let v = 0; v < vertexCount; v++) {
+    let k = offsets[v]!;
+    for (const n of neighbours[v]!) adjacency[k++] = n;
+  }
+
+  let current = Float32Array.from(mesh.vertices);
+  let next = new Float32Array(current.length);
+  for (let pass = 0; pass < iterations * 2; pass++) {
+    const factor = pass % 2 === 0 ? lambda : mu;
+    for (let v = 0; v < vertexCount; v++) {
+      const start = offsets[v]!, end = offsets[v + 1]!;
+      const i = v * 3;
+      if (end === start) {
+        next[i] = current[i]!; next[i + 1] = current[i + 1]!; next[i + 2] = current[i + 2]!;
+        continue;
+      }
+      let sx = 0, sy = 0, sz = 0;
+      for (let k = start; k < end; k++) {
+        const j = adjacency[k]! * 3;
+        sx += current[j]!; sy += current[j + 1]!; sz += current[j + 2]!;
+      }
+      const inv = 1 / (end - start);
+      next[i] = current[i]! + factor * (sx * inv - current[i]!);
+      next[i + 1] = current[i + 1]! + factor * (sy * inv - current[i + 1]!);
+      next[i + 2] = current[i + 2]! + factor * (sz * inv - current[i + 2]!);
+    }
+    [current, next] = [next, current];
+  }
+
+  return { ...mesh, vertices: current };
+}
