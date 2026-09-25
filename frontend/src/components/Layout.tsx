@@ -1,13 +1,16 @@
 import { NavLink, Outlet, Link } from "react-router-dom";
 import type { ReactNode } from "react";
 
+import { useAuth } from "../auth/AuthContext";
 import { DisclaimerBanner } from "./DisclaimerBanner";
+import { ProfileMenu } from "./ProfileMenu";
 
 interface LayoutProps {
   children?: ReactNode;
 }
 
 export function Layout({ children }: LayoutProps) {
+  const { flash, dismissFlash } = useAuth();
   return (
     <div className="flex min-h-screen flex-col">
       <a
@@ -18,7 +21,7 @@ export function Layout({ children }: LayoutProps) {
       </a>
       <DisclaimerBanner />
       <header className="border-b border-ink-900/10 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-700">
               Multimodal MRI research
@@ -51,9 +54,24 @@ export function Layout({ children }: LayoutProps) {
             >
               Upload MRI
             </NavLink>
+            <ProfileMenu />
           </nav>
         </div>
       </header>
+      {flash ? (
+        <div role="status" className="border-b border-accent-700/20 bg-accent-600/10">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-2 text-sm text-accent-700">
+            <p>{flash}</p>
+            <button
+              type="button"
+              onClick={dismissFlash}
+              className="font-semibold underline-offset-2 hover:underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      ) : null}
       <main id="main-content" className="flex-1">
         {children ?? <Outlet />}
       </main>

@@ -1,8 +1,14 @@
 import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 
-import { fetchHealth, fetchModelInfo } from "../lib/api";
-import { ApiError, type HealthResponse, type ModelInfoResponse } from "../types/api";
+import { useAuth } from "../auth/AuthContext";
+import { fetchHealth, fetchJobs, fetchModelInfo } from "../lib/api";
+import {
+  ApiError,
+  type HealthResponse,
+  type JobStatusResponse,
+  type ModelInfoResponse,
+} from "../types/api";
 
 type LoadState<T> =
   | { status: "loading" }
@@ -12,6 +18,8 @@ type LoadState<T> =
 export function HomePage() {
   const [health, setHealth] = useState<LoadState<HealthResponse>>({ status: "loading" });
   const [model, setModel] = useState<LoadState<ModelInfoResponse>>({ status: "loading" });
+  const [jobs, setJobs] = useState<LoadState<JobStatusResponse[]>>({ status: "loading" });
+  const { user } = useAuth();
 
   useEffect(() => {
     let cancelled = false;
@@ -28,6 +36,17 @@ export function HomePage() {
             status: "error",
             message: describeFetchError(error),
           });
+        }
+      }
+
+      try {
+        const data = await fetchJobs(10);
+        if (!cancelled) {
+          setJobs({ status: "ready", data });
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setJobs({ status: "error", message: describeFetchError(error) });
         }
       }
 
@@ -55,6 +74,11 @@ export function HomePage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-10">
       <section className="max-w-3xl">
+        {user ? (
+          <p className="mb-2 text-sm font-semibold uppercase tracking-[0.12em] text-accent-700">
+            Signed in as {user.full_name}
+          </p>
+        ) : null}
         <h1 className="font-display text-4xl leading-tight text-ink-950">
           Inspectable brain tumor sub-region segmentation for research review
         </h1>
@@ -81,6 +105,12 @@ export function HomePage() {
         </article>
       </section>
 
+      <section className="mt-10 border border-ink-900/10 bg-white p-6" aria-labelledby="your-analyses">
+        <h2 id="your-analyses" className="font-display text-2xl text-ink-950">Your analyses</h2>
+        <p className="mt-1 text-sm text-ink-500">Only jobs created by your account are listed.</p>
+        <JobsPanel state={jobs} />
+      </section>
+
       <section className="mt-10 border border-ink-900/10 bg-white p-6">
         <h2 className="font-display text-2xl text-ink-950">Case upload</h2>
         <p className="mt-2 max-w-2xl text-ink-700">
@@ -99,6 +129,52 @@ export function HomePage() {
         </p>
       </section>
     </div>
+  );
+}
+
+function JobsPanel({ state }: { state: LoadState<JobStatusResponse[]> }) {
+  if (state.status === "loading") {
+    return (
+      <p className="mt-4 text-sm text-ink-700" aria-live="polite">
+        Loading your analyses…
+      </p>
+    );
+  }
+  if (state.status === "error") {
+    return (
+      <p className="mt-4 text-sm text-ink-700" role="alert">
+        Your analyses could not be loaded. {state.message}
+      </p>
+    );
+  }
+  if (state.data.length === 0) {
+    return (
+      <p className="mt-4 text-sm text-ink-700">
+        No analyses yet.{" "}
+        <Link to="/app/upload" className="font-medium text-accent-700 hover:underline">
+          Upload a case
+        </Link>{" "}
+        to start one.
+      </p>
+    );
+  }
+  return (
+    <ul className="mt-4 divide-y divide-ink-900/5 text-sm">
+      {state.data.map((job) => (
+        <li key={job.job_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <Link
+            to={`/app/cases/${job.case_id}/jobs/${job.job_id}`}
+            className="font-mono text-accent-700 hover:underline"
+          >
+            {job.job_type.toLowerCase()} · {job.job_id.slice(0, 8)}
+          </Link>
+          <span className="text-ink-500">
+            {new Date(job.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+          </span>
+          <span className="font-medium text-ink-950">{job.status}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
