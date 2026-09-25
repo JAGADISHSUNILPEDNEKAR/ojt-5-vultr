@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -86,6 +87,26 @@ class Settings(BaseSettings):
     inference_workers: int = 1
     max_concurrent_jobs: int = 1
     job_timeout_seconds: int = 600
+
+    # ── Voice assistant ──────────────────────────────────────────────────────
+    # The provider key never leaves this process: the browser only ever
+    # receives a short-lived client secret minted by POST /api/v1/voice/session.
+    # Leaving OPENAI_API_KEY empty disables the assistant (the endpoint
+    # answers 503 VOICE_NOT_CONFIGURED); the viewer is unaffected.
+    voice_provider: str = "openai"
+    openai_api_key: SecretStr | None = None
+    voice_realtime_model: str = "gpt-realtime"
+    voice_name: str = "marin"
+    voice_transcription_model: str = "gpt-4o-mini-transcribe"
+    # Lifetime of the client secret used to open the WebRTC call (10..7200 s).
+    voice_session_ttl_seconds: int = Field(default=600, ge=10, le=7200)
+    # Per-client cap on minted sessions. Each session spends provider credit.
+    voice_sessions_per_minute: int = Field(default=6, ge=1)
+
+    @property
+    def voice_configured(self) -> bool:
+        key = self.openai_api_key.get_secret_value().strip() if self.openai_api_key else ""
+        return bool(key)
 
     @property
     def cors_origin_list(self) -> list[str]:
