@@ -151,6 +151,16 @@ Copy `.env.example` to `.env` and adjust if needed. Do not commit secrets.
 
 The imaging assistant is documented in [docs/Voice_Assistant.md](docs/Voice_Assistant.md).
 
+## Accounts and data ownership
+
+The workbench (`/app/*`) and every case, job, result and artifact endpoint require
+sign-in. Each case and job belongs to the account that created it, and other
+accounts get a 404. Sessions are server-side and use an HttpOnly cookie with
+CSRF protection; passwords are hashed with Argon2id. For local development no
+extra setup is needed: sign up at `/signup`, and password-reset emails are written to
+`backend/data/dev_outbox/`. Production requires `AUTH_SECRET`, SMTP settings and
+the Vercel `/api` rewrite. See [docs/Authentication.md](docs/Authentication.md).
+
 ## Backend
 
 ```bash

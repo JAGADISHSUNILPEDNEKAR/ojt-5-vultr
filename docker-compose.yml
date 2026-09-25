@@ -23,6 +23,12 @@ services:
       TEMP_DIR: /data/tmp
       DATABASE_URL: sqlite:////data/app.db
       MAX_UPLOAD_SIZE_MB: "500"
+      # Authentication. Set AUTH_SECRET for anything beyond local development.
+      AUTH_SECRET: "${AUTH_SECRET:-}"
+      FRONTEND_ORIGIN: "${FRONTEND_ORIGIN:-http://localhost:3000}"
+      COOKIE_SAMESITE: lax
+      EMAIL_PROVIDER: "${EMAIL_PROVIDER:-console}"
+      DEV_OUTBOX_DIR: /data/dev_outbox
       # Imaging assistant (optional). Empty key = assistant disabled.
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       VOICE_REALTIME_MODEL: "${VOICE_REALTIME_MODEL:-gpt-realtime}"
