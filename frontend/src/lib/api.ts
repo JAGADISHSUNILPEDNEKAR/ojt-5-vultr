@@ -171,3 +171,17 @@ export async function fetchResultSegmentation(resultId: string): Promise<ArrayBu
   }
   return response.arrayBuffer();
 }
+
+export interface VoiceSessionResponse {
+  provider: string;
+  client_secret: string;
+  expires_at: number | null;
+  connect_url: string;
+  model: string;
+  tool_names: string[];
+}
+
+/** Mint a short-lived realtime voice session. The provider key stays server-side. */
+export function createVoiceSession(): Promise<VoiceSessionResponse> {
+  return sendJson<VoiceSessionResponse>("/api/v1/voice/session", { method: "POST", cache: "no-store" });
+}
