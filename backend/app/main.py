@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
@@ -8,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
+from app.auth.dependencies import AuthRateLimits
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
@@ -47,8 +49,7 @@ def create_app() -> FastAPI:
     Path(settings.temp_dir).mkdir(parents=True, exist_ok=True)
     _ensure_sqlite_parent(settings.database_url)
     configure_database(settings.database_url)
-    
-    import logging
+
     logging.getLogger(__name__).info(
         "app_startup_config",
         extra={
@@ -71,18 +72,26 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # Credentialed CORS: origins are an explicit allowlist (never "*"), and
+    # the preview regex matches only this project's Vercel deployments.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_origin_regex=r"^https:\/\/.*\.vercel\.app$",
+        allow_origin_regex=settings.cors_origin_regex or None,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["*"],
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Accept", "Content-Type", "X-CSRF-Token", "X-Request-ID"],
+        expose_headers=["X-Request-ID", "X-Result-Id"],
     )
     app.add_middleware(RequestIdMiddleware)
 
     app.state.voice_sessions = VoiceSessionService(settings)
+    app.state.auth_rate_limits = AuthRateLimits(settings)
+    if not (settings.auth_secret and settings.auth_secret.get_secret_value()):
+        logging.getLogger(__name__).warning(
+            "auth_secret_unset",
+            extra={"reason": "AUTH_SECRET not set; using a per-process key (development only)"},
+        )
 
     register_exception_handlers(app)
     app.include_router(api_router, prefix="/api/v1")
