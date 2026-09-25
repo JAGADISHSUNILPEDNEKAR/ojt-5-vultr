@@ -1,10 +1,20 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import get_job_service
+from app.auth.dependencies import get_current_user
 from app.schemas.jobs import JobStatusResponse
 from app.services.job_service import JobService
 
-router = APIRouter(prefix="/jobs", tags=["jobs"])
+router = APIRouter(prefix="/jobs", tags=["jobs"], dependencies=[Depends(get_current_user)])
+
+
+@router.get("", response_model=list[JobStatusResponse])
+def list_jobs(
+    limit: int = Query(default=20, ge=1, le=100),
+    service: JobService = Depends(get_job_service),
+) -> list[JobStatusResponse]:
+    """The signed-in user's most recent jobs, newest first."""
+    return [service.to_response(job) for job in service.list_jobs(limit=limit)]
 
 
 @router.get("/{job_id}", response_model=JobStatusResponse)

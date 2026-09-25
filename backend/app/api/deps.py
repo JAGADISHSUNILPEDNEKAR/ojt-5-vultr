@@ -3,6 +3,8 @@ from collections.abc import Generator
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
+from app.auth.dependencies import get_current_user
+from app.auth.models import User
 from app.core.config import Settings, get_settings
 from app.db.session import get_session
 from app.services.case_service import CaseService
@@ -11,23 +13,31 @@ from app.services.job_service import JobService
 from app.services.result_service import ResultService
 
 
+# Every data service handed to a route is scoped to the authenticated user.
+# Requiring get_current_user here means a route cannot obtain a case, job or
+# result service without authentication, CSRF and ownership checks applying.
+
+
 def get_case_service(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
+    user: User = Depends(get_current_user),
 ) -> Generator[CaseService, None, None]:
-    yield CaseService(session, settings)
+    yield CaseService(session, settings, owner_id=user.id)
 
 
 def get_job_service(
     session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
 ) -> Generator[JobService, None, None]:
-    yield JobService(session)
+    yield JobService(session, owner_id=user.id)
 
 
 def get_result_service(
     session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
 ) -> Generator[ResultService, None, None]:
-    yield ResultService(session)
+    yield ResultService(session, owner_id=user.id)
 
 
 def get_job_queue(request: Request) -> JobQueue:

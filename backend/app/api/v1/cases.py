@@ -2,11 +2,12 @@ from fastapi import APIRouter, Depends, UploadFile
 from fastapi.responses import FileResponse
 
 from app.api.deps import get_case_service, get_result_service
+from app.auth.dependencies import get_current_user
 from app.schemas.cases import CaseCreateResponse, CaseResponse
 from app.services.case_service import CaseService
 from app.services.result_service import ResultService
 
-router = APIRouter(prefix="/cases", tags=["cases"])
+router = APIRouter(prefix="/cases", tags=["cases"], dependencies=[Depends(get_current_user)])
 
 
 @router.post("", response_model=CaseCreateResponse, status_code=201)

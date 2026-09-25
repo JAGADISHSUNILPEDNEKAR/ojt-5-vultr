@@ -23,8 +23,12 @@ _VALID_TRANSITIONS: dict[JobStatus, set[JobStatus]] = {
 class JobService:
     """Job lifecycle management with explicit state transitions."""
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, *, owner_id: str | None = None) -> None:
+        """`owner_id` scopes lookups to one account's jobs (set for every API
+        request). The job-queue worker runs unscoped: it only ever handles
+        job ids that an authorized request already created."""
         self.session = session
+        self.owner_id = owner_id
 
     def create_job(
         self,
@@ -33,6 +37,7 @@ class JobService:
         *,
         inference_source: str = "mock",
         model_version: str | None = None,
+        user_id: str | None = None,
     ) -> JobRecord:
         """Persist a new QUEUED job.
 
@@ -44,6 +49,7 @@ class JobService:
         job = JobRecord(
             job_id=str(uuid4()),
             case_id=case_id,
+            user_id=user_id if user_id is not None else self.owner_id,
             job_type=job_type.value,
             status=JobStatus.QUEUED.value,
             created_at=now,
@@ -67,7 +73,7 @@ class JobService:
     def get_job(self, job_id: str) -> JobRecord:
         """Look up a job by UUID. Raises JOB_NOT_FOUND on miss."""
         job = self.session.get(JobRecord, job_id)
-        if job is None:
+        if job is None or (self.owner_id is not None and job.user_id != self.owner_id):
             raise AppError(
                 ErrorCode.JOB_NOT_FOUND,
                 "No job exists for the given identifier.",
@@ -170,6 +176,18 @@ class JobService:
         job = self.get_job(job_id)
         job.progress = min(max(progress, 0), 100)
         self.session.flush()
+
+    def list_jobs(self, *, limit: int = 50) -> list[JobRecord]:
+        """Most recent jobs of the scoped owner. Refuses to run unscoped."""
+        if self.owner_id is None:
+            raise RuntimeError("list_jobs requires an owner scope")
+        return (
+            self.session.query(JobRecord)
+            .filter(JobRecord.user_id == self.owner_id)
+            .order_by(JobRecord.created_at.desc())
+            .limit(limit)
+            .all()
+        )
 
     def recover_stale_jobs(self) -> int:
         """Find any jobs stuck in QUEUED or RUNNING and fail them."""

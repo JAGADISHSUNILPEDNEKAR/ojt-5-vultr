@@ -2,10 +2,11 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
 from app.api.deps import get_result_service
+from app.auth.dependencies import get_current_user
 from app.schemas.results import ResultResponse
 from app.services.result_service import ResultService
 
-router = APIRouter(prefix="/results", tags=["results"])
+router = APIRouter(prefix="/results", tags=["results"], dependencies=[Depends(get_current_user)])
 
 
 @router.get("/{result_id}", response_model=ResultResponse)

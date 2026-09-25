@@ -7,6 +7,7 @@ from app.api.deps import (
     get_job_queue,
     get_job_service,
 )
+from app.auth.dependencies import get_current_user
 from app.core.constants import CaseStatus, ErrorCode, JobType, REQUIRED_MODALITIES
 from app.core.errors import AppError
 from app.db.session import get_session
@@ -21,7 +22,7 @@ from app.services.case_service import CaseService
 from app.services.job_queue import JobQueue
 from app.services.job_service import JobService
 
-router = APIRouter(tags=["ingest"])
+router = APIRouter(tags=["ingest"], dependencies=[Depends(get_current_user)])
 
 
 def _assert_inference_available(service, case_id: str | None = None) -> None:

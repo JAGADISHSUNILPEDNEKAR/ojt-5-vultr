@@ -66,9 +66,13 @@ def _client_basename(filename: str) -> str:
 
 
 class CaseService:
-    def __init__(self, session: Session, settings: Settings) -> None:
+    def __init__(self, session: Session, settings: Settings, *, owner_id: str | None = None) -> None:
+        """`owner_id` scopes every lookup to one account's cases. API requests
+        always set it (app.api.deps); None is reserved for trusted internal
+        callers such as maintenance scripts."""
         self.session = session
         self.settings = settings
+        self.owner_id = owner_id
         self.storage = CaseStorage(Path(settings.upload_dir))
         self.max_case_bytes = settings.max_upload_size_mb * 1024 * 1024
 
@@ -76,6 +80,7 @@ class CaseService:
         now = datetime.now(timezone.utc)
         case = CaseRecord(
             case_id=str(uuid4()),
+            user_id=self.owner_id,
             status=CaseStatus.CREATED.value,
             created_at=now,
             updated_at=now,
@@ -97,7 +102,9 @@ class CaseService:
 
     def get_case(self, case_id: str) -> CaseRecord:
         case = self.session.get(CaseRecord, case_id)
-        if case is None:
+        # Another account's case is indistinguishable from a missing one, so
+        # identifiers cannot be probed for existence.
+        if case is None or (self.owner_id is not None and case.user_id != self.owner_id):
             raise AppError(
                 ErrorCode.CASE_NOT_FOUND,
                 "No case exists for the given identifier.",

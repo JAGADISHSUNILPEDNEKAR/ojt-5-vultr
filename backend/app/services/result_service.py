@@ -13,7 +13,7 @@ from app.core.config import get_settings
 
 from app.core.constants import ErrorCode
 from app.core.errors import AppError
-from app.db.models import ResultRecord
+from app.db.models import JobRecord, ResultRecord
 from app.inference.base import InferenceResult
 from app.services.provenance import assess_provenance, sha256_file
 from app.storage.filesystem import CaseStorage
@@ -31,8 +31,10 @@ logger = logging.getLogger(__name__)
 class ResultService:
     """Result persistence and retrieval."""
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, *, owner_id: str | None = None) -> None:
+        """`owner_id` scopes lookups to results of that account's jobs."""
         self.session = session
+        self.owner_id = owner_id
 
     def create_result(
         self,
@@ -80,7 +82,7 @@ class ResultService:
     def get_result(self, result_id: str) -> ResultRecord:
         """Look up a result by UUID. Raises RESULT_NOT_FOUND on miss."""
         result = self.session.get(ResultRecord, result_id)
-        if result is None:
+        if result is None or not self._owned(result):
             raise AppError(
                 ErrorCode.RESULT_NOT_FOUND,
                 "No result exists for the given identifier.",
@@ -206,10 +208,16 @@ class ResultService:
             )
         return path
 
+    def _owned(self, result: ResultRecord) -> bool:
+        if self.owner_id is None:
+            return True
+        job = result.job
+        return job is not None and job.user_id == self.owner_id
+
     def latest_result_for_case(self, case_id: str) -> ResultRecord | None:
-        return (
-            self.session.query(ResultRecord)
-            .filter(ResultRecord.case_id == case_id)
-            .order_by(ResultRecord.created_at.desc())
-            .first()
-        )
+        query = self.session.query(ResultRecord).filter(ResultRecord.case_id == case_id)
+        if self.owner_id is not None:
+            query = query.join(JobRecord, JobRecord.job_id == ResultRecord.job_id).filter(
+                JobRecord.user_id == self.owner_id
+            )
+        return query.order_by(ResultRecord.created_at.desc()).first()
