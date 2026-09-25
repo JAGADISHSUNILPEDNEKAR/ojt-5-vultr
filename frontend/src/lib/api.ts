@@ -1,14 +1,19 @@
 import {
+  ApiError,
   parseApiError,
+  type AuthSessionResponse,
+  type AuthUser,
   type CaseCreateResponse,
   type CaseResponse,
   type HealthResponse,
   type JobStatusResponse,
   type Measurements,
+  type MessageResponse,
   type ModelInfoResponse,
   type ReportResponse,
   type ResultResponse,
 } from "../types/api";
+import { getCsrfToken, notifyUnauthenticated, setCsrfToken } from "../auth/session";
 
 export function apiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_URL;
@@ -16,6 +21,116 @@ export function apiBaseUrl(): string {
     return "";
   }
   return configured.replace(/\/$/, "");
+}
+
+// ── Request plumbing ────────────────────────────────────────────────────────
+//
+// Every API call goes through apiFetch, which:
+//   • sends the HttpOnly session cookie (credentials: "include"),
+//   • adds X-CSRF-Token to state-changing requests,
+//   • on 401, attempts ONE session refresh and retries once; if that fails the
+//     UI is signed out (AuthContext redirects to /login),
+//   • on 403 CSRF_FAILED (token rotated in another tab / server restart),
+//     re-reads the CSRF token once and retries once.
+// Retries are bounded per request and the refresh call itself never retries,
+// so there is no refresh loop.
+
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const AUTH_REFRESH_PATH = "/api/v1/auth/refresh";
+const AUTH_ME_PATH = "/api/v1/auth/me";
+
+interface ApiFetchOptions {
+  /** false for auth endpoints: their 401s are answers, not expired sessions. */
+  recoverAuth?: boolean;
+}
+
+function isUnsafe(init: RequestInit): boolean {
+  return UNSAFE_METHODS.has((init.method ?? "GET").toUpperCase());
+}
+
+function rawFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  const csrf = getCsrfToken();
+  if (csrf && isUnsafe(init)) {
+    headers["X-CSRF-Token"] = csrf;
+  }
+  return fetch(`${apiBaseUrl()}${path}`, { ...init, headers, credentials: "include" });
+}
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+/** Single-flight: concurrent 401s share one refresh request. */
+function refreshSessionOnce(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const response = await rawFetch(AUTH_REFRESH_PATH, { method: "POST" });
+        if (!response.ok) {
+          return false;
+        }
+        const body = (await response.json()) as AuthSessionResponse;
+        setCsrfToken(body.csrf_token);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
+async function reloadCsrfToken(): Promise<boolean> {
+  try {
+    const response = await rawFetch(AUTH_ME_PATH);
+    if (!response.ok) {
+      return false;
+    }
+    setCsrfToken(((await response.json()) as AuthSessionResponse).csrf_token);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function errorCode(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.clone().json()) as { error?: unknown };
+    return typeof body.error === "string" ? body.error : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function apiFetch(
+  path: string,
+  init: RequestInit = {},
+  { recoverAuth = true }: ApiFetchOptions = {},
+): Promise<Response> {
+  let response = await rawFetch(path, init);
+  if (!recoverAuth) {
+    return response;
+  }
+  if (response.status === 401) {
+    if (await refreshSessionOnce()) {
+      response = await rawFetch(path, init);
+    }
+    if (response.status === 401) {
+      notifyUnauthenticated();
+    }
+  } else if (
+    response.status === 403 &&
+    isUnsafe(init) &&
+    (await errorCode(response)) === "CSRF_FAILED" &&
+    (await reloadCsrfToken())
+  ) {
+    response = await rawFetch(path, init);
+  }
+  return response;
 }
 
 async function readError(response: Response): Promise<never> {
@@ -29,25 +144,144 @@ async function readError(response: Response): Promise<never> {
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${apiBaseUrl()}${path}`, {
-    headers: { Accept: "application/json" },
-  });
+  const response = await apiFetch(path);
   if (!response.ok) {
     await readError(response);
   }
   return (await response.json()) as T;
 }
 
-async function sendJson<T>(path: string, init: RequestInit): Promise<T> {
-  const response = await fetch(`${apiBaseUrl()}${path}`, {
-    ...init,
-    headers: { Accept: "application/json", ...init.headers },
-  });
+async function sendJson<T>(path: string, init: RequestInit, options?: ApiFetchOptions): Promise<T> {
+  const response = await apiFetch(path, init, options);
   if (!response.ok) {
     await readError(response);
   }
   return (await response.json()) as T;
 }
+
+function jsonBody(method: string, body: unknown): RequestInit {
+  return {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+// ── Authentication ──────────────────────────────────────────────────────────
+
+export interface SignupInput {
+  full_name: string;
+  email: string;
+  password: string;
+  confirm_password: string;
+  acknowledged_research_use: boolean;
+}
+
+export interface LoginInput {
+  email: string;
+  password: string;
+  remember_me: boolean;
+}
+
+async function withSession(promise: Promise<AuthSessionResponse>): Promise<AuthSessionResponse> {
+  const body = await promise;
+  setCsrfToken(body.csrf_token);
+  return body;
+}
+
+export function authSignup(input: SignupInput): Promise<AuthSessionResponse> {
+  return withSession(
+    sendJson("/api/v1/auth/signup", jsonBody("POST", input), { recoverAuth: false }),
+  );
+}
+
+export function authLogin(input: LoginInput): Promise<AuthSessionResponse> {
+  return withSession(
+    sendJson("/api/v1/auth/login", jsonBody("POST", input), { recoverAuth: false }),
+  );
+}
+
+/** The current session, or null when signed out. Never triggers a redirect. */
+export async function authMe(): Promise<AuthSessionResponse | null> {
+  const response = await rawFetch(AUTH_ME_PATH);
+  if (response.status === 401) {
+    setCsrfToken(null);
+    return null;
+  }
+  if (!response.ok) {
+    await readError(response);
+  }
+  const body = (await response.json()) as AuthSessionResponse;
+  setCsrfToken(body.csrf_token);
+  return body;
+}
+
+/** Rotate the session token. Null when the session can no longer be refreshed. */
+export async function authRefresh(): Promise<AuthSessionResponse | null> {
+  const response = await rawFetch(AUTH_REFRESH_PATH, { method: "POST" });
+  if (response.status === 401) {
+    setCsrfToken(null);
+    return null;
+  }
+  if (!response.ok) {
+    await readError(response);
+  }
+  const body = (await response.json()) as AuthSessionResponse;
+  setCsrfToken(body.csrf_token);
+  return body;
+}
+
+export async function authLogout(): Promise<void> {
+  try {
+    const response = await apiFetch("/api/v1/auth/logout", { method: "POST" }, { recoverAuth: false });
+    if (response.status === 403 && (await errorCode(response)) === "CSRF_FAILED" && (await reloadCsrfToken())) {
+      await rawFetch("/api/v1/auth/logout", { method: "POST" });
+    }
+  } finally {
+    setCsrfToken(null);
+  }
+}
+
+export function requestPasswordReset(email: string): Promise<MessageResponse> {
+  return sendJson("/api/v1/auth/forgot-password", jsonBody("POST", { email }), {
+    recoverAuth: false,
+  });
+}
+
+export function resetPassword(
+  token: string,
+  password: string,
+  confirmPassword: string,
+): Promise<MessageResponse> {
+  return sendJson(
+    "/api/v1/auth/reset-password",
+    jsonBody("POST", { token, password, confirm_password: confirmPassword }),
+    { recoverAuth: false },
+  );
+}
+
+export function changePassword(
+  currentPassword: string,
+  newPassword: string,
+  confirmPassword: string,
+): Promise<AuthSessionResponse> {
+  return withSession(
+    sendJson(
+      "/api/v1/auth/change-password",
+      jsonBody("POST", {
+        current_password: currentPassword,
+        new_password: newPassword,
+        confirm_password: confirmPassword,
+      }),
+    ),
+  );
+}
+
+export function updateProfile(fullName: string): Promise<AuthUser> {
+  return sendJson("/api/v1/auth/me", jsonBody("PATCH", { full_name: fullName }));
+}
+
+// ── Medical-analysis API (all require a signed-in owner) ────────────────────
 
 export function fetchHealth(): Promise<HealthResponse> {
   return getJson<HealthResponse>("/api/v1/health");
@@ -81,6 +315,11 @@ export function predictCase(caseId: string): Promise<PredictAcceptedResponse> {
   return sendJson<PredictAcceptedResponse>(`/api/v1/cases/${caseId}/predict`, { method: "POST" });
 }
 
+/** The signed-in user's most recent jobs, newest first. */
+export function fetchJobs(limit = 20): Promise<JobStatusResponse[]> {
+  return getJson<JobStatusResponse[]>(`/api/v1/jobs?limit=${limit}`);
+}
+
 export function fetchJob(jobId: string): Promise<JobStatusResponse> {
   return getJson<JobStatusResponse>(`/api/v1/jobs/${encodeURIComponent(jobId)}`);
 }
@@ -97,7 +336,33 @@ export function fetchReport(resultId: string): Promise<ReportResponse> {
   return getJson<ReportResponse>(`/api/v1/results/${encodeURIComponent(resultId)}/report`);
 }
 
-export function uploadCaseFile(
+export async function uploadCaseFile(
+  caseId: string,
+  modality: string,
+  file: File,
+  onProgress: (percent: number) => void,
+): Promise<CaseResponse> {
+  try {
+    return await uploadOnce(caseId, modality, file, onProgress);
+  } catch (error) {
+    // Same bounded recovery as apiFetch, for the XHR path (needed for progress).
+    if (error instanceof ApiError && error.status === 401 && (await refreshSessionOnce())) {
+      return uploadOnce(caseId, modality, file, onProgress).catch((retryError: unknown) => {
+        if (retryError instanceof ApiError && retryError.status === 401) notifyUnauthenticated();
+        throw retryError;
+      });
+    }
+    if (error instanceof ApiError && error.status === 401) {
+      notifyUnauthenticated();
+    }
+    if (error instanceof ApiError && error.code === "CSRF_FAILED" && (await reloadCsrfToken())) {
+      return uploadOnce(caseId, modality, file, onProgress);
+    }
+    throw error;
+  }
+}
+
+function uploadOnce(
   caseId: string,
   modality: string,
   file: File,
@@ -110,6 +375,12 @@ export function uploadCaseFile(
 
     xhr.open("POST", `${apiBaseUrl()}/api/v1/cases/${caseId}/files/${modality}`);
     xhr.responseType = "json";
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("Accept", "application/json");
+    const csrf = getCsrfToken();
+    if (csrf) {
+      xhr.setRequestHeader("X-CSRF-Token", csrf);
+    }
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) {
@@ -145,8 +416,8 @@ export async function fetchArtifact(
   caseId: string,
   artifact: string,
 ): Promise<ArrayBuffer> {
-  const response = await fetch(
-    `${apiBaseUrl()}/api/v1/cases/${encodeURIComponent(caseId)}/artifacts/${encodeURIComponent(artifact)}`,
+  const response = await apiFetch(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/artifacts/${encodeURIComponent(artifact)}`,
   );
   if (!response.ok) {
     await readError(response);
@@ -163,8 +434,8 @@ export async function fetchArtifact(
  * opened for an older job can never receive a newer job's segmentation.
  */
 export async function fetchResultSegmentation(resultId: string): Promise<ArrayBuffer> {
-  const response = await fetch(
-    `${apiBaseUrl()}/api/v1/results/${encodeURIComponent(resultId)}/artifacts/segmentation`,
+  const response = await apiFetch(
+    `/api/v1/results/${encodeURIComponent(resultId)}/artifacts/segmentation`,
   );
   if (!response.ok) {
     await readError(response);

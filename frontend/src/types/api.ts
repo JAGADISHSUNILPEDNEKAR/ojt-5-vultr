@@ -70,13 +70,22 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string | null;
   readonly caseId: string | null;
+  /** Server-side validation messages keyed by field name (never echoes values). */
+  readonly fields: Record<string, string>;
 
-  constructor(message: string, status: number, code: string | null = null, caseId: string | null = null) {
+  constructor(
+    message: string,
+    status: number,
+    code: string | null = null,
+    caseId: string | null = null,
+    fields: Record<string, string> = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.caseId = caseId;
+    this.fields = fields;
   }
 }
 
@@ -86,9 +95,37 @@ export function parseApiError(status: number, body: unknown): ApiError {
     const detail = typeof record.detail === "string" ? record.detail : `Request failed (${status}).`;
     const code = typeof record.error === "string" ? record.error : null;
     const caseId = typeof record.case_id === "string" ? record.case_id : null;
-    return new ApiError(detail, status, code, caseId);
+    const fields: Record<string, string> = {};
+    if (Array.isArray(record.fields)) {
+      for (const item of record.fields) {
+        if (item && typeof item.field === "string" && typeof item.message === "string") {
+          fields[item.field] ??= item.message;
+        }
+      }
+    }
+    return new ApiError(detail, status, code, caseId, fields);
   }
   return new ApiError(`Request failed (${status}).`, status);
+}
+
+// ── Authentication ──────────────────────────────────────────────────────────
+
+export interface AuthUser {
+  id: string;
+  full_name: string;
+  email: string;
+  created_at: string | null;
+  last_login_at: string | null;
+}
+
+export interface AuthSessionResponse {
+  user: AuthUser;
+  csrf_token: string;
+  session_expires_at: string;
+}
+
+export interface MessageResponse {
+  message: string;
 }
 
 export type JobStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | string;
