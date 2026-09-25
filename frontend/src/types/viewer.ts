@@ -80,28 +80,31 @@ export interface RegionConfig {
 
 /**
  * Centralized region visualization configuration.
- * Keyed by BraTS label value. Colors can be changed here.
+ * Keyed by BraTS label value. Colors can be changed here; the 2D overlay and
+ * the 3D viewer both read them, so one class has one color everywhere:
+ * edema / whole tumor violet-pink, necrotic core / tumor core amber,
+ * enhancing tumor red.
  */
 export const REGION_CONFIG: Record<number, RegionConfig> = {
   [BRATS_LABELS.NCR]: {
     name: "Tumor core",
     fullName: "Necrotic / non-enhancing core (BraTS NCR)",
-    color: "#E76F51",
-    rgba: [231, 111, 81, 255],
+    color: "#F0B44C",
+    rgba: [240, 180, 76, 255],
     label: BRATS_LABELS.NCR,
   },
   [BRATS_LABELS.ED]: {
     name: "Edema",
     fullName: "Peritumoral edema (BraTS ED)",
-    color: "#F4C95D",
-    rgba: [244, 201, 93, 255],
+    color: "#C678D8",
+    rgba: [198, 120, 216, 255],
     label: BRATS_LABELS.ED,
   },
   [BRATS_LABELS.ET]: {
     name: "Enhancing tumor",
     fullName: "Enhancing tumor (BraTS ET)",
-    color: "#E56B9F",
-    rgba: [229, 107, 159, 255],
+    color: "#E5484D",
+    rgba: [229, 72, 77, 255],
     label: BRATS_LABELS.ET,
   },
 };

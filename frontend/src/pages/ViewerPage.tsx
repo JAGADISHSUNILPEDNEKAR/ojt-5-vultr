@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Box, Loader2, AlertTriangle, FileText } from "lucide-react";
 
@@ -10,10 +10,10 @@ import type {
   SliceState,
   ViewerState,
 } from "../types/viewer";
-import { defaultRegionVisibility } from "../types/viewer";
+import { defaultRegionVisibility, MODALITIES } from "../types/viewer";
 import { loadNiftiFromUrl, loadResultSegmentation } from "../lib/nifti";
 import { fetchCase, fetchJob, fetchResult } from "../lib/api";
-import type { CaseResponse, JobStatusResponse, Measurements } from "../types/api";
+import type { CaseResponse, EvaluationInfo, JobStatusResponse, Measurements } from "../types/api";
 import {
   computeDisplayOrientation,
   crosshairClickToSlices,
@@ -103,6 +103,31 @@ export function ViewerPage() {
   const [caseData, setCaseData] = useState<CaseResponse | null>(null);
   const [job, setJob] = useState<JobStatusResponse | null>(null);
   const [measurements, setMeasurements] = useState<Measurements | null>(null);
+  const [evaluation, setEvaluation] = useState<EvaluationInfo | null>(null);
+  // Every modality of this case parsed so far, shared by the 2D planes and the
+  // 3D viewer (one copy per volume). Keyed by case so nothing survives a switch.
+  const [volumeCache, setVolumeCache] = useState<{
+    caseId: string | undefined;
+    volumes: Partial<Record<Modality, NiftiVolume>>;
+    failed: Partial<Record<Modality, boolean>>;
+  }>({ caseId, volumes: {}, failed: {} });
+  const caseVolumes = useMemo(
+    () => (volumeCache.caseId === caseId ? volumeCache : { caseId, volumes: {}, failed: {} }),
+    [volumeCache, caseId],
+  );
+  const volumeCacheRef = useRef(caseVolumes);
+  volumeCacheRef.current = caseVolumes;
+  const cacheVolume = useCallback(
+    (forCase: string, modality: Modality, volume: NiftiVolume | null) => {
+      setVolumeCache((prev) => {
+        const base = prev.caseId === forCase ? prev : { caseId: forCase, volumes: {}, failed: {} };
+        return volume
+          ? { ...base, volumes: { ...base.volumes, [modality]: volume } }
+          : { ...base, failed: { ...base.failed, [modality]: true } };
+      });
+    },
+    [],
+  );
   const [metadataLoading, setMetadataLoading] = useState(true);
   const [metadataError, setMetadataError] = useState<string | null>(null);
   const [provenance, setProvenance] = useState<ProvenanceAssessment>(
@@ -155,6 +180,7 @@ export function ViewerPage() {
     let cancelled = false;
     setJob(null);
     setMeasurements(null);
+    setEvaluation(null);
     setState((prev) => ({ ...prev, segVolume: null }));
 
     if (!effectiveJobId) {
@@ -193,6 +219,7 @@ export function ViewerPage() {
         if (cancelled) return;
         assessment = assessResultProvenance(result, { caseId: caseId!, jobId });
         setMeasurements(result.measurements ?? null);
+        setEvaluation(result.evaluation ?? null);
       } catch (err) {
         if (!cancelled) {
           setProvenance(invalidResult([`The inference result could not be loaded (${describeError(err)}).`]));
@@ -231,8 +258,11 @@ export function ViewerPage() {
       // rendered with the last one's voxels while its own are loading.
       setState((prev) => ({ ...prev, status: "loading", mriVolume: null }));
       try {
-        const volume = await loadNiftiFromUrl(caseId!, state.modality);
+        const volume = volumeCacheRef.current.caseId === caseId && volumeCacheRef.current.volumes[state.modality]
+          ? volumeCacheRef.current.volumes[state.modality]!
+          : await loadNiftiFromUrl(caseId!, state.modality);
         if (!cancelled) {
+          cacheVolume(caseId!, state.modality, volume);
           const slices = computeSlices(volume, computeDisplayOrientation(volume.affine));
           setState((prev) => ({
             ...prev,
@@ -258,7 +288,23 @@ export function ViewerPage() {
 
     loadMRI();
     return () => { cancelled = true; };
-  }, [caseId, state.modality]);
+  }, [caseId, state.modality, cacheVolume]);
+
+  // The 3D viewer renders from any of the four modalities (and their fusion)
+  // and previews all four, so load the rest of this case's MRI when it opens.
+  useEffect(() => {
+    if (!caseId || !state.show3D) return;
+    let cancelled = false;
+    for (const modality of MODALITIES) {
+      const { volumes, failed } = volumeCacheRef.current;
+      if (volumes[modality] || failed[modality] || modality === state.modality) continue;
+      loadNiftiFromUrl(caseId, modality).then(
+        (volume) => !cancelled && cacheVolume(caseId, modality, volume),
+        () => !cancelled && cacheVolume(caseId, modality, null),
+      );
+    }
+    return () => { cancelled = true; };
+  }, [caseId, state.show3D, state.modality, cacheVolume]);
 
   const handleModalityChange = useCallback((modality: Modality) => {
     setState((prev) => ({ ...prev, modality, mriVolume: null }));
@@ -587,9 +633,16 @@ export function ViewerPage() {
             {state.show3D && (
               <div data-viewer-3d>
               <Tumor3DViewer
+                caseId={caseId}
                 segVolume={displayedSegVolume}
                 mriVolume={state.mriVolume}
-                regionVisibility={state.regionVisibility}
+                modalityVolumes={caseVolumes.volumes}
+                failedModalities={caseVolumes.failed}
+                segmentationKind={provenance.kind}
+                evaluation={displayedSegVolume ? evaluation : null}
+                slices={state.slices}
+                orientation={orientation}
+                onSliceChange={handleSliceChange}
                 loading={provenance.kind === "loading" && displayedSegVolume === null}
                 error={
                   displayedSegVolume !== null || provenance.kind === "loading"
@@ -602,7 +655,6 @@ export function ViewerPage() {
                 }
                 onClose={handleToggle3D}
                 modality={state.modality}
-                onModalityChange={handleModalityChange}
               />
               </div>
             )}
