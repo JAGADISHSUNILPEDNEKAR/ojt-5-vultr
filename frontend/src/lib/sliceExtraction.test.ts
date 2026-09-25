@@ -165,12 +165,13 @@ describe("compositeSlice", () => {
 
   it("blends segmentation color when overlay is on", () => {
     const gray = new Uint8Array([128]);
-    const seg = new Float32Array([2]); // ED label (amber)
+    const seg = new Float32Array([2]); // ED label (violet)
     const result = compositeSlice(gray, seg, 1, 1, { 1: true, 2: true, 4: true }, 0.5, true);
-    // Should be blended: ED amber = [244, 201, 93] at opacity × 0.55 weight.
-    // Even with reduced weight, the warm fill shifts R up and B down.
-    expect(result.data[0]).toBeGreaterThanOrEqual(128); // R: amber pushes up
-    expect(result.data[2]).toBeLessThan(128);           // B: amber pulls down
+    // Should be blended: ED violet = [198, 120, 216] at opacity × 0.55 weight.
+    // Even with reduced weight, the fill shifts R and B up and G down.
+    expect(result.data[0]).toBeGreaterThan(128); // R: violet pushes up
+    expect(result.data[1]).toBeLessThan(128);    // G: violet pulls down
+    expect(result.data[2]).toBeGreaterThan(128); // B: violet pushes up
   });
 
   it("respects region visibility", () => {

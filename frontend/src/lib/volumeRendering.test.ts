@@ -1,12 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import type { NiftiVolume } from "../types/viewer";
-import { generateMeshForLabel, smoothMesh } from "./meshGeneration";
+import { generateMeshForLabel, generateMeshForLabelSet, smoothMesh } from "./meshGeneration";
 import {
   bratsRegionVolumes,
+  FUSION_WEIGHTS,
+  fuseModalities,
+  GRADIENT_ENCODING_MAX,
+  labelBoundingBox,
+  labelCentroid,
+  normalizeModality,
+  packLabels,
   prepareVolumeForRendering,
   textureToWorldMatrix,
+  voxelBoxWorldCorners,
 } from "./volumeRendering";
+import { fitDistance, type Vec3 } from "./cameraFraming";
+import { REGION_SCHEMES, labelMask } from "./tumorRegions";
 
 function volume(
   n: number,
@@ -104,5 +114,161 @@ describe("smoothMesh", () => {
     const copy = Float32Array.from(sphere.vertices);
     smoothMesh(sphere);
     expect(sphere.vertices).toEqual(copy);
+  });
+});
+
+describe("prepareVolumeForRendering geometry", () => {
+  it("bounds the tissue voxels exactly, from this volume's data", () => {
+    const vol = volume(12, (x, y, z) => (x >= 3 && x <= 8 && y >= 2 && y <= 5 && z >= 4 && z <= 10 ? 50 : 0));
+    const prepared = prepareVolumeForRendering(vol)!;
+    expect(prepared.tissueBox).toEqual({ min: [3, 2, 4], max: [8, 5, 10] });
+  });
+
+  it("encodes the intensity gradient direction and magnitude", () => {
+    // Intensity ramps along +x only: gradient points +x with constant magnitude.
+    const vol = volume(10, (x) => 10 + x * 10);
+    const p = prepareVolumeForRendering(vol, { lowPct: 0, highPct: 1 })!;
+    const i = (5 + 5 * 10 + 5 * 100) * 4;
+    const [r, g, b, a] = [p.gradient[i]!, p.gradient[i + 1]!, p.gradient[i + 2]!, p.gradient[i + 3]!];
+    expect(r).toBeGreaterThan(160); // +x
+    expect(Math.abs(g - 128)).toBeLessThanOrEqual(1);
+    expect(Math.abs(b - 128)).toBeLessThanOrEqual(1);
+    // Decoded |∇| ≈ window step per mm (1/9 of the 0..1 range per voxel).
+    const decoded = (a / 255) ** 2 * GRADIENT_ENCODING_MAX;
+    expect(decoded).toBeGreaterThan(0.08);
+    expect(decoded).toBeLessThan(0.13);
+  });
+
+  it("measures gradients per millimetre on anisotropic grids", () => {
+    const fill = (x: number) => 10 + x * 10;
+    const iso = prepareVolumeForRendering(volume(10, fill), { lowPct: 0, highPct: 1 })!;
+    const aniso = prepareVolumeForRendering({ ...volume(10, fill), spacing: [2, 1, 1] }, { lowPct: 0, highPct: 1 })!;
+    const i = (5 + 5 * 10 + 5 * 100) * 4 + 3;
+    expect(aniso.gradient[i]!).toBeLessThan(iso.gradient[i]!);
+  });
+});
+
+describe("fuseModalities", () => {
+  it("uses documented equal weights", () => {
+    expect(Object.values(FUSION_WEIGHTS)).toEqual([0.25, 0.25, 0.25, 0.25]);
+  });
+
+  it("averages windowed modalities voxel by voxel and keeps background at 0", () => {
+    const a = normalizeModality(volume(4, (x) => (x === 0 ? 0 : x)), { lowPct: 0, highPct: 1 })!;
+    const b = normalizeModality(volume(4, (x) => (x === 0 ? 0 : 4 - x)), { lowPct: 0, highPct: 1 })!;
+    const fused = fuseModalities([
+      { modality: "t1", volume: a },
+      { modality: "t2", volume: b },
+    ])!;
+    expect(fused.values[0]).toBe(0);
+    for (const x of [1, 2, 3]) expect(fused.values[x]).toBeCloseTo((a.values[x]! + b.values[x]!) / 2, 6);
+  });
+
+  it("averages only modalities that contain tissue at a voxel", () => {
+    const a = normalizeModality(volume(4, (x) => (x === 0 ? 0 : 7)), { lowPct: 0, highPct: 1 })!;
+    const b = normalizeModality(volume(4, (x) => (x <= 1 ? 0 : 7)), { lowPct: 0, highPct: 1 })!;
+    const fused = fuseModalities([
+      { modality: "t1", volume: a },
+      { modality: "flair", volume: b },
+    ])!;
+    expect(fused.values[1]).toBeCloseTo(a.values[1]!, 6);
+  });
+});
+
+describe("segmentation helpers", () => {
+  const seg = volume(10, (x, y, z) => (x >= 2 && x <= 4 && y === 5 && z >= 1 && z <= 2 ? 2 : x === 7 && y === 7 && z === 7 ? 4 : 0));
+
+  it("bounds and centres label sets on the voxel grid", () => {
+    expect(labelBoundingBox(seg, [2])).toEqual({ min: [2, 5, 1], max: [4, 5, 2] });
+    expect(labelBoundingBox(seg, [1, 2, 4])).toEqual({ min: [2, 5, 1], max: [7, 7, 7] });
+    expect(labelBoundingBox(seg, [1])).toBeNull();
+    expect(labelCentroid(seg, [2])).toEqual([3, 5, 1.5]);
+    expect(labelCentroid(seg, [1])).toBeNull();
+  });
+
+  it("packs labels unchanged for the GPU", () => {
+    const packed = packLabels(seg);
+    expect(packed[2 + 5 * 10 + 1 * 100]).toBe(2);
+    expect(packed[7 + 7 * 10 + 7 * 100]).toBe(4);
+  });
+
+  it("places voxel-box corners with the volume's affine", () => {
+    const affine = [-1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1];
+    const corners = voxelBoxWorldCorners({ affine: new Float64Array(affine), shape: [10, 10, 10] }, { min: [0, 0, 0], max: [3, 3, 3] });
+    const xs = corners.map((c) => c[0]);
+    const zs = corners.map((c) => c[2]);
+    expect(Math.min(...xs)).toBeCloseTo(96.5);
+    expect(Math.max(...xs)).toBeCloseTo(100.5);
+    expect(Math.min(...zs)).toBeCloseTo(-1);
+    expect(Math.max(...zs)).toBeCloseTo(7);
+  });
+});
+
+describe("nested tumor regions", () => {
+  it("defines WT ⊇ TC ⊇ ET and the stored labels from BraTS labels only", () => {
+    const [wt, tc, et] = REGION_SCHEMES.brats.regions;
+    expect(wt.labels).toEqual([1, 2, 4]);
+    expect(tc.labels).toEqual([1, 4]);
+    expect(et.labels).toEqual([4]);
+    expect(REGION_SCHEMES.labels.regions.map((r) => r.labels)).toEqual([[2], [1], [4]]);
+    expect(labelMask([1, 4])).toBe(0b10010);
+  });
+
+  it("builds a whole-tumor surface around exactly the union of labels", () => {
+    // Two touching slabs: label 2 at x∈[2,4], label 4 at x∈[5,6].
+    const seg = volume(12, (x, y, z) => (y >= 3 && y <= 8 && z >= 3 && z <= 8 ? (x >= 2 && x <= 4 ? 2 : x >= 5 && x <= 6 ? 4 : 0) : 0));
+    const wt = generateMeshForLabelSet(seg, [1, 2, 4], 0)!;
+    let min = Infinity, max = -Infinity;
+    for (let i = 0; i < wt.vertices.length; i += 3) {
+      min = Math.min(min, wt.vertices[i]!);
+      max = Math.max(max, wt.vertices[i]!);
+    }
+    // Marching cubes at the 0.5 level: half a voxel outside the outer voxel centres.
+    expect(min).toBeCloseTo(1.5);
+    expect(max).toBeCloseTo(6.5);
+    expect(generateMeshForLabelSet(seg, [1], 0)).toBeNull();
+  });
+});
+
+describe("fitDistance", () => {
+  const box: Vec3[] = [];
+  for (let c = 0; c < 8; c++) box.push([c & 1 ? 70 : -70, c & 2 ? 60 : -60, c & 4 ? 85 : -85]);
+
+  function projected(dist: number, dir: Vec3, fov: number, aspect: number) {
+    const len = Math.hypot(...dir);
+    const back: Vec3 = [dir[0] / len, dir[1] / len, dir[2] / len];
+    const right = (() => {
+      const r: Vec3 = [back[2], 0, -back[0]];
+      const l = Math.hypot(...r);
+      return [r[0] / l, r[1] / l, r[2] / l] as Vec3;
+    })();
+    const up: Vec3 = [
+      back[1] * right[2] - back[2] * right[1],
+      back[2] * right[0] - back[0] * right[2],
+      back[0] * right[1] - back[1] * right[0],
+    ];
+    const t = Math.tan((fov * Math.PI) / 360);
+    return box.map((p) => {
+      const depth = dist - (p[0] * back[0] + p[1] * back[1] + p[2] * back[2]);
+      return [
+        (p[0] * right[0] + p[1] * right[1] + p[2] * right[2]) / (depth * t * aspect),
+        (p[0] * up[0] + p[1] * up[1] + p[2] * up[2]) / (depth * t),
+      ];
+    });
+  }
+
+  it("keeps every corner inside the viewport and touches its margin", () => {
+    const dir: Vec3 = [1, 0.3, 0.22];
+    const d = fitDistance(box, dir, [0, 1, 0], 30, 1.6, 0.05);
+    const ndc = projected(d, dir, 30, 1.6);
+    const extent = Math.max(...ndc.flat().map(Math.abs));
+    expect(extent).toBeLessThanOrEqual(0.9 + 1e-6);
+    expect(extent).toBeGreaterThan(0.89);
+  });
+
+  it("frames tighter than the bounding sphere", () => {
+    const d = fitDistance(box, [1, 0, 0], [0, 1, 0], 30, 1.6, 0);
+    const radius = Math.hypot(70, 60, 85);
+    expect(d).toBeLessThan(radius / Math.sin((15 * Math.PI) / 180));
   });
 });

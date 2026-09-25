@@ -1,21 +1,13 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import * as THREE from "three";
 
-// Mock Three.js / React Three Fiber / Drei since jsdom has no WebGL
+// jsdom has no WebGL: the canvas is replaced by a probe. Rendering itself is
+// covered by the volumeRendering / meshGeneration / cameraFraming unit tests.
 vi.mock("@react-three/fiber", () => ({
-  Canvas: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="three-canvas">{children}</div>
-  ),
+  Canvas: () => <div data-testid="three-canvas" />,
   useFrame: vi.fn(),
-  useThree: () => ({
-    camera: {
-      position: { copy: vi.fn() },
-      lookAt: vi.fn(),
-      updateProjectionMatrix: vi.fn(),
-    },
-  }),
+  useThree: () => ({ camera: {}, size: { width: 1, height: 1 }, invalidate: vi.fn() }),
 }));
 
 vi.mock("@react-three/drei", () => ({
@@ -24,435 +16,269 @@ vi.mock("@react-three/drei", () => ({
   GizmoViewport: () => null,
 }));
 
-import {
-  Tumor3DViewer,
-  BRATS_LABEL_TO_REGION,
-  REGION_TO_BRATS_LABEL,
-  ORDERED_REGIONS,
-} from "./Tumor3DViewer";
-import type { NiftiVolume } from "../../types/viewer";
-import { BRATS_LABELS, defaultRegionVisibility } from "../../types/viewer";
+import { Tumor3DViewer, DISPLAY_PRESETS, sourceDescription } from "./Tumor3DViewer";
+import type { Modality, NiftiVolume } from "../../types/viewer";
+import { BRATS_LABELS } from "../../types/viewer";
+import type { EvaluationInfo } from "../../types/api";
 
-/** Helper to create a synthetic volume containing specified BraTS labels */
-function createSyntheticSegVolume(labels: number[] = [1, 2, 4], size = 10): NiftiVolume {
+const IDENTITY = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+/** Segmentation with disjoint cubes: ED 3³ = 27, ET 3³ = 27, NCR 2³ = 8 voxels. */
+function segVolume(labels: number[] = [1, 2, 4], size = 10, spacing: [number, number, number] = [1, 1, 1]): NiftiVolume {
   const data = new Float32Array(size * size * size);
-
-  if (labels.includes(BRATS_LABELS.ED)) {
-    for (let x = 1; x <= 3; x++) {
-      for (let y = 1; y <= 3; y++) {
-        for (let z = 1; z <= 3; z++) {
-          data[x + y * size + z * size * size] = BRATS_LABELS.ED;
-        }
-      }
-    }
-  }
-
-  if (labels.includes(BRATS_LABELS.ET)) {
-    for (let x = 4; x <= 6; x++) {
-      for (let y = 4; y <= 6; y++) {
-        for (let z = 4; z <= 6; z++) {
-          data[x + y * size + z * size * size] = BRATS_LABELS.ET;
-        }
-      }
-    }
-  }
-
-  if (labels.includes(BRATS_LABELS.NCR)) {
-    for (let x = 7; x <= 8; x++) {
-      for (let y = 7; y <= 8; y++) {
-        for (let z = 7; z <= 8; z++) {
-          data[x + y * size + z * size * size] = BRATS_LABELS.NCR;
-        }
-      }
-    }
-  }
-
-  return {
-    data,
-    shape: [size, size, size],
-    affine: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
-    spacing: [1, 1, 1],
+  const fill = (label: number, from: number, to: number) => {
+    if (!labels.includes(label)) return;
+    for (let x = from; x <= to; x++)
+      for (let y = from; y <= to; y++)
+        for (let z = from; z <= to; z++) data[x + y * size + z * size * size] = label;
   };
+  fill(BRATS_LABELS.ED, 1, 3);
+  fill(BRATS_LABELS.ET, 4, 6);
+  fill(BRATS_LABELS.NCR, 7, 8);
+  return { data, shape: [size, size, size], affine: IDENTITY, spacing };
 }
 
-/** Helper to create a synthetic, skull-stripped MRI volume with a solid tissue region. */
-function createSyntheticMriVolume(size = 12): NiftiVolume {
+/** Skull-stripped MRI stand-in on the same 10³ grid: a tissue ball. */
+function mriVolume(value = 600, size = 10): NiftiVolume {
   const data = new Float32Array(size * size * size);
-  const r = size / 2 - 1;
   const c = size / 2;
-  for (let z = 0; z < size; z++) {
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const dx = x - c, dy = y - c, dz = z - c;
-        if (dx * dx + dy * dy + dz * dz <= r * r) {
-          data[x + y * size + z * size * size] = 600;
-        }
-      }
-    }
-  }
-  return {
-    data,
-    shape: [size, size, size],
-    affine: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
-    spacing: [1, 1, 1],
-  };
+  for (let z = 0; z < size; z++)
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++)
+        if ((x - c) ** 2 + (y - c) ** 2 + (z - c) ** 2 <= (c - 1) ** 2)
+          data[x + y * size + z * size * size] = value + x;
+  return { data, shape: [size, size, size], affine: IDENTITY, spacing: [1, 1, 1] };
 }
 
-describe("Tumor3DViewer mappings and types", () => {
-  it("maps BraTS labels to region identifiers correctly", () => {
-    expect(BRATS_LABEL_TO_REGION[BRATS_LABELS.ED]).toBe("edema");
-    expect(BRATS_LABEL_TO_REGION[BRATS_LABELS.ET]).toBe("enhancing");
-    expect(BRATS_LABEL_TO_REGION[BRATS_LABELS.NCR]).toBe("core");
+function allModalities(): Record<Modality, NiftiVolume> {
+  return { t1: mriVolume(100), t1ce: mriVolume(200), t2: mriVolume(300), flair: mriVolume(400) };
+}
 
-    expect(REGION_TO_BRATS_LABEL["edema"]).toBe(BRATS_LABELS.ED);
-    expect(REGION_TO_BRATS_LABEL["enhancing"]).toBe(BRATS_LABELS.ET);
-    expect(REGION_TO_BRATS_LABEL["core"]).toBe(BRATS_LABELS.NCR);
-  });
+const onClose = vi.fn();
 
-  it("maintains the required ordered sub-regions", () => {
-    expect(ORDERED_REGIONS).toEqual(["edema", "enhancing", "core"]);
-  });
-});
+function renderViewer(props: Partial<Parameters<typeof Tumor3DViewer>[0]> = {}) {
+  return render(
+    <Tumor3DViewer
+      segVolume={segVolume()}
+      mriVolume={null}
+      loading={false}
+      error={null}
+      onClose={onClose}
+      {...props}
+    />,
+  );
+}
 
-describe("Tumor3DViewer interactive controls", () => {
-  const onCloseMock = vi.fn();
+beforeEach(() => vi.clearAllMocks());
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("renders the 3D viewer header and mode buttons", () => {
-    const vol = createSyntheticSegVolume([1, 2, 4]);
-    render(
-      <Tumor3DViewer
-        segVolume={vol}
-        mriVolume={null}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
-
-    expect(screen.getByText("3D Segmentation Mesh")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "ALL" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "SEPARATE" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "RESET" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /toggle auto-rotation/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Close 3D viewer" })).toBeInTheDocument();
-  });
-
-  it("renders interactive legend buttons for EDEMA, ENHANCING TUMOR, and TUMOR CORE", () => {
-    const vol = createSyntheticSegVolume([1, 2, 4]);
-    render(
-      <Tumor3DViewer
-        segVolume={vol}
-        mriVolume={null}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
-
-    expect(screen.getByRole("button", { name: /edema/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /enhancing tumor/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /tumor core/i })).toBeInTheDocument();
-  });
-
-  it("toggles isolate-edema on clicking EDEMA legend button and returns to ALL on second click", async () => {
+describe("Tumor3DViewer layout and navigation", () => {
+  it("renders the workspace header and closes via the back button and Escape", async () => {
     const user = userEvent.setup();
-    const vol = createSyntheticSegVolume([1, 2, 4]);
-    render(
-      <Tumor3DViewer
-        segVolume={vol}
-        mriVolume={null}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
-
-    const edemaBtn = screen.getByRole("button", { name: /edema/i });
-    expect(edemaBtn).toHaveAttribute("aria-pressed", "false");
-    expect(within(edemaBtn).queryByText("ISOLATED")).not.toBeInTheDocument();
-
-    // Click to isolate edema
-    await user.click(edemaBtn);
-    expect(edemaBtn).toHaveAttribute("aria-pressed", "true");
-    expect(within(edemaBtn).getByText("ISOLATED")).toBeInTheDocument();
-
-    // Click again to return to ALL mode
-    await user.click(edemaBtn);
-    expect(edemaBtn).toHaveAttribute("aria-pressed", "false");
-    expect(within(edemaBtn).queryByText("ISOLATED")).not.toBeInTheDocument();
-  });
-
-  it("isolates enhancing tumor and tumor core on their respective button clicks", async () => {
-    const user = userEvent.setup();
-    const vol = createSyntheticSegVolume([1, 2, 4]);
-    render(
-      <Tumor3DViewer
-        segVolume={vol}
-        mriVolume={null}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
-
-    const enhancingBtn = screen.getByRole("button", { name: /enhancing tumor/i });
-    const coreBtn = screen.getByRole("button", { name: /tumor core/i });
-
-    // Isolate enhancing
-    await user.click(enhancingBtn);
-    expect(enhancingBtn).toHaveAttribute("aria-pressed", "true");
-    expect(within(enhancingBtn).getByText("ISOLATED")).toBeInTheDocument();
-    expect(coreBtn).toHaveAttribute("aria-pressed", "false");
-
-    // Switch to core
-    await user.click(coreBtn);
-    expect(coreBtn).toHaveAttribute("aria-pressed", "true");
-    expect(within(coreBtn).getByText("ISOLATED")).toBeInTheDocument();
-    expect(enhancingBtn).toHaveAttribute("aria-pressed", "false");
-  });
-
-  it("activates SEPARATE mode and switches back via ALL button", async () => {
-    const user = userEvent.setup();
-    const vol = createSyntheticSegVolume([1, 2, 4]);
-    render(
-      <Tumor3DViewer
-        segVolume={vol}
-        mriVolume={null}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
-
-    const allBtn = screen.getByRole("button", { name: "ALL" });
-    const separateBtn = screen.getByRole("button", { name: "SEPARATE" });
-
-    expect(allBtn).toHaveAttribute("aria-pressed", "true");
-    expect(separateBtn).toHaveAttribute("aria-pressed", "false");
-
-    // Activate SEPARATE
-    await user.click(separateBtn);
-    expect(separateBtn).toHaveAttribute("aria-pressed", "true");
-    expect(allBtn).toHaveAttribute("aria-pressed", "false");
-
-    // Return to ALL
-    await user.click(allBtn);
-    expect(allBtn).toHaveAttribute("aria-pressed", "true");
-    expect(separateBtn).toHaveAttribute("aria-pressed", "false");
-  });
-
-  it("resets visualization mode, auto-rotation, and isolation on RESET button click", async () => {
-    const user = userEvent.setup();
-    const vol = createSyntheticSegVolume([1, 2, 4]);
-    render(
-      <Tumor3DViewer
-        segVolume={vol}
-        mriVolume={null}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
-
-    const edemaBtn = screen.getByRole("button", { name: /edema/i });
-    const rotateBtn = screen.getByRole("button", { name: /toggle auto-rotation/i });
-    const resetBtn = screen.getByRole("button", { name: "RESET" });
-
-    // Change state: isolate edema and stop rotation
-    await user.click(edemaBtn);
-    expect(edemaBtn).toHaveAttribute("aria-pressed", "true");
-
-    await user.click(rotateBtn);
-    expect(screen.getByText("Rotate")).toBeInTheDocument();
-
-    // Click RESET
-    await user.click(resetBtn);
-
-    // Verified restored state
-    expect(screen.getByRole("button", { name: "ALL" })).toHaveAttribute("aria-pressed", "true");
-    expect(edemaBtn).toHaveAttribute("aria-pressed", "false");
-    expect(within(edemaBtn).queryByText("ISOLATED")).not.toBeInTheDocument();
-    expect(screen.getByText("Stop")).toBeInTheDocument(); // auto-rotate resumed
-  });
-
-  it("calls onClose when close button is clicked", async () => {
-    const user = userEvent.setup();
-    const vol = createSyntheticSegVolume([1, 2, 4]);
-    render(
-      <Tumor3DViewer
-        segVolume={vol}
-        mriVolume={null}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
-
+    renderViewer();
+    expect(screen.getByRole("dialog", { name: /3d tumor viewer/i })).toBeInTheDocument();
+    expect(screen.getByText("3D Segmentation")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Close 3D viewer" }));
-    expect(onCloseMock).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it("disables region legend button if that region is not present in segmentation", () => {
-    // Only contains edema (label 2), missing ET (4) and NCR (1)
-    const vol = createSyntheticSegVolume([2]);
-    render(
-      <Tumor3DViewer
-        segVolume={vol}
-        mriVolume={null}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
-
-    const edemaBtn = screen.getByRole("button", { name: /edema/i });
-    const enhancingBtn = screen.getByRole("button", { name: /enhancing tumor/i });
-    const coreBtn = screen.getByRole("button", { name: /tumor core/i });
-
-    expect(edemaBtn).not.toBeDisabled();
-    expect(enhancingBtn).toBeDisabled();
-    expect(coreBtn).toBeDisabled();
-  });
-});
-
-describe("Tumor3DViewer patient brain mesh integration", () => {
-  const onCloseMock = vi.fn();
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("renders normally when a real MRI volume is supplied for brain surface extraction", () => {
-    const segVol = createSyntheticSegVolume([1, 2, 4]);
-    const mriVol = createSyntheticMriVolume();
-    render(
-      <Tumor3DViewer
-        segVolume={segVol}
-        mriVolume={mriVol}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
-
-    // Extracting and rendering the patient's own brain surface should not
-    // change any of the surrounding UI — header, mode controls, and legend
-    // all still render the same as with the static template fallback.
-    expect(screen.getByText("3D Segmentation Mesh")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "ALL" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /edema/i })).toBeInTheDocument();
-  });
-
-  it("falls back gracefully with no mriVolume (static template path)", () => {
-    const segVol = createSyntheticSegVolume([1, 2, 4]);
-    render(
-      <Tumor3DViewer
-        segVolume={segVol}
-        mriVolume={null}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
-
-    expect(screen.getByText("3D Segmentation Mesh")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "ALL" })).toBeInTheDocument();
-  });
-
-  it("falls back gracefully when the MRI volume yields no brain tissue (all-background)", () => {
-    const segVol = createSyntheticSegVolume([1, 2, 4]);
-    const emptyMriVol: NiftiVolume = {
-      data: new Float32Array(8 * 8 * 8),
-      shape: [8, 8, 8],
-      affine: new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
-      spacing: [1, 1, 1],
-    };
-    render(
-      <Tumor3DViewer
-        segVolume={segVol}
-        mriVolume={emptyMriVol}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
-
-    // generateBrainMesh returns null for an empty volume; the viewer should
-    // still render using the static template rather than crashing.
-    expect(screen.getByText("3D Segmentation Mesh")).toBeInTheDocument();
-  });
-
-  it("still supports sub-region isolation with a patient-derived brain surface", async () => {
+  it("toggles auto-rotation and resets the view", async () => {
     const user = userEvent.setup();
-    const segVol = createSyntheticSegVolume([1, 2, 4]);
-    const mriVol = createSyntheticMriVolume();
-    render(
-      <Tumor3DViewer
-        segVolume={segVol}
-        mriVolume={mriVol}
-        regionVisibility={defaultRegionVisibility()}
-        loading={false}
-        error={null}
-        onClose={onCloseMock}
-      />,
-    );
+    renderViewer();
+    const rotate = screen.getByRole("button", { name: /toggle auto-rotation/i });
+    expect(rotate).toHaveAttribute("aria-pressed", "false");
+    await user.click(rotate);
+    expect(rotate).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Reset view" }));
+    expect(rotate).toHaveAttribute("aria-pressed", "false");
+  });
 
-    const edemaBtn = screen.getByRole("button", { name: /edema/i });
-    await user.click(edemaBtn);
-    expect(edemaBtn).toHaveAttribute("aria-pressed", "true");
-    expect(within(edemaBtn).getByText("ISOLATED")).toBeInTheDocument();
+  it("shows the case id and how many modalities are loaded", () => {
+    renderViewer({ caseId: "case-123", modalityVolumes: { flair: mriVolume() } });
+    expect(screen.getByText("case-123")).toBeInTheDocument();
+    expect(screen.getByText(/1\/4 MRI modalities loaded/)).toBeInTheDocument();
   });
 });
 
-describe("Geometry Separation Logic", () => {
-  it("computes non-zero separation directions and scales with lesion bounds", () => {
-    // Test the vector calculation logic directly
-    const lesionCentroid = new THREE.Vector3(5, 5, 5);
-    const lesionSize = 10;
+describe("Tumor3DViewer data provenance", () => {
+  it("describes single-modality and fused sources explicitly", () => {
+    expect(sourceDescription("flair")).toBe("Brain rendered from patient FLAIR voxels");
+    expect(sourceDescription("fused")).toBe("Brain rendered from patient T1 + T1ce + T2 + FLAIR voxels");
+  });
 
-    const edemaCentroid = new THREE.Vector3(2, 2, 2);
-    const enhancingCentroid = new THREE.Vector3(5, 5, 5); // degenerate / concentric
-    const coreCentroid = new THREE.Vector3(7, 8, 9);
+  it("labels the brain as patient MRI and the tumor as the model prediction", () => {
+    renderViewer({ mriVolume: mriVolume(), modality: "t2", segmentationKind: "real" });
+    const provenance = screen.getByTestId("provenance");
+    expect(provenance).toHaveTextContent("Brain: Patient MRI · T2");
+    expect(provenance).toHaveTextContent("Segmentation: Model prediction");
+    expect(provenance).toHaveTextContent("Brain rendered from patient T2 voxels");
+  });
 
-    const fallbackEdema = new THREE.Vector3(0.05, 0.95, 0.30).normalize();
-    const fallbackEnhancing = new THREE.Vector3(0.90, 0.32, -0.30).normalize();
+  it("labels synthetic segmentations as such", () => {
+    renderViewer({ segmentationKind: "synthetic" });
+    expect(screen.getByTestId("provenance")).toHaveTextContent("Synthetic (mock) output");
+  });
 
-    // Edema has distinct centroid from lesion
-    const edemaDiff = edemaCentroid.clone().sub(lesionCentroid);
-    expect(edemaDiff.length()).toBeGreaterThan(0.05 * lesionSize);
-    const edemaDir = edemaDiff.normalize().lerp(fallbackEdema, 0.25).normalize();
-    const edemaOffset = edemaDir.clone().multiplyScalar(lesionSize * 0.60);
-    expect(edemaOffset.length()).toBeCloseTo(lesionSize * 0.60, 4);
+  it("switches the rendered source from a thumbnail and from the MRI source menu", async () => {
+    const user = userEvent.setup();
+    renderViewer({ mriVolume: mriVolume(), modality: "flair", modalityVolumes: allModalities() });
+    await user.click(screen.getByRole("button", { name: "Render brain from T1ce" }));
+    expect(screen.getByTestId("provenance")).toHaveTextContent("Brain rendered from patient T1ce voxels");
+    expect(screen.getByRole("button", { name: "Render brain from T1ce" })).toHaveAttribute("aria-pressed", "true");
 
-    // Enhancing is concentric with lesion centroid, should use fallback smoothly
-    const enhDiff = enhancingCentroid.clone().sub(lesionCentroid);
-    expect(enhDiff.length()).toBeLessThanOrEqual(0.05 * lesionSize);
-    const enhDir = fallbackEnhancing.clone();
-    const enhOffset = enhDir.clone().multiplyScalar(lesionSize * 0.40);
-    expect(enhOffset.length()).toBeCloseTo(lesionSize * 0.40, 4);
+    await user.selectOptions(screen.getByLabelText("MRI source for brain rendering"), "fused");
+    expect(screen.getByTestId("provenance")).toHaveTextContent(
+      "Brain rendered from patient T1 + T1ce + T2 + FLAIR voxels",
+    );
+  });
 
-    // Core has distinct centroid
-    const coreDiff = coreCentroid.clone().sub(lesionCentroid);
-    expect(coreDiff.length()).toBeGreaterThan(0.05 * lesionSize);
+  it("keeps fusion unavailable until all four modalities are loaded", () => {
+    renderViewer({ mriVolume: mriVolume(), modality: "flair", modalityVolumes: { flair: mriVolume() } });
+    expect(screen.getByRole("button", { name: /all four modalities fused/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Render brain from T1" })).toBeDisabled();
+  });
 
-    // Proportional scaling check
-    const largerLesionSize = 20;
-    const largerEdemaOffset = edemaDir.clone().multiplyScalar(largerLesionSize * 0.60);
-    expect(largerEdemaOffset.length()).toBeCloseTo(edemaOffset.length() * 2, 4);
+  it("prepares the selected MRI from its voxels and reports its grid", async () => {
+    renderViewer({ mriVolume: mriVolume(), modality: "flair" });
+    await waitFor(() =>
+      expect(screen.getByText(/Brain rendered from patient FLAIR voxels · 10×10×10/)).toBeInTheDocument(),
+    );
+  });
+
+  it("hides the brain rather than misplacing the tumor when grids differ", async () => {
+    const other = { ...mriVolume(), affine: new Float64Array([2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) };
+    renderViewer({ mriVolume: other, modality: "flair" });
+    expect(await screen.findAllByText(/Brain hidden — Segmentation affine/)).not.toHaveLength(0);
+  });
+});
+
+describe("Tumor3DViewer segmentation regions", () => {
+  it("shows nested BraTS regions by default and can switch to the stored labels", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    expect(screen.getByRole("button", { name: /Whole tumor \(WT\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Tumor core \(TC\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Enhancing tumor \(ET\)/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "ED · NCR · ET" }));
+    expect(screen.getByRole("button", { name: /Edema \(ED\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Necrotic core \(NCR\)/ })).toBeInTheDocument();
+  });
+
+  it("disables regions that the segmentation does not contain", () => {
+    renderViewer({ segVolume: segVolume([BRATS_LABELS.ED]) });
+    expect(screen.getByRole("button", { name: /Whole tumor \(WT\)/ })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: /Tumor core \(TC\)/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Enhancing tumor \(ET\)/ })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Show Tumor core" })).toBeDisabled();
+  });
+
+  it("isolates a region and returns to all regions on a second click", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    const et = screen.getByRole("button", { name: /Enhancing tumor \(ET\)/ });
+    await user.click(et);
+    expect(et).toHaveAttribute("aria-pressed", "true");
+    expect(within(et).getByText("Isolated")).toBeInTheDocument();
+    await user.click(et);
+    expect(et).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("controls visibility and opacity per region independently", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    const wtSwitch = screen.getByRole("switch", { name: "Show Whole tumor" });
+    await user.click(wtSwitch);
+    expect(wtSwitch).not.toBeChecked();
+    expect(screen.getByLabelText("Whole tumor opacity")).toBeDisabled();
+    expect(screen.getByLabelText("Tumor core opacity")).not.toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Tumor core opacity"), { target: { value: "0.33" } });
+    expect(screen.getByText("0.33")).toBeInTheDocument();
+  });
+});
+
+describe("Tumor3DViewer measurements", () => {
+  it("reports volumes from voxel counts × voxel spacing", () => {
+    // 2 × 1 × 1.5 mm = 3 mm³ per voxel. WT = 62 voxels, TC = 35, ET = 27.
+    renderViewer({ segVolume: segVolume([1, 2, 4], 10, [2, 1, 1.5]) });
+    const stats = screen.getByLabelText("Tumor volumes");
+    expect(stats).toHaveTextContent(`Whole tumor (WT)${((62 * 3) / 1000).toFixed(2)} cm³`);
+    expect(stats).toHaveTextContent(`Tumor core (TC)${((35 * 3) / 1000).toFixed(2)} cm³`);
+    expect(stats).toHaveTextContent(`Enhancing tumor (ET)${((27 * 3) / 1000).toFixed(2)} cm³`);
+  });
+
+  it("says ground truth is unavailable instead of showing a score", async () => {
+    const user = userEvent.setup();
+    renderViewer({ evaluation: null });
+    expect(screen.getByLabelText("Tumor volumes")).toHaveTextContent("Ground-truth comparison unavailable");
+    await user.click(screen.getByRole("tab", { name: "Measurements" }));
+    expect(screen.getByText(/Ground-truth comparison unavailable for this case/)).toBeInTheDocument();
+  });
+
+  it("shows Dice and HD95 only from the result's evaluation", async () => {
+    const user = userEvent.setup();
+    const evaluation: EvaluationInfo = {
+      available: true,
+      ground_truth_available: true,
+      per_class: [
+        { class_name: "NCR", label: 1, dice: { value: 0.81, both_empty: false }, hd95: { value_mm: 3.2, defined: true, reason: null } },
+        { class_name: "ED", label: 2, dice: { value: 0.87, both_empty: false }, hd95: { value_mm: 4.5, defined: true, reason: null } },
+        { class_name: "ET", label: 4, dice: { value: 0.79, both_empty: false }, hd95: null },
+      ],
+      mean_dice: null,
+      mean_hd95: null,
+    };
+    renderViewer({ evaluation });
+    expect(screen.getByLabelText("Tumor volumes")).toHaveTextContent("Dice (NCR / ED / ET)0.81 / 0.87 / 0.79");
+    await user.click(screen.getByRole("tab", { name: "Measurements" }));
+    expect(screen.getByText("0.870")).toBeInTheDocument();
+    expect(screen.getByText("4.50 mm")).toBeInTheDocument();
+  });
+
+  it("lists voxel counts per region in the measurements tab", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    await user.click(screen.getByRole("tab", { name: "Measurements" }));
+    const table = screen.getAllByRole("table")[0]!;
+    expect(within(table).getByText("62")).toBeInTheDocument(); // WT
+    expect(within(table).getByText("35")).toBeInTheDocument(); // TC
+  });
+});
+
+describe("Tumor3DViewer view options and presets", () => {
+  it("applies presets and marks the active one", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    const tumorOnly = screen.getByRole("button", { name: DISPLAY_PRESETS.tumor!.label });
+    await user.click(tumorOnly);
+    expect(tumorOnly).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("switch", { name: "Show brain" })).not.toBeChecked();
+
+    // Changing any setting leaves the preset.
+    await user.click(screen.getByRole("switch", { name: "Show brain" }));
+    expect(tumorOnly).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("drives the shared slice positions from the 3D panel", async () => {
+    const user = userEvent.setup();
+    const onSliceChange = vi.fn();
+    renderViewer({
+      slices: { axial: { index: 2, total: 10 }, coronal: { index: 3, total: 10 }, sagittal: { index: 4, total: 10 } },
+      onSliceChange,
+    });
+    await user.click(screen.getByRole("switch", { name: "Crosshair" }));
+    fireEvent.change(screen.getByLabelText("axial slice"), { target: { value: "6" } });
+    expect(onSliceChange).toHaveBeenCalledWith("axial", 6);
+
+    // Centre on the whole-tumor voxel centroid of the synthetic segmentation.
+    await user.click(screen.getByRole("button", { name: "Center slices on tumor" }));
+    expect(onSliceChange).toHaveBeenCalledWith("axial", 4);
+  });
+
+  it("explains an empty segmentation instead of drawing nothing", () => {
+    renderViewer({ segVolume: segVolume([]) });
+    expect(screen.getByText("The segmentation contains no tumor voxels to render.")).toBeInTheDocument();
   });
 });

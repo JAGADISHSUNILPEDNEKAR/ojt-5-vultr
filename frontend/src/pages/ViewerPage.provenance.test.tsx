@@ -42,12 +42,21 @@ vi.mock("../components/viewer/PlaneView", () => ({
   ),
 }));
 vi.mock("../components/viewer/Tumor3DViewer", () => ({
-  Tumor3DViewer: (props: { mriVolume: NiftiVolume | null; segVolume: NiftiVolume | null; error: string | null }) => (
+  Tumor3DViewer: (props: {
+    mriVolume: NiftiVolume | null;
+    segVolume: NiftiVolume | null;
+    error: string | null;
+    modalityVolumes?: Record<string, NiftiVolume>;
+  }) => (
     <div
       data-testid="viewer-3d"
       data-mri={tagOf(props.mriVolume)}
       data-seg={tagOf(props.segVolume)}
       data-error={props.error ?? ""}
+      data-modalities={Object.entries(props.modalityVolumes ?? {})
+        .map(([m, v]) => `${m}=${tagOf(v)}`)
+        .sort()
+        .join(",")}
     />
   ),
 }));
@@ -245,6 +254,27 @@ describe("modality selection", () => {
     fireEvent.change(screen.getByLabelText(/modality/i), { target: { value: "t2" } });
     await waitFor(() => expect(plane("axial").dataset.mri).toBe("case-A:t2"));
     expect(screen.getByTestId("viewer-3d").dataset.mri).toBe("case-A:t2");
+  });
+});
+
+describe("3D multi-modality loading", () => {
+  it("loads this case's other modalities when 3D opens and shares them with the viewer", async () => {
+    renderAt("/cases/case-A/viewer");
+    await waitFor(() => expect(plane("axial").dataset.mri).toBe("case-A:flair"));
+    expect(loadNiftiFromUrl).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /open 3d viewer/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId("viewer-3d").dataset.modalities).toBe(
+        "flair=case-A:flair,t1=case-A:t1,t1ce=case-A:t1ce,t2=case-A:t2",
+      ),
+    );
+
+    // Switching the 2D modality reuses the already-parsed volume (no refetch).
+    const calls = vi.mocked(loadNiftiFromUrl).mock.calls.length;
+    fireEvent.change(screen.getByLabelText(/modality/i), { target: { value: "t2" } });
+    await waitFor(() => expect(plane("axial").dataset.mri).toBe("case-A:t2"));
+    expect(vi.mocked(loadNiftiFromUrl).mock.calls.length).toBe(calls);
   });
 });
 
