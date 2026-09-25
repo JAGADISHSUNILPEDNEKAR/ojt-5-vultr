@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import numpy as np
 
-from tests.conftest import write_nifti
+from tests.conftest import authenticate, write_nifti
 
 REQUIRED = ("t1", "t1ce", "t2", "flair")
 
@@ -153,6 +153,7 @@ def test_case_size_limit(client, tmp_path: Path, monkeypatch, app) -> None:
 
     small_app = create_app()
     with TestClient(small_app) as limited:
+        authenticate(limited, email="limited@example.com")
         case_id = _create(limited)
         huge = write_nifti(tmp_path / "t1.nii.gz", shape=(80, 80, 80))
         response = _upload(limited, case_id, "t1", huge)

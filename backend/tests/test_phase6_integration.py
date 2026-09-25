@@ -27,7 +27,7 @@ torch = pytest.importorskip("torch")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.core.config import get_settings  # noqa: E402
-from tests.conftest import create_ready_case_files, wait_for_job  # noqa: E402
+from tests.conftest import authenticate, create_ready_case_files, wait_for_job  # noqa: E402
 from tests.phase6_helpers import small_config, write_synthetic_checkpoint  # noqa: E402
 
 CASE_SHAPE = (16, 16, 16)
@@ -77,6 +77,7 @@ def pytorch_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture
 def pytorch_client(pytorch_app) -> TestClient:
     with TestClient(pytorch_app) as client:
+        authenticate(client)
         yield client
 
 
@@ -122,6 +123,7 @@ def test_health_reports_unavailable_when_a_checkpoint_cannot_load(
     from app.main import create_app
 
     with TestClient(create_app()) as client:
+        authenticate(client)
         response = client.get("/api/v1/health")
         data = response.json()
         assert data["status"] == "ok"

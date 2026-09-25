@@ -33,6 +33,8 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("RESULTS_DIR", str(tmp_path / "results"))
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
     monkeypatch.setenv("MAX_UPLOAD_SIZE_MB", "500")
+    monkeypatch.setenv("DEV_OUTBOX_DIR", str(tmp_path / "outbox"))
+    monkeypatch.setenv("EMAIL_PROVIDER", "console")
     get_settings.cache_clear()
     from app.main import create_app
 
@@ -41,9 +43,51 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
 
 
+TEST_PASSWORD = "Correct-Horse-9"
+
+
+def signup(
+    client: TestClient,
+    *,
+    email: str = "researcher@example.com",
+    full_name: str = "Test Researcher",
+    password: str = TEST_PASSWORD,
+) -> dict:
+    """Create an account through the API. Returns the /auth/signup body."""
+    response = client.post(
+        "/api/v1/auth/signup",
+        json={
+            "full_name": full_name,
+            "email": email,
+            "password": password,
+            "confirm_password": password,
+            "acknowledged_research_use": True,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def authenticate(client: TestClient, **kwargs) -> dict:
+    """Sign up and make every later request from `client` carry the session
+    cookie (TestClient's cookie jar) and the CSRF header, as the frontend does."""
+    body = signup(client, **kwargs)
+    client.headers["X-CSRF-Token"] = body["csrf_token"]
+    return body
+
+
+@pytest.fixture
+def anon_client(app) -> TestClient:
+    with TestClient(app) as test_client:
+        yield test_client
+
+
 @pytest.fixture
 def client(app) -> TestClient:
+    """An authenticated client. Existing API tests run as a signed-in user so
+    the authentication, CSRF and ownership gates are always exercised."""
     with TestClient(app) as test_client:
+        authenticate(test_client)
         yield test_client
 
 

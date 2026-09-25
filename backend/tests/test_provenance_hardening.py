@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.services.provenance import assess_provenance
 from tests.conftest import (
+    authenticate,
     REQUIRED,
     create_ready_case_files,
     file_tuple,
@@ -313,6 +314,7 @@ def trained_like_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(main_module, "build_inference_service", build_small)
     with TestClient(main_module.create_app()) as test_client:
+        authenticate(test_client)
         yield test_client
     get_settings.cache_clear()
 
