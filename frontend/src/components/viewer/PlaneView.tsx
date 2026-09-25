@@ -319,6 +319,7 @@ export function PlaneView({
   return (
     <div
       className="viewer-plane-card"
+      data-plane={plane}
       style={{
         "--plane-accent": accent,
         borderColor: active ? `${accent}44` : "rgba(148, 163, 184, 0.24)",

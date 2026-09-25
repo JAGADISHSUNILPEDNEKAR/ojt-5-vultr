@@ -13,7 +13,7 @@ import type {
 import { defaultRegionVisibility } from "../types/viewer";
 import { loadNiftiFromUrl, loadResultSegmentation } from "../lib/nifti";
 import { fetchCase, fetchJob, fetchResult } from "../lib/api";
-import type { CaseResponse, JobStatusResponse } from "../types/api";
+import type { CaseResponse, JobStatusResponse, Measurements } from "../types/api";
 import {
   computeDisplayOrientation,
   crosshairClickToSlices,
@@ -32,6 +32,7 @@ import {
   type ProvenanceAssessment,
 } from "../lib/provenance";
 import { useSliceKeyboard } from "../hooks/useSliceKeyboard";
+import { useViewerController } from "../hooks/useViewerController";
 
 import { ViewerToolbar } from "../components/viewer/ViewerToolbar";
 import { CaseMetadataPanel } from "../components/viewer/CaseMetadataPanel";
@@ -44,6 +45,7 @@ import { ImageControls } from "../components/viewer/ImageControls";
 import { RegionVisibility } from "../components/viewer/RegionVisibility";
 import { Tumor3DViewer } from "../components/viewer/Tumor3DViewer";
 import { ViewerErrorBoundary } from "../components/common/ErrorBoundary";
+import { VoiceAssistant } from "../components/voice/VoiceAssistant";
 
 /** Default slice state when volume is unknown. */
 function defaultSlices(): Record<PlaneId, SliceState> {
@@ -100,6 +102,7 @@ export function ViewerPage() {
   const [activePlane, setActivePlane] = useState<PlaneId>("axial");
   const [caseData, setCaseData] = useState<CaseResponse | null>(null);
   const [job, setJob] = useState<JobStatusResponse | null>(null);
+  const [measurements, setMeasurements] = useState<Measurements | null>(null);
   const [metadataLoading, setMetadataLoading] = useState(true);
   const [metadataError, setMetadataError] = useState<string | null>(null);
   const [provenance, setProvenance] = useState<ProvenanceAssessment>(
@@ -151,6 +154,7 @@ export function ViewerPage() {
     if (!caseId) return;
     let cancelled = false;
     setJob(null);
+    setMeasurements(null);
     setState((prev) => ({ ...prev, segVolume: null }));
 
     if (!effectiveJobId) {
@@ -188,6 +192,7 @@ export function ViewerPage() {
         const result = await fetchResult(jobData.result_id!);
         if (cancelled) return;
         assessment = assessResultProvenance(result, { caseId: caseId!, jobId });
+        setMeasurements(result.measurements ?? null);
       } catch (err) {
         if (!cancelled) {
           setProvenance(invalidResult([`The inference result could not be loaded (${describeError(err)}).`]));
@@ -320,6 +325,23 @@ export function ViewerPage() {
     setState((prev) => ({ ...prev, show3D: !prev.show3D }));
   }, []);
 
+  const handleShow3DChange = useCallback((show3D: boolean) => {
+    setState((prev) => (prev.show3D === show3D ? prev : { ...prev, show3D }));
+  }, []);
+
+  // Showing the segmentation on request also restores the region toggles if
+  // every region was hidden, otherwise "show" would display nothing.
+  const handleOverlayVisibleChange = useCallback((visible: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      overlayVisible: visible,
+      regionVisibility:
+        visible && !Object.values(prev.regionVisibility).some(Boolean)
+          ? defaultRegionVisibility()
+          : prev.regionVisibility,
+    }));
+  }, []);
+
   // KeyJ / KeyL step through the active plane; KeyI / KeyK cycle planes.
   useSliceKeyboard({
     activePlane,
@@ -361,6 +383,21 @@ export function ViewerPage() {
     },
     [state.mriVolume, orientation],
   );
+
+  const assistantController = useViewerController({
+    caseId: caseId ?? "",
+    jobId: effectiveJobId,
+    state,
+    activePlane,
+    provenance,
+    job,
+    measurements,
+    onModalityChange: handleModalityChange,
+    onSliceChange: handleSliceChange,
+    onActivePlaneChange: setActivePlane,
+    onShow3DChange: handleShow3DChange,
+    onOverlayVisibleChange: handleOverlayVisibleChange,
+  });
 
   if (!caseId) {
     return (
@@ -548,6 +585,7 @@ export function ViewerPage() {
 
             {/* 3D Viewer */}
             {state.show3D && (
+              <div data-viewer-3d>
               <Tumor3DViewer
                 segVolume={displayedSegVolume}
                 mriVolume={state.mriVolume}
@@ -564,10 +602,12 @@ export function ViewerPage() {
                 }
                 onClose={handleToggle3D}
               />
+              </div>
             )}
           </>
         )}
       </div>
+      <VoiceAssistant controller={assistantController} />
     </div>
     </ViewerErrorBoundary>
   );
