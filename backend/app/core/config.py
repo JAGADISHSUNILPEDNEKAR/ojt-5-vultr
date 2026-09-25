@@ -53,15 +53,54 @@ class Settings(BaseSettings):
                 raise ValueError(f"MODEL_PATH {self.model_path} does not exist")
             object.__setattr__(self, "model_path", str(p))
                 
+        self._validate_auth_config()
+
         # Validate concurrent jobs vs workers constraint
         if self.max_concurrent_jobs > self.inference_workers:
             raise ValueError(f"MAX_CONCURRENT_JOBS ({self.max_concurrent_jobs}) cannot exceed INFERENCE_WORKERS ({self.inference_workers})")
         
         return self
 
+    def _validate_auth_config(self) -> None:
+        samesite = self.cookie_samesite.strip().lower()
+        if samesite not in {"lax", "strict", "none"}:
+            raise ValueError("COOKIE_SAMESITE must be one of: lax, strict, none")
+        object.__setattr__(self, "cookie_samesite", samesite)
+        provider = self.email_provider.strip().lower()
+        if provider not in {"console", "smtp", "disabled"}:
+            raise ValueError("EMAIL_PROVIDER must be one of: console, smtp, disabled")
+        object.__setattr__(self, "email_provider", provider)
+        if samesite == "none" and not self.session_cookie_secure:
+            raise ValueError("COOKIE_SAMESITE=none requires COOKIE_SECURE=true (browsers reject it otherwise)")
+        if provider == "smtp" and not (self.smtp_host and self.email_from):
+            raise ValueError("EMAIL_PROVIDER=smtp requires SMTP_HOST and EMAIL_FROM")
+        if self.is_production:
+            secret = self.auth_secret.get_secret_value() if self.auth_secret else ""
+            if len(secret) < 32:
+                raise ValueError(
+                    "AUTH_SECRET must be set to a random value of at least 32 characters "
+                    "when ENVIRONMENT=production (e.g. `python -c \"import secrets; "
+                    "print(secrets.token_urlsafe(48))\"`)."
+                )
+            if not self.session_cookie_secure:
+                raise ValueError("COOKIE_SECURE cannot be false when ENVIRONMENT=production")
+            if provider == "smtp" and not (self.frontend_origin or "").startswith("https://"):
+                raise ValueError(
+                    "FRONTEND_ORIGIN must be the https:// URL of the frontend when "
+                    "ENVIRONMENT=production: password-reset links are built from it."
+                )
+            if provider == "console":
+                raise ValueError(
+                    "EMAIL_PROVIDER=console writes reset links to a local outbox and is "
+                    "refused when ENVIRONMENT=production. Use smtp (or disabled)."
+                )
+
     environment: str = "development"
     log_level: str = "INFO"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,https://ojt-5-test.vercel.app"
+    # Vercel preview deployments of THIS project only. Credentials are allowed,
+    # so this must never match arbitrary *.vercel.app sites.
+    cors_origin_regex: str = r"^https://ojt-5-test(-[a-z0-9-]+)?\.vercel\.app$"
     model_path: str | None = None
     model_version: str | None = None
 
@@ -103,6 +142,52 @@ class Settings(BaseSettings):
     # Per-client cap on minted sessions. Each session spends provider credit.
     voice_sessions_per_minute: int = Field(default=6, ge=1)
 
+    # ── Authentication ───────────────────────────────────────────────────────
+    # Server-side sessions: the browser holds only an opaque random token in an
+    # HttpOnly cookie; the database stores its SHA-256. AUTH_SECRET signs the
+    # per-session CSRF token and is never sent to the frontend.
+    auth_secret: SecretStr | None = None
+    # Public URL of the frontend, used to build password-reset links and added
+    # to the CORS allowlist (e.g. https://ojt-5-test.vercel.app).
+    frontend_origin: str | None = None
+    session_cookie_name: str = "mts_session"
+    # None → secure in production, insecure over plain-http local development.
+    cookie_secure: bool | None = None
+    # "lax" when the frontend reaches the API same-site (Vercel rewrite / Vite
+    # proxy / nginx). "none" only for a cross-site API origin (requires HTTPS).
+    cookie_samesite: str = "lax"
+    cookie_domain: str | None = None
+    session_ttl_hours: int = Field(default=12, ge=1, le=24 * 7)
+    session_remember_days: int = Field(default=14, ge=1, le=90)
+    session_idle_minutes: int = Field(default=60, ge=5, le=24 * 60)
+    password_reset_ttl_minutes: int = Field(default=30, ge=5, le=24 * 60)
+    # Per client IP and per email address, within a 15-minute window.
+    login_attempts_per_window: int = Field(default=10, ge=1)
+    password_reset_requests_per_window: int = Field(default=5, ge=1)
+    signups_per_hour: int = Field(default=20, ge=1)
+
+    # ── Email delivery (password reset) ─────────────────────────────────────
+    # console  → development only: messages are written to DEV_OUTBOX_DIR as
+    #            .eml files (never logged). Refused in production.
+    # smtp     → any SMTP provider (SendGrid, Postmark, SES, Mailgun, ...).
+    # disabled → reset requests are accepted but no email is sent.
+    email_provider: str = "console"
+    email_from: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = True
+    dev_outbox_dir: str = "./data/dev_outbox"
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() in _PRODUCTION_ENVIRONMENTS
+
+    @property
+    def session_cookie_secure(self) -> bool:
+        return self.cookie_secure if self.cookie_secure is not None else self.is_production
+
     @property
     def voice_configured(self) -> bool:
         key = self.openai_api_key.get_secret_value().strip() if self.openai_api_key else ""
@@ -110,7 +195,10 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        origins = [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]
+        if self.frontend_origin and self.frontend_origin.strip().rstrip("/") not in origins:
+            origins.append(self.frontend_origin.strip().rstrip("/"))
+        return origins
 
     @property
     def model_registered(self) -> bool:

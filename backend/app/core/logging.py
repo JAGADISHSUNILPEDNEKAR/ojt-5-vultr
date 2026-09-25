@@ -55,6 +55,8 @@ _LOGGED_EXTRA_FIELDS: tuple[str, ...] = (
     "status",
     "count",
     "timeout",
+    # Authentication. Account id only — never email, password, or tokens.
+    "user_id",
 )
 
 

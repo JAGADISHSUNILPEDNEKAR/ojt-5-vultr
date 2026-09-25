@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.logging import request_id_ctx
-from app.schemas.errors import APIError
+from app.schemas.errors import APIError, FieldError
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +36,18 @@ class AppError(Exception):
 def _request_id(request: Request) -> str:
     existing = request.headers.get(REQUEST_ID_HEADER)
     return existing.strip() if existing and existing.strip() else str(uuid.uuid4())
+
+
+def _field_errors(exc: RequestValidationError) -> list[FieldError]:
+    """Field name + message only. `input` is dropped so a rejected password
+    (or any other submitted value) is never reflected back or logged."""
+    fields: list[FieldError] = []
+    for item in exc.errors():
+        loc = [str(part) for part in item.get("loc", ()) if part not in ("body", "query", "path")]
+        message = str(item.get("msg", "Invalid value."))
+        message = message.removeprefix("Value error, ")
+        fields.append(FieldError(field=".".join(loc) or "__root__", message=message))
+    return fields
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -74,8 +86,9 @@ def register_exception_handlers(app: FastAPI) -> None:
             error="validation_error",
             detail="Request validation failed.",
             request_id=request_id,
+            fields=_field_errors(exc),
         )
-        return JSONResponse(status_code=422, content=body.model_dump())
+        return JSONResponse(status_code=422, content=body.model_dump(exclude_none=True))
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
