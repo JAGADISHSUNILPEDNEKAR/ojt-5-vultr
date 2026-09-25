@@ -1,17 +1,21 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
+import { GizmoHelper, GizmoViewport, OrbitControls } from "@react-three/drei";
 import { Loader2, AlertTriangle, Box, RotateCw } from "lucide-react";
 import * as THREE from "three";
 
 import type {
   NiftiVolume,
   MeshData,
+  Modality,
   RegionVisibility as RegionVisibilityType,
 } from "../../types/viewer";
-import { REGION_CONFIG, BRATS_LABELS } from "../../types/viewer";
-import { generateAllMeshes, generateBrainMesh } from "../../lib/meshGeneration";
+import { REGION_CONFIG, BRATS_LABELS, ALL_MODALITY_LABELS } from "../../types/viewer";
+import { generateAllMeshes, generateBrainMesh, smoothMesh } from "../../lib/meshGeneration";
+import { bratsRegionVolumes, prepareVolumeForRendering } from "../../lib/volumeRendering";
+import type { PreparedVolume } from "../../lib/volumeRendering";
 import { getVolumeAlignmentIssue } from "../../lib/sliceExtraction";
+import { BrainVolume, TUMOR_DEPTH_LAYER } from "./BrainVolume";
 
 /**
  * NIfTI world (RAS+, mm) → Three.js scene axes. One fixed rigid rotation,
@@ -71,7 +75,92 @@ interface Tumor3DViewerProps {
   loading: boolean;
   error: string | null;
   onClose: () => void;
+  /** Modality currently loaded as `mriVolume`; enables the brain-source picker. */
+  modality?: Modality;
+  onModalityChange?: (modality: Modality) => void;
 }
+
+/** How the patient's brain is drawn around the tumor. */
+export type BrainRenderMode = "volume" | "surface" | "off";
+
+interface DisplaySettings {
+  brainMode: BrainRenderMode;
+  brainOpacity: number;
+  brainDetail: number;
+  regionEnabled: Record<SegmentationRegion, boolean>;
+  regionOpacity: Record<SegmentationRegion, number>;
+  showAxes: boolean;
+}
+
+const DEFAULT_REGION_OPACITY: Record<SegmentationRegion, number> = {
+  edema: 0.5,
+  enhancing: 0.85,
+  core: 0.92,
+};
+
+const ALL_REGIONS_ON: Record<SegmentationRegion, boolean> = {
+  edema: true,
+  enhancing: true,
+  core: true,
+};
+
+export const DISPLAY_PRESETS: Record<string, { label: string; settings: DisplaySettings }> = {
+  default: {
+    label: "Default",
+    settings: {
+      brainMode: "volume",
+      brainOpacity: 0.35,
+      brainDetail: 0.55,
+      regionEnabled: ALL_REGIONS_ON,
+      regionOpacity: DEFAULT_REGION_OPACITY,
+      showAxes: true,
+    },
+  },
+  tumor: {
+    label: "Tumor only",
+    settings: {
+      brainMode: "off",
+      brainOpacity: 0.45,
+      brainDetail: 0.55,
+      regionEnabled: ALL_REGIONS_ON,
+      regionOpacity: { edema: 0.45, enhancing: 0.9, core: 1 },
+      showAxes: true,
+    },
+  },
+  brain: {
+    label: "Brain only",
+    settings: {
+      brainMode: "volume",
+      brainOpacity: 0.7,
+      brainDetail: 0.75,
+      regionEnabled: { edema: false, enhancing: false, core: false },
+      regionOpacity: DEFAULT_REGION_OPACITY,
+      showAxes: true,
+    },
+  },
+  transparent: {
+    label: "Transparent",
+    settings: {
+      brainMode: "volume",
+      brainOpacity: 0.2,
+      brainDetail: 0.4,
+      regionEnabled: ALL_REGIONS_ON,
+      regionOpacity: { edema: 0.3, enhancing: 0.6, core: 0.75 },
+      showAxes: true,
+    },
+  },
+  clinical: {
+    label: "Clinical",
+    settings: {
+      brainMode: "volume",
+      brainOpacity: 0.2,
+      brainDetail: 0.75,
+      regionEnabled: ALL_REGIONS_ON,
+      regionOpacity: { edema: 0.35, enhancing: 0.9, core: 1 },
+      showAxes: true,
+    },
+  },
+};
 
 /* ------------------------------------------------------------------ shading */
 
@@ -263,6 +352,7 @@ const REGION_RENDER: Record<
 interface TumorRegionProps {
   mesh: MeshData;
   region: SegmentationRegion;
+  baseOpacity: number;
   viewMode: SegmentationViewMode;
   targetOffset: THREE.Vector3;
   originalTransform: { position: THREE.Vector3; rotation: THREE.Euler; scale: THREE.Vector3 };
@@ -274,6 +364,7 @@ interface TumorRegionProps {
 function TumorRegion({
   mesh,
   region,
+  baseOpacity,
   viewMode,
   targetOffset,
   originalTransform,
@@ -282,6 +373,7 @@ function TumorRegion({
   onSelect,
 }: TumorRegionProps) {
   const groupRef = useRef<THREE.Group>(null);
+  const frontRef = useRef<THREE.Mesh>(null);
   const currentPos = useRef(originalTransform.position.clone());
 
   const geometry = useMemo(() => {
@@ -296,7 +388,7 @@ function TumorRegion({
   const baseColor = REGION_CONFIG[mesh.label]?.color ?? "#888888";
   const cfg = REGION_RENDER[region];
 
-  const currentOpacity = useRef(cfg.opacity);
+  const currentOpacity = useRef(baseOpacity);
   const currentEmissive = useRef(0);
 
   const frontUniforms = useMemo(
@@ -385,21 +477,21 @@ function TumorRegion({
     }
 
     // 2. Opacity and Emissive interpolation
-    let targetOpacity = cfg.opacity;
+    let targetOpacity = baseOpacity;
     let targetEmissive = 0.0;
 
     const isIsolated = viewMode === `isolate-${region}`;
     const isOtherIsolated = viewMode.startsWith("isolate-") && !isIsolated;
 
     if (isIsolated) {
-      targetOpacity = Math.min(1.0, cfg.opacity * 1.15);
+      targetOpacity = Math.min(1.0, baseOpacity * 1.15);
       targetEmissive = isHovered ? 0.55 : 0.22;
     } else if (isOtherIsolated) {
       targetOpacity = 0.04;
       targetEmissive = 0.0;
     } else {
       // "all" or "separate"
-      targetOpacity = isHovered ? Math.min(1.0, cfg.opacity * 1.25) : cfg.opacity;
+      targetOpacity = isHovered ? Math.min(1.0, baseOpacity * 1.25) : baseOpacity;
       targetEmissive = isHovered ? 0.45 : 0.0;
     }
 
@@ -415,6 +507,13 @@ function TumorRegion({
     frontUniforms.uEmissive.value = currentEmissive.current;
     backUniforms.uOpacity.value = currentOpacity.current * 0.55;
     backUniforms.uEmissive.value = currentEmissive.current * 0.5;
+
+    // Only clearly visible surfaces occlude the brain volume behind them.
+    const front = frontRef.current;
+    if (front) {
+      if (currentOpacity.current > 0.3) front.layers.enable(TUMOR_DEPTH_LAYER);
+      else front.layers.disable(TUMOR_DEPTH_LAYER);
+    }
   });
 
   useEffect(() => {
@@ -434,7 +533,7 @@ function TumorRegion({
       onPointerOut={handlePointerOut}
     >
       <mesh geometry={geometry} material={backMat} renderOrder={cfg.renderBack} />
-      <mesh geometry={geometry} material={frontMat} renderOrder={cfg.renderFront} />
+      <mesh ref={frontRef} geometry={geometry} material={frontMat} renderOrder={cfg.renderFront} />
     </group>
   );
 }
@@ -461,6 +560,9 @@ interface SceneContentProps {
   meshes: MeshData[];
   /** Patient-derived brain surface mesh, or null when MRI is unavailable. */
   brainMesh: MeshData | null;
+  /** Patient MRI prepared for direct volume rendering, or null. */
+  brainVolume: PreparedVolume | null;
+  settings: DisplaySettings;
   regionVisibility: RegionVisibilityType;
   autoRotate: boolean;
   viewMode: SegmentationViewMode;
@@ -473,6 +575,8 @@ interface SceneContentProps {
 function SceneContent({
   meshes,
   brainMesh,
+  brainVolume,
+  settings,
   regionVisibility,
   autoRotate,
   viewMode,
@@ -482,7 +586,6 @@ function SceneContent({
   resetSignal,
 }: SceneContentProps) {
   const controlsRef = useRef(null);
-  const groupRef = useRef<THREE.Group>(null);
 
   // Build a Three.js geometry from the patient's own marching-cubes brain surface.
   const brainGeo = useMemo(() => {
@@ -519,8 +622,26 @@ function SceneContent({
   // Scene centering: prefer the patient's brain bounding sphere; if the brain
   // is unavailable (MRI not yet loaded or mesh generation failed), fall back to
   // the tumor bounding sphere so the camera frames whatever geometry exists.
+  const volumeBounds = useMemo(() => {
+    if (!brainVolume) return null;
+    const m = brainVolume.textureToWorld;
+    const box = new THREE.Box3();
+    for (const corner of [0, 1, 2, 3, 4, 5, 6, 7]) {
+      const u = corner & 1, v = (corner >> 1) & 1, w = (corner >> 2) & 1;
+      box.expandByPoint(
+        new THREE.Vector3(
+          m[0]! * u + m[1]! * v + m[2]! * w + m[3]!,
+          m[4]! * u + m[5]! * v + m[6]! * w + m[7]!,
+          m[8]! * u + m[9]! * v + m[10]! * w + m[11]!,
+        ),
+      );
+    }
+    return box.getBoundingSphere(new THREE.Sphere());
+  }, [brainVolume]);
+
   const sceneCenter = useMemo(() => {
     if (brainGeo?.boundingSphere) return brainGeo.boundingSphere.center.clone();
+    if (volumeBounds) return volumeBounds.center.clone();
     // Fallback: center on the tumor geometry
     if (meshes.length === 0) return new THREE.Vector3(0, 0, 0);
     const combined = new THREE.Box3();
@@ -534,10 +655,12 @@ function SceneContent({
     const center = new THREE.Vector3();
     combined.getCenter(center);
     return center;
-  }, [brainGeo, meshes]);
+  }, [brainGeo, volumeBounds, meshes]);
 
   const sceneRadius = useMemo(() => {
     if (brainGeo?.boundingSphere) return brainGeo.boundingSphere.radius;
+    // The volume box includes air around the head; ~0.75 of its radius frames the brain.
+    if (volumeBounds) return volumeBounds.radius * 0.75;
     // Fallback: radius from tumor bounds
     if (meshes.length === 0) return 50; // safe default for camera framing
     const combined = new THREE.Box3();
@@ -551,7 +674,7 @@ function SceneContent({
     const sizeVec = new THREE.Vector3();
     combined.getSize(sizeVec);
     return Math.max(sizeVec.x, sizeVec.y, sizeVec.z) * 0.6;
-  }, [brainGeo, meshes]);
+  }, [brainGeo, volumeBounds, meshes]);
 
   // Compute the combined bounding box of all tumor meshes
   const tumorBounds = useMemo(() => {
@@ -692,7 +815,7 @@ function SceneContent({
   }, [sceneRadius, camera]);
 
   // Initialize camera when any geometry (brain or tumor) first becomes available.
-  const hasGeometry = brainGeo !== null || meshes.length > 0;
+  const hasGeometry = brainGeo !== null || brainVolume !== null || meshes.length > 0;
   useEffect(() => {
     if (hasGeometry && !cameraInitialized.current) {
       cameraInitialized.current = true;
@@ -710,16 +833,9 @@ function SceneContent({
     resetCamera();
   }, [resetSignal, resetCamera]);
 
-  // Auto-rotation around brain center
-  useFrame((_, delta) => {
-    if (autoRotate && groupRef.current) {
-      groupRef.current.rotation.y += delta * 0.25;
-    }
-  });
-
   return (
     <>
-      <group ref={groupRef}>
+      <group>
         {/*
           Brain and tumor vertices are both world-mm coordinates obtained by
           applying the same NIfTI affine to the same voxel grid (verified in
@@ -731,8 +847,17 @@ function SceneContent({
         */}
         <group rotation={RAS_TO_SCENE_ROTATION}>
         <group position={[-sceneCenter.x, -sceneCenter.y, -sceneCenter.z]}>
-          {/* Brain cortex shell: the patient's own surface extracted from MRI */}
-          {brainGeo && <CorticalSurface geometry={brainGeo} />}
+          {/* The patient's own brain: MRI voxels ray-marched directly, or the
+              marching-cubes surface extracted from the same MRI. */}
+          {settings.brainMode === "surface" && brainGeo && <CorticalSurface geometry={brainGeo} />}
+          {settings.brainMode === "volume" && brainVolume && (
+            <BrainVolume
+              volume={brainVolume}
+              opacity={settings.brainOpacity}
+              detail={settings.brainDetail}
+              occludeWithTumor={meshes.length > 0}
+            />
+          )}
 
           {/* Tumor sub-regions, rendered directly in the shared mm coordinate space */}
           {ORDERED_REGIONS.map((region) => {
@@ -749,12 +874,14 @@ function SceneContent({
             if (viewMode === "all" && regionVisibility[mesh.label] === false) {
               return null;
             }
+            if (!settings.regionEnabled[region]) return null;
 
             return (
               <TumorRegion
                 key={region}
                 mesh={mesh}
                 region={region}
+                baseOpacity={settings.regionOpacity[region]}
                 viewMode={viewMode}
                 targetOffset={getTargetOffset(region)}
                 originalTransform={originalTransforms.current[region]}
@@ -776,12 +903,36 @@ function SceneContent({
         minDistance={sceneRadius * 0.4}
         maxDistance={sceneRadius * 4.5}
         rotateSpeed={0.65}
+        autoRotate={autoRotate}
+        autoRotateSpeed={1.2}
       />
+
+      {settings.showAxes && (
+        <GizmoHelper alignment="bottom-left" margin={[64, 64]}>
+          {/* Scene axes are patient axes: +X Left, +Y Superior, +Z Anterior. */}
+          <GizmoViewport
+            axisColors={["#ef4444", "#3b82f6", "#22c55e"]}
+            labels={["L", "S", "A"]}
+            labelColor="#ffffff"
+            disabled
+          />
+        </GizmoHelper>
+      )}
     </>
   );
 }
 
 /* ------------------------------------------------------------------ wrapper */
+
+const REGION_PANEL_LABEL: Record<SegmentationRegion, string> = {
+  edema: "Edema (ED)",
+  enhancing: "Enhancing tumor (ET)",
+  core: "Necrotic core (NCR)",
+};
+
+function formatCm3(value: number): string {
+  return `${value.toFixed(1)} cm³`;
+}
 
 export function Tumor3DViewer({
   segVolume,
@@ -790,16 +941,27 @@ export function Tumor3DViewer({
   loading,
   error,
   onClose,
+  modality,
+  onModalityChange,
 }: Tumor3DViewerProps) {
   const [viewMode, setViewMode] = useState<SegmentationViewMode>("all");
   const [hoveredRegion, setHoveredRegion] = useState<SegmentationRegion | null>(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [resetSignal, setResetSignal] = useState(0);
+  const [settings, setSettings] = useState<DisplaySettings>(DISPLAY_PRESETS.default!.settings);
+  const [activePreset, setActivePreset] = useState<string | null>("default");
 
+  const updateSettings = useCallback((patch: Partial<DisplaySettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+    setActivePreset(null);
+  }, []);
+
+  // Marching cubes on the segmentation, then Taubin smoothing to remove the
+  // voxel staircase. Vertices only move within their own voxel neighbourhood.
   const meshes = useMemo<MeshData[]>(() => {
     if (!segVolume) return [];
     try {
-      return generateAllMeshes(segVolume);
+      return generateAllMeshes(segVolume).map((mesh) => smoothMesh(mesh));
     } catch {
       return [];
     }
@@ -813,16 +975,28 @@ export function Tumor3DViewer({
     [mriVolume, segVolume],
   );
 
-  // Extract the patient's own brain surface from their MRI volume. Null when
-  // the MRI is unavailable or the frames differ — no substitute model is used.
-  const brainMesh = useMemo<MeshData | null>(() => {
+  // The patient's MRI as a 3D texture for direct volume rendering.
+  const brainVolume = useMemo<PreparedVolume | null>(() => {
     if (!mriVolume || frameIssue) return null;
     try {
-      return generateBrainMesh(mriVolume);
+      return prepareVolumeForRendering(mriVolume);
     } catch {
       return null;
     }
   }, [mriVolume, frameIssue]);
+
+  // The patient's brain surface (marching cubes on the MRI tissue mask); only
+  // built when the surface rendering mode is chosen.
+  const wantsSurface = settings.brainMode === "surface";
+  const brainMesh = useMemo<MeshData | null>(() => {
+    if (!mriVolume || frameIssue || !wantsSurface) return null;
+    try {
+      const mesh = generateBrainMesh(mriVolume);
+      return mesh ? smoothMesh(mesh, { iterations: 8 }) : null;
+    } catch {
+      return null;
+    }
+  }, [mriVolume, frameIssue, wantsSurface]);
 
   const hasMeshes = meshes.length > 0;
   const meshError =
@@ -855,6 +1029,9 @@ export function Tumor3DViewer({
     };
   }, [segVolume]);
 
+  // BraTS evaluation regions (nested): WT = NCR+ED+ET, TC = NCR+ET, ET.
+  const bratsVolumes = useMemo(() => (segVolume ? bratsRegionVolumes(segVolume) : null), [segVolume]);
+
   // Triangle count for each region mesh
   const meshTriangleCounts = useMemo(() => {
     const counts: Record<SegmentationRegion, number> = { edema: 0, enhancing: 0, core: 0 };
@@ -875,8 +1052,14 @@ export function Tumor3DViewer({
     setViewMode("all");
     setHoveredRegion(null);
     setAutoRotate(true);
+    setSettings(DISPLAY_PRESETS.default!.settings);
+    setActivePreset("default");
     setResetSignal((s) => s + 1);
   }, []);
+
+  const modalityLabel =
+    ALL_MODALITY_LABELS.find((m) => m.key === modality)?.label ?? "MRI";
+  const brainAvailable = brainVolume !== null;
 
   return (
     <div className="viewer-3d-container">
@@ -979,95 +1162,277 @@ export function Tumor3DViewer({
           );
         })}
         <span className="viewer-3d-legend-hint">
-          Click region to isolate · Drag to orbit · Scroll to zoom
+          Click region to isolate · Drag to orbit · Scroll to zoom · Right-drag to pan
         </span>
       </div>
 
-      {/* 3D Canvas Area */}
-      <div className="viewer-3d-canvas-area" style={{ height: 520 }}>
-        {loading && (
-          <div className="viewer-3d-overlay">
-            <Loader2 className="h-6 w-6 animate-spin" style={{ color: "#66bbbb" }} />
-            <p className="viewer-3d-overlay-text">Preparing 3D mesh…</p>
-          </div>
-        )}
+      <div className="viewer-3d-body">
+        {/* 3D Canvas Area */}
+        <div className="viewer-3d-canvas-area">
+          {loading && (
+            <div className="viewer-3d-overlay">
+              <Loader2 className="h-6 w-6 animate-spin" style={{ color: "#66bbbb" }} />
+              <p className="viewer-3d-overlay-text">Preparing 3D mesh…</p>
+            </div>
+          )}
 
-        {meshError && (
-          <div className="viewer-3d-overlay">
-            <AlertTriangle className="h-8 w-8" style={{ color: "#f59e0b" }} />
-            <p className="viewer-3d-overlay-title">{meshError}</p>
-            <p className="viewer-3d-overlay-sub">The 2D viewer remains available.</p>
-          </div>
-        )}
+          {meshError && (
+            <div className="viewer-3d-overlay">
+              <AlertTriangle className="h-8 w-8" style={{ color: "#f59e0b" }} />
+              <p className="viewer-3d-overlay-title">{meshError}</p>
+              <p className="viewer-3d-overlay-sub">The 2D viewer remains available.</p>
+            </div>
+          )}
 
-        {frameIssue && !meshError && (
-          <p className="viewer-3d-hover-card" role="alert" data-testid="frame-issue">
-            Brain surface hidden — MRI and segmentation are not in the same
-            spatial frame ({frameIssue}).
-          </p>
-        )}
+          {frameIssue && !meshError && (
+            <p className="viewer-3d-hover-card" role="alert" data-testid="frame-issue">
+              Brain surface hidden — MRI and segmentation are not in the same
+              spatial frame ({frameIssue}).
+            </p>
+          )}
 
-        {/* Hover metadata HUD card */}
-        {hoveredRegion && (() => {
-          const hoveredCfg = REGION_CONFIG[REGION_TO_BRATS_LABEL[hoveredRegion]];
-          const color = hoveredCfg?.color ?? "#888888";
-          const name = hoveredCfg?.name.toUpperCase() ?? "";
-          return (
-            <div className="viewer-3d-hover-card" role="status">
-              <span
-                className="viewer-3d-hover-dot"
-                style={{ backgroundColor: color }}
-              />
-              <div className="viewer-3d-hover-info">
-                <div className="viewer-3d-hover-header">
-                  <span className="viewer-3d-hover-title">{name}</span>
-                  {viewMode === `isolate-${hoveredRegion}` && (
-                    <span className="viewer-3d-hover-badge">ISOLATED</span>
-                  )}
+          {/* Hover metadata HUD card */}
+          {hoveredRegion && (() => {
+            const hoveredCfg = REGION_CONFIG[REGION_TO_BRATS_LABEL[hoveredRegion]];
+            const color = hoveredCfg?.color ?? "#888888";
+            const name = hoveredCfg?.name.toUpperCase() ?? "";
+            return (
+              <div className="viewer-3d-hover-card" role="status">
+                <span
+                  className="viewer-3d-hover-dot"
+                  style={{ backgroundColor: color }}
+                />
+                <div className="viewer-3d-hover-info">
+                  <div className="viewer-3d-hover-header">
+                    <span className="viewer-3d-hover-title">{name}</span>
+                    {viewMode === `isolate-${hoveredRegion}` && (
+                      <span className="viewer-3d-hover-badge">ISOLATED</span>
+                    )}
+                  </div>
+                  <span className="viewer-3d-hover-meta">
+                    {regionVolumes[hoveredRegion] > 0
+                      ? `${regionVolumes[hoveredRegion]} cm³ · `
+                      : ""}
+                    {meshTriangleCounts[hoveredRegion].toLocaleString()} triangles
+                  </span>
                 </div>
-                <span className="viewer-3d-hover-meta">
-                  {regionVolumes[hoveredRegion] > 0
-                    ? `${regionVolumes[hoveredRegion]} cm³ · `
-                    : ""}
-                  {meshTriangleCounts[hoveredRegion].toLocaleString()} triangles
-                </span>
+              </div>
+            );
+          })()}
+
+          {hasMeshes && !loading && (
+            <Canvas
+              dpr={[1, 1.5]}
+              camera={{
+                position: [-1.35, 0.65, 1.55],
+                fov: 34,
+                near: 0.5,
+                far: 2000,
+              }}
+              gl={{
+                antialias: true,
+                toneMapping: THREE.NoToneMapping,
+                alpha: false,
+              }}
+              onCreated={({ gl }) => {
+                gl.setClearColor(new THREE.Color("#05070a"), 1);
+              }}
+            >
+              <Suspense fallback={null}>
+                <SceneContent
+                  meshes={meshes}
+                  brainMesh={brainMesh}
+                  brainVolume={brainVolume}
+                  settings={settings}
+                  regionVisibility={regionVisibility}
+                  autoRotate={autoRotate}
+                  viewMode={viewMode}
+                  hoveredRegion={hoveredRegion}
+                  onHover={setHoveredRegion}
+                  onSelect={handleSelectRegion}
+                  resetSignal={resetSignal}
+                />
+              </Suspense>
+            </Canvas>
+          )}
+
+          {/* Measured volumes, from voxel counts of this segmentation */}
+          {bratsVolumes && hasMeshes && !loading && (
+            <div className="viewer-3d-stats" aria-label="Tumor volumes">
+              <div>
+                <span>Whole tumor (WT)</span>
+                <strong>{formatCm3(bratsVolumes.wt)}</strong>
+              </div>
+              <div>
+                <span>Tumor core (TC)</span>
+                <strong>{formatCm3(bratsVolumes.tc)}</strong>
+              </div>
+              <div>
+                <span>Enhancing (ET)</span>
+                <strong>{formatCm3(bratsVolumes.et)}</strong>
               </div>
             </div>
-          );
-        })()}
+          )}
+        </div>
 
-        {hasMeshes && !loading && (
-          <Canvas
-            camera={{
-              position: [-1.35, 0.65, 1.55],
-              fov: 34,
-              near: 0.01,
-              far: 500,
-            }}
-            gl={{
-              antialias: true,
-              toneMapping: THREE.NoToneMapping,
-              alpha: false,
-            }}
-            onCreated={({ gl }) => {
-              gl.setClearColor(new THREE.Color("#080a0d"), 1);
-            }}
-          >
-            <Suspense fallback={null}>
-              <SceneContent
-                meshes={meshes}
-                brainMesh={brainMesh}
-                regionVisibility={regionVisibility}
-                autoRotate={autoRotate}
-                viewMode={viewMode}
-                hoveredRegion={hoveredRegion}
-                onHover={setHoveredRegion}
-                onSelect={handleSelectRegion}
-                resetSignal={resetSignal}
+        {/* Display controls */}
+        <aside className="viewer-3d-panel" aria-label="3D display controls">
+          <section>
+            <h3>Brain rendering</h3>
+            <div className="viewer-3d-segmented" role="group" aria-label="Brain rendering mode">
+              {(
+                [
+                  ["volume", "Volume"],
+                  ["surface", "Surface"],
+                  ["off", "Hidden"],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={settings.brainMode === mode ? "active" : ""}
+                  aria-pressed={settings.brainMode === mode}
+                  disabled={mode !== "off" && !brainAvailable}
+                  onClick={() => updateSettings({ brainMode: mode })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {onModalityChange && modality && (
+              <label className="viewer-3d-field">
+                <span>MRI source</span>
+                <select
+                  value={modality}
+                  onChange={(e) => onModalityChange(e.target.value as Modality)}
+                  aria-label="MRI modality for brain rendering"
+                >
+                  {ALL_MODALITY_LABELS.map((m) => (
+                    <option key={m.key} value={m.key}>
+                      {m.label} (patient MRI)
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label className="viewer-3d-field">
+              <span>
+                Brain opacity <em>{settings.brainOpacity.toFixed(2)}</em>
+              </span>
+              <input
+                type="range"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={settings.brainOpacity}
+                disabled={settings.brainMode !== "volume"}
+                onChange={(e) => updateSettings({ brainOpacity: Number(e.target.value) })}
+                aria-label="Brain opacity"
               />
-            </Suspense>
-          </Canvas>
-        )}
+            </label>
+            <label className="viewer-3d-field">
+              <span>
+                Anatomical detail <em>{settings.brainDetail.toFixed(2)}</em>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={settings.brainDetail}
+                disabled={settings.brainMode !== "volume"}
+                onChange={(e) => updateSettings({ brainDetail: Number(e.target.value) })}
+                aria-label="Anatomical detail"
+              />
+            </label>
+            <p className="viewer-3d-provenance">
+              {brainVolume
+                ? `${modalityLabel} voxels rendered directly · ${brainVolume.shape.join("×")} · ${mriVolume!.spacing
+                    .map((v) => v.toFixed(1))
+                    .join("/")} mm`
+                : mriVolume
+                  ? "Brain unavailable for this volume."
+                  : "Load an MRI modality to render the brain."}
+            </p>
+          </section>
+
+          <section>
+            <h3>Tumor segmentation</h3>
+            {ORDERED_REGIONS.map((region) => {
+              const label = REGION_TO_BRATS_LABEL[region];
+              const cfg = REGION_CONFIG[label];
+              const present = meshes.some((m) => m.label === label);
+              return (
+                <div key={region} className="viewer-3d-region-row">
+                  <label className="viewer-3d-toggle">
+                    <span className="viewer-3d-legend-dot" style={{ backgroundColor: cfg?.color }} />
+                    <span>{REGION_PANEL_LABEL[region]}</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.regionEnabled[region]}
+                      disabled={!present}
+                      onChange={(e) =>
+                        updateSettings({
+                          regionEnabled: { ...settings.regionEnabled, [region]: e.target.checked },
+                        })
+                      }
+                      aria-label={`Show ${REGION_PANEL_LABEL[region]}`}
+                    />
+                  </label>
+                  <input
+                    type="range"
+                    min={0.05}
+                    max={1}
+                    step={0.05}
+                    value={settings.regionOpacity[region]}
+                    disabled={!present || !settings.regionEnabled[region]}
+                    onChange={(e) =>
+                      updateSettings({
+                        regionOpacity: { ...settings.regionOpacity, [region]: Number(e.target.value) },
+                      })
+                    }
+                    aria-label={`${REGION_PANEL_LABEL[region]} opacity`}
+                  />
+                </div>
+              );
+            })}
+          </section>
+
+          <section>
+            <h3>View</h3>
+            <label className="viewer-3d-toggle">
+              <span>Orientation axes</span>
+              <input
+                type="checkbox"
+                checked={settings.showAxes}
+                onChange={(e) => updateSettings({ showAxes: e.target.checked })}
+                aria-label="Show orientation axes"
+              />
+            </label>
+          </section>
+
+          <section>
+            <h3>Presets</h3>
+            <div className="viewer-3d-presets">
+              {Object.entries(DISPLAY_PRESETS).map(([key, preset]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={activePreset === key ? "active" : ""}
+                  aria-pressed={activePreset === key}
+                  onClick={() => {
+                    setSettings(preset.settings);
+                    setActivePreset(key);
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </section>
+        </aside>
       </div>
     </div>
   );
