@@ -14,6 +14,12 @@ class CaseRecord(Base):
     __tablename__ = "cases"
 
     case_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    # Owning account. Nullable only for rows created before authentication
+    # existed; such legacy cases are visible to nobody until assigned
+    # (scripts/assign_legacy_owner.py).
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     status: Mapped[str] = mapped_column(String(20), nullable=False, default=CaseStatus.CREATED.value)
     has_ground_truth: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     total_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -61,6 +67,10 @@ class JobRecord(Base):
 
     job_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     case_id: Mapped[str] = mapped_column(String(36), ForeignKey("cases.case_id"), nullable=False, index=True)
+    # Copied from the case at creation; every job endpoint checks it.
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
     job_type: Mapped[str] = mapped_column(String(20), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default=JobStatus.QUEUED.value, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

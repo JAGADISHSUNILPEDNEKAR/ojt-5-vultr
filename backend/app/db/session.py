@@ -1,12 +1,26 @@
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+import logging
+
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.errors import AppError
 from app.db.base import Base
 from app.db import models as _models  # noqa: F401 — register metadata
+from app.auth import models as _auth_models  # noqa: F401 — register metadata
+
+logger = logging.getLogger(__name__)
+
+# Columns added after the first release. The project has no migration
+# framework; `create_all` creates missing TABLES but never alters existing
+# ones, so these additive, nullable columns are applied idempotently at
+# startup. Nothing is ever dropped or rewritten.
+_ADDITIVE_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("cases", "user_id", "VARCHAR(36) REFERENCES users(id)"),
+    ("jobs", "user_id", "VARCHAR(36) REFERENCES users(id)"),
+)
 
 _engine: Engine | None = None
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, class_=Session)
@@ -24,7 +38,25 @@ def configure_database(database_url: str) -> Engine:
     _engine = create_engine(database_url, connect_args=connect_args, future=True)
     SessionLocal.configure(bind=_engine)
     Base.metadata.create_all(_engine)
+    _apply_additive_columns(_engine)
     return _engine
+
+
+def _apply_additive_columns(engine: Engine) -> None:
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    with engine.begin() as connection:
+        for table, column, ddl in _ADDITIVE_COLUMNS:
+            if table not in tables:
+                continue
+            existing = {col["name"] for col in inspector.get_columns(table)}
+            if column in existing:
+                continue
+            connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+            connection.execute(
+                text(f"CREATE INDEX IF NOT EXISTS ix_{table}_{column} ON {table} ({column})")
+            )
+            logger.warning("schema_column_added", extra={"status": f"{table}.{column}"})
 
 
 def get_session() -> Generator[Session, None, None]:
