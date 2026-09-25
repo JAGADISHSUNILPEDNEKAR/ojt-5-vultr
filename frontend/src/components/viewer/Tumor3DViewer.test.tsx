@@ -20,6 +20,8 @@ vi.mock("@react-three/fiber", () => ({
 
 vi.mock("@react-three/drei", () => ({
   OrbitControls: () => null,
+  GizmoHelper: () => null,
+  GizmoViewport: () => null,
 }));
 
 import {
