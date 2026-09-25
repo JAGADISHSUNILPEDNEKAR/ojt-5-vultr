@@ -119,30 +119,43 @@ export function generateMeshForLabel(
   segVolume: NiftiVolume,
   label: number,
 ): MeshData | null {
+  return generateMeshForLabelSet(segVolume, [label], label);
+}
+
+/**
+ * Generate one closed surface around every voxel whose label is in `labels`,
+ * e.g. [1, 2, 4] for the BraTS whole tumor (WT) or [1, 4] for the tumor core
+ * (TC). The mask is exactly the union of those segmentation labels — no
+ * dilation, filling or thresholding — so the surface encloses the same voxels
+ * the measurements count.
+ *
+ * @param meshLabel - Identifier stored on the returned mesh.
+ */
+export function generateMeshForLabelSet(
+  segVolume: NiftiVolume,
+  labels: readonly number[],
+  meshLabel: number,
+): MeshData | null {
   const { data, shape } = segVolume;
   const [nx, ny, nz] = shape;
+  const wanted = new Set(labels);
 
-  // Quick check: does this label exist?
-  let hasLabel = false;
+  // Create binary volume (1 inside the label set, 0 outside)
+  const binary = new Uint8Array(data.length);
+  let any = false;
   for (let i = 0; i < data.length; i++) {
-    if (Math.round(data[i] ?? 0) === label) {
-      hasLabel = true;
-      break;
+    if (wanted.has(Math.round(data[i] ?? 0))) {
+      binary[i] = 1;
+      any = true;
     }
   }
-  if (!hasLabel) return null;
-
-  // Create binary volume (1 inside label, 0 outside)
-  const binary = new Uint8Array(data.length);
-  for (let i = 0; i < data.length; i++) {
-    binary[i] = Math.round(data[i] ?? 0) === label ? 1 : 0;
-  }
+  if (!any) return null;
 
   // Run marching cubes in voxel-index space, then map through the affine.
   const result = marchingCubes(binary, nx, ny, nz, [1, 1, 1]);
 
   if (result.vertices.length === 0) return null;
-  return finalizeMesh(result, segVolume, label);
+  return finalizeMesh(result, segVolume, meshLabel);
 }
 
 /**
