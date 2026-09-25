@@ -144,6 +144,12 @@ Copy `.env.example` to `.env` and adjust if needed. Do not commit secrets.
 | `UPLOAD_DIR` / `RESULTS_DIR` / `TEMP_DIR` | Isolated storage directories |
 | `DATABASE_URL` | SQLite URL for case metadata |
 | `MAX_UPLOAD_SIZE_MB` | Limit for the **entire case** (sum of files), default 500 |
+| `OPENAI_API_KEY` | Optional. Enables the viewer's imaging assistant. Server-side only — never a `VITE_*` variable |
+| `VOICE_REALTIME_MODEL` / `VOICE_NAME` | Realtime model and voice (default `gpt-realtime` / `marin`) |
+| `VOICE_TRANSCRIPTION_MODEL` | Model that transcribes the user's speech for the transcript |
+| `VOICE_SESSION_TTL_SECONDS` / `VOICE_SESSIONS_PER_MINUTE` | Client-secret lifetime; per-IP session rate limit |
+
+The imaging assistant is documented in [docs/Voice_Assistant.md](docs/Voice_Assistant.md).
 
 ## Backend
 
