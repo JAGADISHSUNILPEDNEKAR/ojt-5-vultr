@@ -15,6 +15,7 @@ from app.core.middleware import RequestIdMiddleware
 from app.db.session import configure_database
 from app.inference.factory import build_inference_service
 from app.services.job_queue import JobQueue
+from app.services.voice.session import VoiceSessionService
 
 
 @asynccontextmanager
@@ -80,6 +81,8 @@ def create_app() -> FastAPI:
         expose_headers=["*"],
     )
     app.add_middleware(RequestIdMiddleware)
+
+    app.state.voice_sessions = VoiceSessionService(settings)
 
     register_exception_handlers(app)
     app.include_router(api_router, prefix="/api/v1")
