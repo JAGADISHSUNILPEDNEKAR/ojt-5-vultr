@@ -97,10 +97,10 @@ class Settings(BaseSettings):
 
     environment: str = "development"
     log_level: str = "INFO"
-    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,https://ojt-5-test.vercel.app"
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,https://ojt-5-test.vercel.app,https://ojt-5-hf.vercel.app"
     # Vercel preview deployments of THIS project only. Credentials are allowed,
     # so this must never match arbitrary *.vercel.app sites.
-    cors_origin_regex: str = r"^https://ojt-5-test(-[a-z0-9-]+)?\.vercel\.app$"
+    cors_origin_regex: str = r"^https://(ojt-5-test|ojt-5-hf)(-[a-z0-9-]+)?\.vercel\.app$"
     model_path: str | None = None
     model_version: str | None = None
 

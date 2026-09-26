@@ -1,0 +1,28 @@
+name: Sync to Hugging Face Spaces
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  sync-to-hub:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: true
+
+      - name: Push to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE" ]; then
+            echo "HF_TOKEN secret or HF_SPACE variable not configured. Skipping automated sync."
+            echo "Configure HF_TOKEN (secret) and HF_SPACE (e.g. username/space-name) in GitHub Settings -> Secrets and variables -> Actions to enable auto-deployment."
+            exit 0
+          fi
+          git push "https://user:$HF_TOKEN@huggingface.co/spaces/$HF_SPACE" main:main --force

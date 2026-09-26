@@ -1,3 +1,13 @@
+---
+title: Medical Tumor Segmentation API
+emoji: 🧠
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Medical Image Segmentation & Tumor Detection
 
 Research / decision-support prototype for BraTS-format brain MRI tumor sub-region segmentation.
