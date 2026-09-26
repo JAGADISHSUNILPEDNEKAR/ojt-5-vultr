@@ -44,6 +44,12 @@ except Exception:
 import gradio as gr
 from app.main import app as fastapi_app
 
+# Remove default root redirect so Gradio demo handles "/"
+fastapi_app.router.routes = [
+    route for route in fastapi_app.router.routes
+    if getattr(route, "path", None) != "/"
+]
+
 # Gradio dashboard shown when navigating to the Space in Hugging Face
 with gr.Blocks(title="Medical Tumor Segmentation API") as demo:
     gr.Markdown("# 🧠 Medical Tumor Segmentation API")
