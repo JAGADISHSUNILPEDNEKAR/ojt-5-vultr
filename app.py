@@ -44,6 +44,23 @@ except Exception:
 import gradio as gr
 from app.main import app as fastapi_app
 
+try:
+    import spaces
+
+    @spaces.GPU(duration=60)
+    def check_hardware_acceleration():
+        import torch
+        if torch.cuda.is_available():
+            return f"✅ ZeroGPU Active: {torch.cuda.get_device_name(0)}"
+        return "ℹ️ ZeroGPU allocated in emulation/CPU mode"
+
+    has_spaces = True
+except Exception:
+    has_spaces = False
+
+    def check_hardware_acceleration():
+        return "Standard CPU mode (16 GB RAM)"
+
 # Remove default root redirect so Gradio demo handles "/"
 fastapi_app.router.routes = [
     route for route in fastapi_app.router.routes
@@ -74,6 +91,10 @@ with gr.Blocks(title="Medical Tumor Segmentation API") as demo:
           `https://<USERNAME>-<SPACE_NAME>.hf.space`
         """
     )
+    with gr.Row():
+        test_btn = gr.Button("⚡ Check Hardware Acceleration", variant="primary")
+        status_box = gr.Textbox(label="Compute Engine", value="Ready")
+    test_btn.click(fn=check_hardware_acceleration, outputs=status_box)
 
 # Mount Gradio onto the FastAPI application
 app = gr.mount_gradio_app(fastapi_app, demo, path="/")
