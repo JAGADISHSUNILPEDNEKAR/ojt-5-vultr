@@ -1,0 +1,58 @@
+import os
+import sys
+from pathlib import Path
+
+# Ensure backend directory is in sys.path
+backend_dir = Path(__file__).resolve().parent / "backend"
+if str(backend_dir) not in sys.path:
+    sys.path.insert(0, str(backend_dir))
+
+# Configure sensible defaults for Hugging Face Spaces (Gradio SDK Free Tier)
+os.environ.setdefault("PORT", "7860")
+os.environ.setdefault("ENVIRONMENT", "staging")
+os.environ.setdefault("INFERENCE_BACKEND", "pytorch")
+os.environ.setdefault("MODEL_PATH", str(Path(__file__).resolve().parent / "models" / "best_model.pth"))
+os.environ.setdefault("INFERENCE_DEVICE", "cpu")
+os.environ.setdefault("COOKIE_SECURE", "true")
+os.environ.setdefault("COOKIE_SAMESITE", "none")
+os.environ.setdefault("EMAIL_PROVIDER", "disabled")
+os.environ.setdefault("UPLOAD_DIR", "/tmp/data/uploads")
+os.environ.setdefault("RESULTS_DIR", "/tmp/data/results")
+os.environ.setdefault("TEMP_DIR", "/tmp/data/tmp")
+os.environ.setdefault("DATABASE_URL", "sqlite:////tmp/data/app.db")
+
+import gradio as gr
+from app.main import app as fastapi_app
+
+# Gradio dashboard shown when navigating to the Space in Hugging Face
+with gr.Blocks(title="Medical Tumor Segmentation API") as demo:
+    gr.Markdown("# 🧠 Medical Tumor Segmentation API")
+    gr.Markdown(
+        """
+        ### 🟢 Backend Status: Online (PyTorch 3D U-Net)
+        
+        This Hugging Face Space hosts the high-performance 3D U-Net PyTorch inference engine with **16 GB RAM** (no out-of-memory crashes).
+        
+        ---
+        
+        ### 📚 API Endpoints & Documentation
+        - **Interactive Swagger API Docs:** [/docs](/docs)
+        - **Health Status Check:** [/api/v1/health](/api/v1/health)
+        - **ReDoc API Documentation:** [/redoc](/redoc)
+        
+        ---
+        
+        ### 💻 Connected Frontend
+        - The frontend workbench runs on **Vercel**.
+        - In Vercel, set `VITE_API_URL` to this Space's direct URL:
+          `https://<USERNAME>-<SPACE_NAME>.hf.space`
+        """
+    )
+
+# Mount Gradio onto the FastAPI application
+app = gr.mount_gradio_app(fastapi_app, demo, path="/")
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.environ.get("PORT", 7860))
+    uvicorn.run(app, host="0.0.0.0", port=port)

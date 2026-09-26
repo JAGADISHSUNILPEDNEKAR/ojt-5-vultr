@@ -17,14 +17,14 @@ This guide provides end-to-end instructions for deploying the **Medical Tumor Se
 
 ## Part 1: Deploy Backend to Hugging Face Spaces
 
-### Step 1.1: Create a New Space
-1. Log in to your [Hugging Face](https://huggingface.co) account.
+### Step 1.1: Create a New Space (100% Free)
+1. Log in to your [Hugging Face](https://huggingface.co) account (`Jagadish16`).
 2. Go to [huggingface.co/new-space](https://huggingface.co/new-space).
 3. Set your Space configuration:
-   - **Space name**: e.g., `ojt-5-backend` or `medical-tumor-segmentation-api`
+   - **Space name**: `ojt-5-backend`
    - **License**: `mit` or `apache-2.0`
-   - **Select the Space SDK**: Click **Docker** $\rightarrow$ choose **Blank**.
-   - **Space hardware**: Select **CPU basic · 2 vCPU · 16 GB RAM · Free**.
+   - **Select the Space SDK**: Click **Gradio** (which is **100% Free**!) $\rightarrow$ choose **Blank**.
+   - **Space hardware**: Select **CPU Basic · 2 vCPU · 16 GB RAM · Free** (or **ZeroGPU Free**).
    - **Privacy**: Select **Public** (required for the Vercel frontend to reach the API).
 4. Click **Create Space**.
 
