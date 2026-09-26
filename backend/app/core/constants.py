@@ -4,7 +4,13 @@ HARD failures reject the upload/case.
 WARNINGS are recorded and returned but do not block READY.
 """
 
-from enum import StrEnum
+try:
+    from enum import StrEnum
+except ImportError:
+    from enum import Enum
+
+    class StrEnum(str, Enum):  # type: ignore[no-redef]
+        pass
 
 import numpy as np
 
