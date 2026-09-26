@@ -107,6 +107,13 @@ demo.queue()
 app = gr.mount_gradio_app(fastapi_app, demo, path="/")
 
 if __name__ == "__main__":
+    try:
+        import spaces
+        if hasattr(spaces, "zero") and hasattr(spaces.zero, "startup"):
+            spaces.zero.startup()
+    except Exception:
+        pass
+
     import socket
     import time
     import uvicorn
