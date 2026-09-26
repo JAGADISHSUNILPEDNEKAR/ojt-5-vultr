@@ -16,6 +16,12 @@ import {
 import { getCsrfToken, notifyUnauthenticated, setCsrfToken } from "../auth/session";
 
 export function apiBaseUrl(): string {
+  // When running in the browser on Vercel, always use same-origin relative URLs ("").
+  // This routes requests through Vercel's reverse proxy rewrite, completely bypassing
+  // Hugging Face Spaces's edge router (which drops Access-Control-Allow-Credentials on preflights).
+  if (typeof window !== "undefined" && window.location.hostname.endsWith(".vercel.app")) {
+    return "";
+  }
   const configured = import.meta.env.VITE_API_URL;
   if (configured === undefined || configured === "") {
     return "";

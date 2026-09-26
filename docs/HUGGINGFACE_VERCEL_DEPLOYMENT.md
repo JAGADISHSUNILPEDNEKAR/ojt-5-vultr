@@ -100,26 +100,22 @@ In the Vercel project configuration screen:
    - Output Directory: `dist` (or leave default).
    - Install Command: `npm install` (or leave default).
 
-### Step 2.3: Set Environment Variables
-Under the **Environment Variables** section, add:
+### Step 2.3: Configure API Proxy (Automatic via vercel.json)
+The project includes a reverse-proxy rewrite in `frontend/vercel.json` routing `/api/*` to `https://jagadish16-ojt-5-backend.hf.space/api/*`.
+This provides same-origin requests from the browser to `/api/*`, which:
+1. Prevents Hugging Face Spaces's edge router from dropping `Access-Control-Allow-Credentials: true` during CORS preflight (`OPTIONS`) requests.
+2. Ensures session cookies (`mts_session`) are treated as first-party cookies, working reliably across all browsers (including Safari and Chrome with strict third-party cookie blocking).
 
-| Key | Value | Description |
-|---|---|---|
-| `VITE_API_URL` | `https://<YOUR_HF_USERNAME>-<YOUR_SPACE_NAME>.hf.space` | Points all frontend API calls directly to your Hugging Face backend. |
-
-*(Make sure there is NO trailing slash in the URL).*
+*(Optional)* You can still set `VITE_API_URL` if you want local development or staging to target a different host. On `*.vercel.app` domains, the application automatically routes same-origin requests through the `/api` reverse proxy.
 
 ### Step 2.4: Deploy
 1. Click **Deploy**.
 2. Wait ~45 seconds for Vercel to install dependencies and run `vite build`.
 3. Once finished, Vercel gives you your live URL: `https://<project-name>.vercel.app`.
 
-### Step 2.5: Update Hugging Face CORS (If not already set)
-If your final Vercel URL is different from what you set in Step 1.2:
-1. Go back to your Hugging Face Space $\rightarrow$ **Settings** $\rightarrow$ **Variables and secrets**.
-2. Update `CORS_ORIGINS` to include your exact Vercel URL (e.g. `https://ojt-5-hf.vercel.app`).
-3. Update `FRONTEND_ORIGIN` to match.
-4. Restart the Space.
+### Step 2.5: Verify Deployment
+1. Visit your Vercel URL (e.g. `https://ojt-5-hf.vercel.app/signup`).
+2. Create an account. Requests are seamlessly proxied to the Hugging Face Space backend, setting your session cookie and redirecting to the workbench.
 
 ---
 
