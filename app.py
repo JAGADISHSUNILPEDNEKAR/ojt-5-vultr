@@ -107,6 +107,24 @@ demo.queue()
 app = gr.mount_gradio_app(fastapi_app, demo, path="/")
 
 if __name__ == "__main__":
+    import socket
+    import time
     import uvicorn
+
     port = int(os.environ.get("PORT", 7860))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    host = "0.0.0.0"
+
+    # In containerized environments like Hugging Face Spaces, rapid restarts
+    # can leave port 7860 in TIME_WAIT or temporarily held by a terminating process.
+    for attempt in range(5):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s.bind((host, port))
+            break
+        except OSError:
+            if attempt < 4:
+                time.sleep(2)
+
+    uvicorn.run(app, host=host, port=port)
+
