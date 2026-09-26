@@ -1,3 +1,24 @@
+try:
+    import spaces
+
+    @spaces.GPU(duration=1)
+    def _gpu_probe():
+        return True
+
+    @spaces.GPU(duration=60)
+    def check_hardware_acceleration():
+        import torch
+        if torch.cuda.is_available():
+            return f"✅ ZeroGPU Active: {torch.cuda.get_device_name(0)}"
+        return "ℹ️ ZeroGPU allocated in emulation/CPU mode"
+
+    has_spaces = True
+except Exception:
+    has_spaces = False
+
+    def check_hardware_acceleration():
+        return "Standard CPU mode (16 GB RAM)"
+
 import os
 import sys
 from pathlib import Path
@@ -43,23 +64,6 @@ except Exception:
 
 import gradio as gr
 from app.main import app as fastapi_app
-
-try:
-    import spaces
-
-    @spaces.GPU(duration=60)
-    def check_hardware_acceleration():
-        import torch
-        if torch.cuda.is_available():
-            return f"✅ ZeroGPU Active: {torch.cuda.get_device_name(0)}"
-        return "ℹ️ ZeroGPU allocated in emulation/CPU mode"
-
-    has_spaces = True
-except Exception:
-    has_spaces = False
-
-    def check_hardware_acceleration():
-        return "Standard CPU mode (16 GB RAM)"
 
 # Remove default root redirect so Gradio demo handles "/"
 fastapi_app.router.routes = [
