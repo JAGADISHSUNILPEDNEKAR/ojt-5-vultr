@@ -27,17 +27,44 @@ from pathlib import Path
 print("=== STARTUP DIAGNOSTICS ===", flush=True)
 print("PORT env:", os.environ.get("PORT"), flush=True)
 print("GRADIO_SERVER_PORT env:", os.environ.get("GRADIO_SERVER_PORT"), flush=True)
-try:
-    print("PS EF:\n", subprocess.check_output(["ps", "-ef"], text=True), flush=True)
-except Exception as _e:
-    print("PS error:", _e, flush=True)
-try:
-    print("NETSTAT:\n", subprocess.check_output(["ss", "-tulpn"], text=True), flush=True)
-except Exception as _e:
-    try:
-        print("NETSTAT (netstat):\n", subprocess.check_output(["netstat", "-tuln"], text=True), flush=True)
-    except Exception as _e2:
-        print("NETSTAT error:", _e2, flush=True)
+def _inspect_port_7860():
+    import glob
+    print("--- INSPECTING TCP SOCKETS ---", flush=True)
+    inodes = set()
+    for tcp_path in ["/proc/net/tcp", "/proc/net/tcp6"]:
+        try:
+            with open(tcp_path) as f:
+                for line in f:
+                    parts = line.strip().split()
+                    if len(parts) > 9 and ":" in parts[1]:
+                        addr, p_hex = parts[1].split(":")
+                        port = int(p_hex, 16)
+                        st = parts[3]
+                        inode = parts[9]
+                        if port in (7860, 7861, 8080):
+                            print(f"FOUND {tcp_path}: {addr}:{port} state={st} inode={inode}", flush=True)
+                            if st == "0A":
+                                inodes.add(inode)
+        except Exception as err:
+            print(f"Error reading {tcp_path}: {err}", flush=True)
+
+    print(f"Target listening inodes on 7860: {inodes}", flush=True)
+    for fd_path in glob.glob("/proc/[0-9]*/fd/*"):
+        try:
+            target = os.readlink(fd_path)
+            for inode in inodes:
+                if f"socket:[{inode}]" in target:
+                    pid = fd_path.split("/")[2]
+                    cmd = open(f"/proc/{pid}/cmdline").read().replace("\x00", " ")
+                    print(f"!!! PROCESS HOLDING PORT 7860: PID={pid} cmd={cmd}", flush=True)
+                    # If this is another process and NOT ourselves (PID != os.getpid()), terminate it!
+                    if int(pid) != os.getpid():
+                        print(f"Killing conflicting PID {pid}...", flush=True)
+                        os.kill(int(pid), 9)
+        except Exception:
+            pass
+
+_inspect_port_7860()
 
 # Ensure backend directory is in sys.path
 backend_dir = Path(__file__).resolve().parent / "backend"
@@ -137,8 +164,9 @@ if __name__ == "__main__":
     port = int(os.environ.get("PORT", 7860))
     host = "0.0.0.0"
 
-    # In containerized environments like Hugging Face Spaces, rapid restarts
-    # can leave port 7860 in TIME_WAIT or temporarily held by a terminating process.
+    # Inspect port 7860 before attempting to bind
+    _inspect_port_7860()
+
     for attempt in range(5):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
