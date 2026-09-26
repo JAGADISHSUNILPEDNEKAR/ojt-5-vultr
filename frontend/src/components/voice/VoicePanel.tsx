@@ -67,7 +67,7 @@ export function VoicePanel({ assistant, onClose }: VoicePanelProps) {
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
-      className="fixed bottom-6 right-6 z-40 flex max-h-[min(36rem,calc(100vh-3rem))] w-[min(23rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
+      className="fixed bottom-6 right-6 z-[70] flex max-h-[min(36rem,calc(100vh-3rem))] w-[min(23rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
     >
       <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
         <div>
