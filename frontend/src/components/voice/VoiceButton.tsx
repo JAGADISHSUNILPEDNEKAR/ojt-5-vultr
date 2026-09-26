@@ -15,7 +15,7 @@ export function VoiceButton({ status, onClick }: VoiceButtonProps) {
       onClick={onClick}
       aria-label="Open imaging assistant"
       title="Imaging assistant"
-      className={`fixed bottom-6 right-6 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-accent-700 text-white shadow-lg transition-colors hover:bg-accent-600 focus:outline-none focus-visible:ring-4 focus-visible:ring-accent-600/30 ${
+      className={`fixed bottom-6 right-6 z-[70] flex h-14 w-14 items-center justify-center rounded-full bg-accent-700 text-white shadow-lg transition-colors hover:bg-accent-600 focus:outline-none focus-visible:ring-4 focus-visible:ring-accent-600/30 ${
         live ? "ring-4 ring-accent-600/25" : ""
       }`}
     >
