@@ -100,6 +100,9 @@ with gr.Blocks(title="Medical Tumor Segmentation API") as demo:
         status_box = gr.Textbox(label="Compute Engine", value="Ready")
     test_btn.click(fn=check_hardware_acceleration, outputs=status_box)
 
+# Enable Gradio queue for ZeroGPU event detection and concurrency
+demo.queue()
+
 # Mount Gradio onto the FastAPI application
 app = gr.mount_gradio_app(fastapi_app, demo, path="/")
 
