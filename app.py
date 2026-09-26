@@ -20,6 +20,26 @@ os.environ.setdefault("UPLOAD_DIR", "/tmp/data/uploads")
 os.environ.setdefault("RESULTS_DIR", "/tmp/data/results")
 os.environ.setdefault("TEMP_DIR", "/tmp/data/tmp")
 os.environ.setdefault("DATABASE_URL", "sqlite:////tmp/data/app.db")
+# Compatibility shim for huggingface_hub >= 0.25/1.0 where HfFolder was removed
+try:
+    import huggingface_hub
+    if not hasattr(huggingface_hub, "HfFolder"):
+        class _HfFolder:
+            @staticmethod
+            def get_token():
+                try:
+                    return huggingface_hub.get_token()
+                except Exception:
+                    return None
+            @staticmethod
+            def save_token(token):
+                try:
+                    return huggingface_hub.login(token=token)
+                except Exception:
+                    pass
+        huggingface_hub.HfFolder = _HfFolder
+except Exception:
+    pass
 
 import gradio as gr
 from app.main import app as fastapi_app
