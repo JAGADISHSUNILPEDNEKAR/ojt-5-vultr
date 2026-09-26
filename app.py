@@ -20,8 +20,24 @@ except Exception:
         return "Standard CPU mode (16 GB RAM)"
 
 import os
+import subprocess
 import sys
 from pathlib import Path
+
+print("=== STARTUP DIAGNOSTICS ===", flush=True)
+print("PORT env:", os.environ.get("PORT"), flush=True)
+print("GRADIO_SERVER_PORT env:", os.environ.get("GRADIO_SERVER_PORT"), flush=True)
+try:
+    print("PS EF:\n", subprocess.check_output(["ps", "-ef"], text=True), flush=True)
+except Exception as _e:
+    print("PS error:", _e, flush=True)
+try:
+    print("NETSTAT:\n", subprocess.check_output(["ss", "-tulpn"], text=True), flush=True)
+except Exception as _e:
+    try:
+        print("NETSTAT (netstat):\n", subprocess.check_output(["netstat", "-tuln"], text=True), flush=True)
+    except Exception as _e2:
+        print("NETSTAT error:", _e2, flush=True)
 
 # Ensure backend directory is in sys.path
 backend_dir = Path(__file__).resolve().parent / "backend"
@@ -128,8 +144,10 @@ if __name__ == "__main__":
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 s.bind((host, port))
+            print(f"Socket test bind succeeded on attempt {attempt}", flush=True)
             break
-        except OSError:
+        except OSError as e:
+            print(f"Socket test bind attempt {attempt} failed: {e}", flush=True)
             if attempt < 4:
                 time.sleep(2)
 
