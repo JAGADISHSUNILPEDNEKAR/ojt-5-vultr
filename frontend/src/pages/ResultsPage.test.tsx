@@ -281,4 +281,18 @@ describe("ResultsPage", () => {
     }
     expect(within(panel).getAllByText("Not implemented")).toHaveLength(2);
   });
+
+  it("renders page without crashing when result.classification is undefined (e.g. legacy result)", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    const legacyResult = result();
+    delete legacyResult.classification;
+    vi.mocked(fetchResult).mockResolvedValue(legacyResult);
+    renderResults();
+
+    expect(await screen.findByText("Inference result")).toBeInTheDocument();
+    expect(screen.getByText("Execution status")).toBeInTheDocument();
+    expect(screen.getByText(/total foreground volume/i)).toBeInTheDocument();
+    expect(screen.getByTestId("classification-unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Classification not available")).toBeInTheDocument();
+  });
 });

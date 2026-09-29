@@ -204,3 +204,30 @@ describe("ClassificationPanel — tasks the dataset cannot support", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("ClassificationPanel — resilience against missing or undefined data", () => {
+  it("renders safely without crashing when classification is undefined", () => {
+    render(<ClassificationPanel classification={undefined} />);
+
+    expect(screen.getByTestId("classification-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("classification-unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Classification not available")).toBeInTheDocument();
+  });
+
+  it("renders safely without crashing when classification is null", () => {
+    render(<ClassificationPanel classification={null} />);
+
+    expect(screen.getByTestId("classification-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("classification-unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Classification not available")).toBeInTheDocument();
+  });
+
+  it("handles missing who_grade and benign_malignant tasks safely", () => {
+    // @ts-expect-error testing defensive fallback against incomplete API record
+    render(<ClassificationPanel classification={{ status: "not_available" }} />);
+
+    expect(screen.getByTestId("classification-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("classification-unsupported")).toBeInTheDocument();
+    expect(within(screen.getByTestId("classification-unsupported")).getByText("WHO grade")).toBeInTheDocument();
+  });
+});

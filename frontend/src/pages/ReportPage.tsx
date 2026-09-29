@@ -6,6 +6,7 @@ import { fetchReport } from "../lib/api";
 import { ApiError, type ReportResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
+import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
 export function ReportPage() {
   const { caseId, jobId } = useParams<{ caseId: string; jobId: string }>();
@@ -56,12 +57,12 @@ export function ReportPage() {
     );
   }
 
-  const hasTumor = report.measurements.foreground_voxels > 0;
+  const hasTumor = (report.measurements?.foreground_voxels ?? 0) > 0;
   // Only an explicit, verified synthetic result is "synthetic"; only a
   // verified trained-model result is "real". Anything else is unverified.
-  const provenanceStatus = report.provenance.status;
-  const isSynthetic = provenanceStatus === "synthetic" && report.provenance.synthetic === true;
-  const isVerifiedReal = provenanceStatus === "verified_real" && report.provenance.synthetic === false;
+  const provenanceStatus = report.provenance?.status;
+  const isSynthetic = provenanceStatus === "synthetic" && report.provenance?.synthetic === true;
+  const isVerifiedReal = provenanceStatus === "verified_real" && report.provenance?.synthetic === false;
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-20 print:p-0 print:max-w-none">
@@ -178,7 +179,7 @@ export function ReportPage() {
                        </tr>
                    </thead>
                    <tbody className="divide-y divide-slate-200 bg-white font-mono text-ink-900">
-                      {report.measurements.regions && report.measurements.regions.map(region => {
+                      {report.measurements?.regions && report.measurements.regions.map(region => {
                           const config = REGION_CONFIG[region.label];
                           return (
                               <tr key={region.label}>
@@ -188,17 +189,17 @@ export function ReportPage() {
                                           {config?.name ?? region.region}
                                       </div>
                                   </td>
-                                  <td className="px-6 py-4">{region.voxel_count.toLocaleString()}</td>
-                                  <td className="px-6 py-4">{region.volume_mm3.toFixed(1)}</td>
-                                  <td className="px-6 py-4 font-semibold text-accent-700">{region.volume_cm3.toFixed(2)}</td>
+                                  <td className="px-6 py-4">{(region.voxel_count ?? 0).toLocaleString()}</td>
+                                  <td className="px-6 py-4">{region.volume_mm3 != null ? region.volume_mm3.toFixed(1) : "0.0"}</td>
+                                  <td className="px-6 py-4 font-semibold text-accent-700">{region.volume_cm3 != null ? region.volume_cm3.toFixed(2) : "0.00"}</td>
                               </tr>
                           );
                       })}
                       <tr className="bg-slate-50/50">
                           <td className="px-6 py-4 font-sans font-bold">Total Foreground</td>
-                          <td className="px-6 py-4 font-bold">{report.measurements.foreground_voxels.toLocaleString()}</td>
-                          <td className="px-6 py-4 font-bold">{report.measurements.foreground_volume_mm3.toFixed(1)}</td>
-                          <td className="px-6 py-4 font-bold text-accent-700">{report.measurements.foreground_volume_cm3.toFixed(2)}</td>
+                          <td className="px-6 py-4 font-bold">{(report.measurements?.foreground_voxels ?? 0).toLocaleString()}</td>
+                          <td className="px-6 py-4 font-bold">{report.measurements?.foreground_volume_mm3 != null ? report.measurements.foreground_volume_mm3.toFixed(1) : "0.0"}</td>
+                          <td className="px-6 py-4 font-bold text-accent-700">{report.measurements?.foreground_volume_cm3 != null ? report.measurements.foreground_volume_cm3.toFixed(2) : "0.00"}</td>
                       </tr>
                    </tbody>
                </table>
@@ -207,7 +208,12 @@ export function ReportPage() {
 
         <section aria-labelledby="ai-analysis-heading" className="mb-10 space-y-4">
           <h2 id="ai-analysis-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">6. AI Analysis (Tumour Type)</h2>
-          <ClassificationPanel classification={report.classification} variant="report" />
+          <ErrorBoundary
+            fallbackTitle="Tumour classification could not be displayed."
+            fallbackMessage="An unexpected error occurred while rendering the classification panel."
+          >
+            <ClassificationPanel classification={report.classification} variant="report" />
+          </ErrorBoundary>
         </section>
 
         <section aria-labelledby="model-info-heading" className="mb-10 space-y-4">

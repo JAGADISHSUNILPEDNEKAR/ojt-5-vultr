@@ -313,7 +313,7 @@ export interface ResultResponse {
   segmentation: { available: boolean };
   measurements: Measurements;
   evaluation: EvaluationInfo;
-  classification: ClassificationInfo;
+  classification?: ClassificationInfo | null;
   provenance: ProvenanceInfo | null;
   created_at: string;
 }
@@ -325,7 +325,7 @@ export interface ReportResponse {
   status: string;
   measurements: Measurements;
   evaluation: EvaluationInfo;
-  classification: ClassificationInfo;
+  classification?: ClassificationInfo | null;
   provenance: ProvenanceInfo;
   created_at: string;
 }

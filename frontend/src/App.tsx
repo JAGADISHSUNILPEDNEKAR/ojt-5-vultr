@@ -13,7 +13,7 @@ import { LoginPage } from "./pages/auth/LoginPage";
 import { SignupPage } from "./pages/auth/SignupPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
-import { ViewerErrorBoundary } from "./components/common/ErrorBoundary";
+import { ErrorBoundary, ViewerErrorBoundary } from "./components/common/ErrorBoundary";
 import LandingApp from "./landing/LandingApp";
 
 export function AppRoutes() {
@@ -34,12 +34,42 @@ export function AppRoutes() {
 
       {/* Workbench — every /app route requires a valid session */}
       <Route element={<RequireAuth />}>
-        <Route path="/app" element={<Layout />}>
+        <Route
+          path="/app"
+          element={
+            <ErrorBoundary
+              fallbackTitle="Workbench encountered an unexpected error"
+              fallbackMessage="An unexpected error occurred while loading this section of the workbench. You can retry or return home."
+            >
+              <Layout />
+            </ErrorBoundary>
+          }
+        >
           <Route index element={<HomePage />} />
           <Route path="upload" element={<UploadPage />} />
           <Route path="account" element={<AccountPage />} />
-          <Route path="cases/:caseId/jobs/:jobId" element={<ResultsPage />} />
-          <Route path="cases/:caseId/jobs/:jobId/report" element={<ReportPage />} />
+          <Route
+            path="cases/:caseId/jobs/:jobId"
+            element={
+              <ErrorBoundary
+                fallbackTitle="Results could not be loaded"
+                fallbackMessage="An unexpected error occurred while rendering the results page."
+              >
+                <ResultsPage />
+              </ErrorBoundary>
+            }
+          />
+          <Route
+            path="cases/:caseId/jobs/:jobId/report"
+            element={
+              <ErrorBoundary
+                fallbackTitle="Report could not be loaded"
+                fallbackMessage="An unexpected error occurred while rendering the report."
+              >
+                <ReportPage />
+              </ErrorBoundary>
+            }
+          />
           <Route
             path="cases/:caseId/viewer"
             element={

@@ -18,6 +18,7 @@ import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/
 import { REGION_CONFIG } from "../types/viewer";
 import { assessResultProvenance, type ProvenanceAssessment } from "../lib/provenance";
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
+import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
 /** Milliseconds between job-status polls while a job is QUEUED or RUNNING. */
 const POLL_INTERVAL_MS = 1000;
@@ -314,7 +315,14 @@ export function ResultsPage() {
           {/* AI analysis sits above the measurements it is derived alongside,
               but is rendered independently of them: a failed classification
               leaves everything below fully usable. */}
-          {result && <ClassificationPanel classification={result.classification} />}
+          {result && (
+            <ErrorBoundary
+              fallbackTitle="Tumour classification could not be displayed."
+              fallbackMessage="An unexpected error occurred while rendering the classification panel. Volume measurements and the viewer are unaffected."
+            >
+              <ClassificationPanel classification={result.classification} />
+            </ErrorBoundary>
+          )}
 
           {result && (
             <section aria-label="Volume measurements" className="space-y-6">
@@ -322,7 +330,7 @@ export function ResultsPage() {
                 <h2 className="font-display text-2xl text-ink-950">
                   Volume measurements
                 </h2>
-                {result.measurements.synthetic ? (
+                {result.measurements?.synthetic ? (
                   <span className="rounded-full border border-amber-400/40 bg-caution-50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-caution-800">
                     Synthetic
                   </span>
@@ -340,13 +348,15 @@ export function ResultsPage() {
                   </p>
                   <p className="mt-2 flex items-baseline gap-2">
                     <span className="font-display text-4xl tabular-nums text-ink-950">
-                      {result.measurements.foreground_volume_cm3.toFixed(2)}
+                      {result.measurements?.foreground_volume_cm3 != null
+                        ? result.measurements.foreground_volume_cm3.toFixed(2)
+                        : "0.00"}
                     </span>
                     <span className="font-medium text-ink-500">cm³</span>
                   </p>
                   <p className="mt-1 text-xs tabular-nums text-ink-500">
-                    {result.measurements.foreground_voxels.toLocaleString()} voxels ·{" "}
-                    {result.measurements.foreground_volume_mm3.toFixed(0)} mm³
+                    {(result.measurements?.foreground_voxels ?? 0).toLocaleString()} voxels ·{" "}
+                    {(result.measurements?.foreground_volume_mm3 ?? 0).toFixed(0)} mm³
                   </p>
                 </div>
 
@@ -355,7 +365,7 @@ export function ResultsPage() {
                     Regional breakdown
                   </h3>
                   <ul className="space-y-3">
-                    {result.measurements.regions && result.measurements.regions.map((region) => {
+                    {result.measurements?.regions && result.measurements.regions.map((region) => {
                       const config = REGION_CONFIG[region.label];
                       const name = region.region;
                       return (
@@ -377,7 +387,7 @@ export function ResultsPage() {
                             </span>
                           </span>
                           <span className="whitespace-nowrap tabular-nums text-ink-700">
-                            {region.volume_cm3.toFixed(2)}{" "}
+                            {region.volume_cm3 != null ? region.volume_cm3.toFixed(2) : "0.00"}{" "}
                             <span className="text-xs text-ink-500">cm³</span>
                           </span>
                         </li>
@@ -396,13 +406,13 @@ export function ResultsPage() {
                     <div className="flex flex-col rounded-md border border-slate-100 bg-slate-50 p-4">
                        <p className="text-xs font-semibold text-ink-500 uppercase">Mean Dice Score</p>
                        <p className="mt-1 text-2xl font-mono text-ink-900">
-                          {result.evaluation.mean_dice ? result.evaluation.mean_dice.value.toFixed(4) : "N/A"}
+                          {result.evaluation.mean_dice?.value != null ? result.evaluation.mean_dice.value.toFixed(4) : "N/A"}
                        </p>
                     </div>
                     <div className="flex flex-col rounded-md border border-slate-100 bg-slate-50 p-4">
                        <p className="text-xs font-semibold text-ink-500 uppercase">Mean HD95 (mm)</p>
                        <p className="mt-1 text-2xl font-mono text-ink-900">
-                          {result.evaluation.mean_hd95 ? result.evaluation.mean_hd95.value_mm?.toFixed(2) : "N/A"}
+                          {result.evaluation.mean_hd95?.value_mm != null ? result.evaluation.mean_hd95.value_mm.toFixed(2) : "N/A"}
                        </p>
                     </div>
                   </div>
@@ -420,7 +430,7 @@ export function ResultsPage() {
                              {result.evaluation.per_class.map((c) => (
                                <tr key={c.label}>
                                  <td className="py-2 font-sans font-medium text-ink-900">{c.class_name}</td>
-                                 <td className="py-2">{c.dice ? c.dice.value.toFixed(4) : "N/A"}</td>
+                                 <td className="py-2">{c.dice?.value != null ? c.dice.value.toFixed(4) : "N/A"}</td>
                                  <td className="py-2">{c.hd95?.defined && c.hd95.value_mm != null ? c.hd95.value_mm.toFixed(2) : "N/A"}</td>
                                </tr>
                              ))}

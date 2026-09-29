@@ -138,4 +138,16 @@ describe("ReportPage", () => {
     expect(await screen.findByText("Error loading report")).toBeInTheDocument();
     expect(screen.getByText("Not found")).toBeInTheDocument();
   });
+
+  it("renders report without crashing when report.classification is undefined (e.g. legacy report)", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(mockJob());
+    const legacyReport = mockReport();
+    delete legacyReport.classification;
+    vi.mocked(fetchReport).mockResolvedValue(legacyReport);
+    renderReport();
+
+    expect(await screen.findByText("Segmentation Report")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /6\. AI Analysis/i })).toBeInTheDocument();
+    expect(screen.getByTestId("classification-unavailable")).toBeInTheDocument();
+  });
 });

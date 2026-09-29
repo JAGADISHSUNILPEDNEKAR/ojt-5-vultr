@@ -1,6 +1,61 @@
 import { AlertTriangle, Brain, Info, MinusCircle, ShieldAlert } from "lucide-react";
 
-import type { ClassificationInfo } from "../../types/api";
+import type { ClassificationInfo, ClassificationStatus } from "../../types/api";
+
+const DEFAULT_DISCLAIMER =
+  "AI-assisted analysis. This is a model prediction with an associated " +
+  "confidence, not a diagnosis, and it has not been clinically validated. " +
+  "It must be reviewed by a qualified medical professional.";
+
+const DEFAULT_WHO_GRADE_REASON =
+  "NOT IMPLEMENTED — the figshare dataset (DOI 10.6084/m9.figshare.1512427.v8) " +
+  "carries no WHO grade annotation. No grade is predicted, inferred from " +
+  "tumour volume, or displayed.";
+
+const DEFAULT_BENIGN_MALIGNANT_REASON =
+  "NOT IMPLEMENTED — the figshare dataset carries no benign/malignant " +
+  "annotation. No malignancy call is predicted or displayed.";
+
+export function normalizeClassification(
+  raw?: ClassificationInfo | null,
+): ClassificationInfo {
+  if (!raw) {
+    return {
+      status: "not_available",
+      prediction: null,
+      who_grade: { status: "not_implemented", reason: DEFAULT_WHO_GRADE_REASON },
+      benign_malignant: { status: "not_implemented", reason: DEFAULT_BENIGN_MALIGNANT_REASON },
+      provenance: null,
+      message:
+        "No tumour-type classifier is registered on this server, so no classification was produced.",
+      disclaimer: DEFAULT_DISCLAIMER,
+      warnings: [],
+    };
+  }
+
+  const validStatuses: ClassificationStatus[] = [
+    "completed",
+    "not_available",
+    "failed",
+    "not_applicable",
+  ];
+  const status = validStatuses.includes(raw.status) ? raw.status : "not_available";
+
+  return {
+    status,
+    prediction: status === "completed" && raw.prediction ? raw.prediction : null,
+    who_grade: raw.who_grade?.reason
+      ? raw.who_grade
+      : { status: "not_implemented", reason: DEFAULT_WHO_GRADE_REASON },
+    benign_malignant: raw.benign_malignant?.reason
+      ? raw.benign_malignant
+      : { status: "not_implemented", reason: DEFAULT_BENIGN_MALIGNANT_REASON },
+    provenance: raw.provenance ?? null,
+    message: raw.message ?? null,
+    disclaimer: raw.disclaimer || DEFAULT_DISCLAIMER,
+    warnings: Array.isArray(raw.warnings) ? raw.warnings : [],
+  };
+}
 
 /**
  * The "AI analysis" block: tumour type, confidence, and the tasks this
@@ -23,10 +78,11 @@ export function ClassificationPanel({
   classification,
   variant = "card",
 }: {
-  classification: ClassificationInfo;
+  classification?: ClassificationInfo | null;
   variant?: "card" | "report";
 }) {
-  const { status, prediction } = classification;
+  const normalized = normalizeClassification(classification);
+  const { status, prediction } = normalized;
   const isReport = variant === "report";
 
   return (
@@ -54,24 +110,27 @@ export function ClassificationPanel({
       </div>
 
       {status === "completed" && prediction ? (
-        <CompletedPrediction classification={classification} />
+        <CompletedPrediction classification={normalized} />
       ) : (
-        <UnavailableState classification={classification} />
+        <UnavailableState classification={normalized} />
       )}
 
-      <UnsupportedTasks classification={classification} />
+      <UnsupportedTasks classification={normalized} />
 
       <p className="rounded-lg border border-slate-200 bg-paper-50 p-4 text-sm leading-relaxed text-ink-700">
-        {classification.disclaimer}
+        {normalized.disclaimer}
       </p>
     </section>
   );
 }
 
 function CompletedPrediction({ classification }: { classification: ClassificationInfo }) {
-  const prediction = classification.prediction!;
+  const prediction = classification.prediction;
+  if (!prediction) return null;
   const provenance = classification.provenance;
-  const confidencePercent = Math.round(prediction.confidence * 1000) / 10;
+  const confidencePercent = Math.round((prediction.confidence ?? 0) * 1000) / 10;
+  const probabilities = Array.isArray(prediction.probabilities) ? prediction.probabilities : [];
+  const warnings = Array.isArray(classification.warnings) ? classification.warnings : [];
 
   return (
     <div className="space-y-5">
@@ -109,8 +168,8 @@ function CompletedPrediction({ classification }: { classification: Classificatio
       <div className="space-y-3">
         <h3 className="text-sm font-medium text-ink-500">All class probabilities</h3>
         <ul className="space-y-2" data-testid="classification-probabilities">
-          {prediction.probabilities.map((entry) => {
-            const percent = entry.probability * 100;
+          {probabilities.map((entry) => {
+            const percent = (entry.probability ?? 0) * 100;
             const isPredicted = entry.class_key === prediction.class_key;
             return (
               <li key={entry.class_key} className="space-y-1">
@@ -141,11 +200,11 @@ function CompletedPrediction({ classification }: { classification: Classificatio
 
       {provenance && <ClassificationProvenanceList provenance={provenance} />}
 
-      {classification.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <div className="flex items-start gap-3 rounded-lg border border-amber-400/40 bg-caution-50 p-4">
           <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-700" aria-hidden />
           <ul className="space-y-1.5 text-sm leading-relaxed text-caution-800">
-            {classification.warnings.map((warning) => (
+            {warnings.map((warning) => (
               <li key={warning}>{warning}</li>
             ))}
           </ul>
@@ -169,7 +228,7 @@ function ClassificationProvenanceList({
       <Row label="Slices analysed" value={provenance.slices_used?.toString()} />
       <Row label="Tumour ROI from" value={provenance.roi_source} />
       <Row label="Training dataset" value={provenance.dataset_version} />
-      {testF1 != null && (
+      {testF1 != null && typeof testF1 === "number" && !isNaN(testF1) && (
         <div className="flex justify-between gap-4 sm:col-span-2">
           <dt className="text-ink-500">Checkpoint held-out test macro F1</dt>
           <dd className="text-right font-medium text-ink-700">
@@ -203,16 +262,27 @@ function Row({ label, value }: { label: string; value: string | null | undefined
 function UnavailableState({ classification }: { classification: ClassificationInfo }) {
   const { status, message } = classification;
 
-  const presentation = {
-    not_available: {
-      icon: MinusCircle,
-      heading: "Classification not available",
-      tone: "border-slate-200 bg-slate-50 text-ink-700",
-      iconTone: "text-ink-500",
-      fallback:
-        "No tumour-type classifier is registered on this server, so no classification was produced.",
-      role: "status" as const,
-    },
+  interface PresentationConfig {
+    icon: typeof MinusCircle;
+    heading: string;
+    tone: string;
+    iconTone: string;
+    fallback: string;
+    role: "status" | "alert";
+  }
+
+  const defaultPresentation: PresentationConfig = {
+    icon: MinusCircle,
+    heading: "Classification not available",
+    tone: "border-slate-200 bg-slate-50 text-ink-700",
+    iconTone: "text-ink-500",
+    fallback:
+      "No tumour-type classifier is registered on this server, so no classification was produced.",
+    role: "status",
+  };
+
+  const presentationMap: Record<ClassificationStatus, PresentationConfig> = {
+    not_available: defaultPresentation,
     not_applicable: {
       icon: MinusCircle,
       heading: "No tumour region to classify",
@@ -220,7 +290,7 @@ function UnavailableState({ classification }: { classification: ClassificationIn
       iconTone: "text-ink-500",
       fallback:
         "The segmentation for this case contains no tumour region, so there is nothing to classify.",
-      role: "status" as const,
+      role: "status",
     },
     failed: {
       icon: AlertTriangle,
@@ -229,7 +299,7 @@ function UnavailableState({ classification }: { classification: ClassificationIn
       iconTone: "text-amber-700",
       fallback:
         "Tumour-type classification could not be completed for this case. The segmentation, measurements and visualisation are unaffected.",
-      role: "alert" as const,
+      role: "alert",
     },
     completed: {
       icon: ShieldAlert,
@@ -237,10 +307,11 @@ function UnavailableState({ classification }: { classification: ClassificationIn
       tone: "border-red-300 bg-red-50 text-red-800",
       iconTone: "text-red-600",
       fallback: "The classification record for this result is incomplete.",
-      role: "alert" as const,
+      role: "alert",
     },
-  }[status];
+  };
 
+  const presentation: PresentationConfig = presentationMap[status] ?? defaultPresentation;
   const Icon = presentation.icon;
   return (
     <div
@@ -266,19 +337,23 @@ function UnavailableState({ classification }: { classification: ClassificationIn
  * an unknown grade.
  */
 function UnsupportedTasks({ classification }: { classification: ClassificationInfo }) {
+  const whoGradeReason = classification.who_grade?.reason || DEFAULT_WHO_GRADE_REASON;
+  const benignMalignantReason =
+    classification.benign_malignant?.reason || DEFAULT_BENIGN_MALIGNANT_REASON;
+
   const tasks = [
-    { key: "who_grade", title: "WHO grade", task: classification.who_grade },
-    { key: "benign_malignant", title: "Benign / malignant", task: classification.benign_malignant },
+    { key: "who_grade", title: "WHO grade", reason: whoGradeReason },
+    { key: "benign_malignant", title: "Benign / malignant", reason: benignMalignantReason },
   ];
   return (
     <div className="space-y-2 border-t border-slate-100 pt-4" data-testid="classification-unsupported">
-      {tasks.map(({ key, title, task }) => (
+      {tasks.map(({ key, title, reason }) => (
         <div key={key} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
           <span className="font-medium text-ink-700">{title}</span>
           <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-ink-500">
             Not implemented
           </span>
-          <p className="w-full text-xs leading-relaxed text-ink-500">{task.reason}</p>
+          <p className="w-full text-xs leading-relaxed text-ink-500">{reason}</p>
         </div>
       ))}
     </div>
