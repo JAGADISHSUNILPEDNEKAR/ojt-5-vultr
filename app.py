@@ -12,8 +12,15 @@ try:
             return f"✅ ZeroGPU Active: {torch.cuda.get_device_name(0)}"
         return "ℹ️ ZeroGPU allocated in emulation/CPU mode"
 
+    if hasattr(spaces, "zero") and hasattr(spaces.zero, "startup"):
+        try:
+            spaces.zero.startup()
+        except Exception as err:
+            print(f"spaces.zero.startup notice: {err}", flush=True)
+
     has_spaces = True
-except Exception:
+except Exception as err:
+    print(f"Notice: spaces not loaded ({err})", flush=True)
     has_spaces = False
 
     def check_hardware_acceleration():
