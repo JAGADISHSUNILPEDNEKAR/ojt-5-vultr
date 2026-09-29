@@ -1,0 +1,135 @@
+{
+  "generated_at": "2026-09-29T17:38:39.282461+00:00",
+  "host": {
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "processor": "arm",
+    "python": "3.14.4",
+    "torch": "2.14.0",
+    "device": "mps",
+    "torch_threads": 4
+  },
+  "checkpoint": {
+    "name": "classifier.pth",
+    "checkpoint_id": "bbbcfdbde6fe",
+    "model_version": "tumour-type-resnet18-ep13-f10.953",
+    "parameters": 11174915
+  },
+  "case": {
+    "case_name": "BraTS2021_00495",
+    "segmentation_name": "segmentation.nii.gz",
+    "volume_shape": [
+      240,
+      240,
+      155
+    ],
+    "tumour_voxels": 93541,
+    "axial_axis": 2,
+    "slices_selected": 5,
+    "network_input_shape": [
+      5,
+      2,
+      128,
+      128
+    ]
+  },
+  "model_load": {
+    "seconds": 0.4847,
+    "milliseconds": 484.7,
+    "note": "once per process at application startup, not per case"
+  },
+  "stages": {
+    "volume_read": {
+      "n": 20,
+      "mean_ms": 17.561,
+      "median_ms": 16.188,
+      "min_ms": 15.361,
+      "max_ms": 41.75,
+      "stdev_ms": 5.709,
+      "p95_ms": 17.337,
+      "p95_note": null
+    },
+    "slice_selection_and_roi": {
+      "n": 20,
+      "mean_ms": 88.039,
+      "median_ms": 87.076,
+      "min_ms": 85.298,
+      "max_ms": 93.55,
+      "stdev_ms": 2.51,
+      "p95_ms": 92.987,
+      "p95_note": null
+    },
+    "forward_pass": {
+      "n": 20,
+      "mean_ms": 55.433,
+      "median_ms": 51.112,
+      "min_ms": 49.104,
+      "max_ms": 135.948,
+      "stdev_ms": 19.005,
+      "p95_ms": 53.789,
+      "p95_note": null
+    }
+  },
+  "roi_preprocessing_single_slice": {
+    "n": 20,
+    "mean_ms": 0.791,
+    "median_ms": 0.771,
+    "min_ms": 0.757,
+    "max_ms": 1.013,
+    "stdev_ms": 0.058,
+    "p95_ms": 0.853,
+    "p95_note": null
+  },
+  "end_to_end_classify": {
+    "n": 20,
+    "mean_ms": 132.592,
+    "median_ms": 129.699,
+    "min_ms": 126.665,
+    "max_ms": 188.659,
+    "stdev_ms": 13.41,
+    "p95_ms": 135.941,
+    "p95_note": null
+  },
+  "memory": {
+    "baseline_rss_bytes": 228016128,
+    "after_model_load_rss_bytes": 303087616,
+    "peak_rss_bytes": 489832448,
+    "model_load_rss_delta_bytes": 75071488,
+    "peak_rss_delta_over_baseline_bytes": 261816320,
+    "tracemalloc_peak_bytes": 82221230,
+    "tracemalloc_current_bytes": 27546277,
+    "device_memory": {
+      "allocated_bytes": 44743680,
+      "peak_allocated_bytes": null,
+      "reserved_bytes": 84541440
+    },
+    "note": "RSS is a high-water mark for the whole process, so it includes the interpreter and torch. The delta over baseline is the figure attributable to the classifier."
+  },
+  "determinism": {
+    "repeats": 20,
+    "identical_label": true,
+    "predicted_labels": [
+      "glioma"
+    ],
+    "confidence_min": 0.9661201238632202,
+    "confidence_max": 0.9661201238632202,
+    "confidence_spread": 0.0,
+    "deterministic": true
+  },
+  "prediction": {
+    "class_key": "glioma",
+    "confidence": 0.9661201238632202,
+    "slices_used": 5,
+    "slice_indices": [
+      86,
+      87,
+      88,
+      85,
+      84
+    ],
+    "probabilities": {
+      "meningioma": 0.026869524270296097,
+      "glioma": 0.9661201238632202,
+      "pituitary": 0.007010328117758036
+    }
+  }
+}
