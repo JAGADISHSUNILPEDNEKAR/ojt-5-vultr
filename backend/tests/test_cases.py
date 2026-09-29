@@ -267,3 +267,32 @@ def test_evaluate_requires_seg(client, tmp_path: Path) -> None:
     assert response.status_code == 400
     assert response.json()["error"] == "MISSING_MODALITY"
     assert "SEG" in response.json()["detail"]
+
+
+def test_token_upload_and_complete(client, tmp_path: Path) -> None:
+    """Test direct upload and direct completion using the scoped upload token."""
+    create_resp = client.post("/api/v1/cases")
+    assert create_resp.status_code == 201
+    body = create_resp.json()
+    case_id = body["case_id"]
+    upload_token = body["upload_token"]
+    assert upload_token is not None
+
+    headers = {"Authorization": f"Bearer {upload_token}"}
+    for name in REQUIRED:
+        path = write_nifti(tmp_path / f"direct_{name}.nii.gz")
+        with path.open("rb") as handle:
+            resp = client.post(
+                f"/api/v1/upload/{case_id}/files/{name}",
+                files={"file": (f"{name}.nii.gz", handle, "application/gzip")},
+                headers=headers,
+            )
+            assert resp.status_code == 200
+
+    # Complete using token
+    complete_resp = client.post(f"/api/v1/upload/{case_id}/complete", headers=headers)
+    assert complete_resp.status_code == 200
+    completed = complete_resp.json()
+    assert completed["status"] == "READY"
+    assert completed["validation"]["spatial"]["shape_consistent"] is True
+

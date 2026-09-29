@@ -179,5 +179,5 @@ if __name__ == "__main__":
             if attempt < 4:
                 time.sleep(2)
 
-    uvicorn.run(app, host=host, port=port)
+    uvicorn.run(app, host=host, port=port, timeout_keep_alive=120)
 

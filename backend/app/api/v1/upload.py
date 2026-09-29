@@ -62,3 +62,29 @@ async def upload_file_with_token(
 
     case = await service.add_file(case_id, modality, file)
     return service.to_response(case)
+
+
+@router.post("/{case_id}/complete", response_model=CaseResponse)
+def complete_case_with_token(
+    case_id: str,
+    token: str = Depends(_extract_bearer_token),
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_session),
+) -> CaseResponse:
+    """Validate and complete an uploaded case authenticated by an upload token.
+
+    Allows direct case completion from the frontend without passing through
+    reverse proxy timeouts or cookie restrictions.
+    """
+    result = verify_upload_token(settings, token)
+    if result is None:
+        raise AppError("AUTH_REQUIRED", "Upload token is invalid or expired.", 401)
+
+    token_user_id, token_case_id = result
+    if token_case_id != case_id:
+        raise AppError("AUTH_REQUIRED", "Upload token does not match this case.", 401)
+
+    service = CaseService(db, settings, owner_id=token_user_id)
+    case = service.complete_case(case_id)
+    return service.to_response(case)
+
