@@ -28,6 +28,11 @@ from app.core.config import get_settings
 from app.core.constants import ErrorCode, JobStatus, JobType
 from app.db.session import SessionLocal
 from app.inference.base import InferenceService, inference_source_of
+from app.inference.classification.base import ClassificationService
+from app.inference.classification.unavailable import (
+    NOT_REGISTERED_REASON,
+    UnavailableClassificationService,
+)
 from app.services.job_service import JobService
 from app.services.result_service import ResultService
 from app.storage.filesystem import CaseStorage
@@ -57,6 +62,32 @@ def _failure_message(inference_source: str) -> str:
     )
 
 
+def _classification_payload(status: str, *, message: str) -> dict:
+    """A classification block with NO prediction in it.
+
+    Used for every status other than "completed". The "not_implemented"
+    entries are stated on every result, not only successful ones, so a client
+    can never read the absence of a grade field as a grade of unknown.
+    """
+    from app.inference.classification.config import TASKS_NOT_IMPLEMENTED
+
+    return {
+        "status": status,
+        "prediction": None,
+        "provenance": None,
+        "message": message,
+        "who_grade": {
+            "status": "not_implemented",
+            "reason": TASKS_NOT_IMPLEMENTED["who_grade"],
+        },
+        "benign_malignant": {
+            "status": "not_implemented",
+            "reason": TASKS_NOT_IMPLEMENTED["benign_malignant"],
+        },
+        "warnings": [],
+    }
+
+
 class JobQueue:
     """Application-level async FIFO queue with a single inference worker.
 
@@ -71,9 +102,18 @@ class JobQueue:
         self,
         inference_service: InferenceService,
         upload_root: Path,
+        *,
+        classification_service: ClassificationService | None = None,
     ) -> None:
         self._settings = get_settings()
         self._inference_service = inference_service
+        # Optional second pipeline. Defaulting to the unavailable service (not
+        # to None) means every downstream code path has one shape to handle,
+        # and a caller that forgets to pass a classifier gets an honest
+        # "not_available" rather than a crash or a missing field.
+        self._classification_service = (
+            classification_service or UnavailableClassificationService(NOT_REGISTERED_REASON)
+        )
         self._upload_root = upload_root
         # Limit queue depth to prevent memory exhaustion from queued jobs
         self._queue: asyncio.Queue[_JobItem] = asyncio.Queue(maxsize=100)
@@ -301,6 +341,26 @@ class JobQueue:
                 del seg_data
                 gc.collect()
 
+                # ── Tumour-type classification ───────────────────────────────
+                # Runs AFTER segmentation and strictly inside its own error
+                # boundary. Segmentation has already succeeded at this point;
+                # nothing below may change that. The classification outcome is
+                # attached to the result metadata whatever it is, so the API
+                # always reports a status rather than an absent field.
+                job_svc.update_progress(item.job_id, 90)
+                session.commit()
+                inference_result.metadata["classification"] = self._classify_case(
+                    case_dir=paths.input_dir,
+                    segmentation_path=seg_path,
+                    case_id=item.case_id,
+                    job_id=item.job_id,
+                )
+                (job_output_dir / "result.json").write_text(
+                    json.dumps(inference_result.metadata, indent=2, default=str),
+                    encoding="utf-8",
+                )
+                gc.collect()
+
                 # Persist result
                 result_svc.create_result(
                     job_id=item.job_id,
@@ -333,6 +393,17 @@ class JobQueue:
                         "preprocess_seconds": inference_result.metadata.get("preprocess_seconds"),
                         "inference_seconds": inference_result.metadata.get("inference_seconds"),
                         "total_seconds": inference_result.metadata.get("total_seconds"),
+                        "classification_status": inference_result.metadata.get(
+                            "classification", {}
+                        ).get("status"),
+                        "classification_seconds": inference_result.metadata.get(
+                            "classification", {}
+                        ).get("provenance", {}).get("inference_seconds")
+                        if isinstance(
+                            inference_result.metadata.get("classification", {}).get("provenance"),
+                            dict,
+                        )
+                        else None,
                         "status": "COMPLETED",
                     },
                 )
@@ -371,6 +442,73 @@ class JobQueue:
         finally:
             storage.cleanup_temp_files(item.case_id)
             session.close()
+
+
+    def _classify_case(
+        self,
+        *,
+        case_dir: Path,
+        segmentation_path: Path,
+        case_id: str,
+        job_id: str,
+    ) -> dict:
+        """Run tumour-type classification. NEVER raises.
+
+        Classification is additive: a user must still be able to inspect the
+        segmentation, volumes, measurements and 3D visualisation when the
+        classifier is missing, misconfigured, or fails on this particular
+        case. Every failure mode therefore returns a payload with an explicit
+        status and a safe, path-free message instead of propagating.
+
+        The classifier holds the GPU only for the duration of this call and
+        releases its device cache immediately afterwards, so the two models
+        are never resident on the device at peak simultaneously.
+        """
+        service = self._classification_service
+        if not getattr(service, "available", False):
+            reason = getattr(service, "reason", None) or NOT_REGISTERED_REASON
+            return _classification_payload("not_available", message=reason)
+
+        try:
+            with self._inference_lock:
+                payload = service.classify(
+                    case_dir=case_dir,
+                    segmentation_path=segmentation_path,
+                    case_id=case_id,
+                )
+        except Exception as exc:  # noqa: BLE001 - classification must never fail the job
+            from app.inference.classification.service import NoTumourRegionError
+
+            if isinstance(exc, NoTumourRegionError):
+                logger.info(
+                    "classification_not_applicable",
+                    extra={"job_id": job_id, "case_id": case_id, "reason": str(exc)},
+                )
+                return _classification_payload("not_applicable", message=str(exc))
+
+            logger.exception(
+                "classification_failed",
+                extra={"job_id": job_id, "case_id": case_id},
+            )
+            return _classification_payload(
+                "failed",
+                message=(
+                    "Tumour-type classification could not be completed for this "
+                    "case. The segmentation, measurements and visualisation "
+                    "below are unaffected."
+                ),
+            )
+
+        if not isinstance(payload, dict) or payload.get("status") != "completed":
+            logger.error(
+                "classification_malformed_payload",
+                extra={"job_id": job_id, "case_id": case_id},
+            )
+            return _classification_payload(
+                "failed",
+                message="The classifier returned an unrecognised result for this case.",
+            )
+        return payload
 
 
 class _JobItem:

@@ -17,6 +17,7 @@ from app.db.models import JobRecord, ResultRecord
 from app.inference.base import InferenceResult
 from app.services.provenance import assess_provenance, sha256_file
 from app.storage.filesystem import CaseStorage
+from app.schemas.classification import ClassificationInfo, UnsupportedTask
 from app.schemas.results import (
     EvaluationInfo,
     MeasurementsInfo,
@@ -26,6 +27,85 @@ from app.schemas.results import (
 )
 
 logger = logging.getLogger(__name__)
+
+_CLASSIFICATION_ABSENT_MESSAGE = (
+    "No tumour-type classification was recorded for this result. It was "
+    "produced on a server with no classifier registered, or before the "
+    "classification feature existed."
+)
+
+
+def _unsupported_tasks() -> tuple[UnsupportedTask, UnsupportedTask]:
+    """The two tasks the selected dataset cannot support, stated verbatim."""
+    from app.inference.classification.config import TASKS_NOT_IMPLEMENTED
+
+    return (
+        UnsupportedTask(reason=TASKS_NOT_IMPLEMENTED["who_grade"]),
+        UnsupportedTask(reason=TASKS_NOT_IMPLEMENTED["benign_malignant"]),
+    )
+
+
+def build_classification_info(raw: object) -> ClassificationInfo:
+    """Parse the stored classification block into its API shape.
+
+    Defensive by design, because this reads a JSON blob written by an earlier
+    version of the application:
+
+    * a missing block becomes an explicit ``not_available``, never an empty
+      prediction,
+    * a block that claims ``completed`` but carries no parsable prediction is
+      demoted to ``failed`` rather than rendered as a confident answer,
+    * ``who_grade`` and ``benign_malignant`` are re-stated from the current
+      config regardless of what the stored blob says, so a stale record can
+      never resurrect a task this dataset does not support.
+    """
+    who_grade, benign_malignant = _unsupported_tasks()
+
+    if not isinstance(raw, dict):
+        return ClassificationInfo(
+            status="not_available",
+            who_grade=who_grade,
+            benign_malignant=benign_malignant,
+            message=_CLASSIFICATION_ABSENT_MESSAGE,
+        )
+
+    status = raw.get("status")
+    if status not in {"completed", "not_available", "failed", "not_applicable"}:
+        return ClassificationInfo(
+            status="failed",
+            who_grade=who_grade,
+            benign_malignant=benign_malignant,
+            message="The stored classification record is not in a recognised form.",
+        )
+
+    payload = {
+        "status": status,
+        "who_grade": who_grade,
+        "benign_malignant": benign_malignant,
+        "message": raw.get("message") if isinstance(raw.get("message"), str) else None,
+        "warnings": [w for w in (raw.get("warnings") or []) if isinstance(w, str)],
+        "prediction": raw.get("prediction") if status == "completed" else None,
+        "provenance": raw.get("provenance") if isinstance(raw.get("provenance"), dict) else None,
+    }
+    try:
+        info = ClassificationInfo.model_validate(payload)
+    except Exception:  # noqa: BLE001 - a malformed record is never rendered as a prediction
+        logger.warning("classification_record_unparsable")
+        return ClassificationInfo(
+            status="failed",
+            who_grade=who_grade,
+            benign_malignant=benign_malignant,
+            message="The stored classification record could not be read.",
+        )
+
+    if info.status == "completed" and info.prediction is None:
+        return ClassificationInfo(
+            status="failed",
+            who_grade=who_grade,
+            benign_malignant=benign_malignant,
+            message="The stored classification is marked complete but carries no prediction.",
+        )
+    return info
 
 
 class ResultService:
@@ -166,6 +246,7 @@ class ResultService:
             segmentation=SegmentationInfo(available=has_segmentation),
             measurements=measurements,
             evaluation=evaluation,
+            classification=build_classification_info(metadata_data.get("classification")),
             provenance=provenance,
             created_at=result.created_at,
         )
