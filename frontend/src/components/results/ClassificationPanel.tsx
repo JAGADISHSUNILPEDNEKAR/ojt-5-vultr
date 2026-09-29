@@ -220,6 +220,9 @@ function ClassificationProvenanceList({
   provenance: NonNullable<ClassificationInfo["provenance"]>;
 }) {
   const testF1 = provenance.held_out_test_macro_f1;
+  // The backend states which level the figure was computed at. Render it, so
+  // a patient-level number is never read as a slice-level one or vice versa.
+  const testF1Level = provenance.held_out_test_macro_f1_level;
   return (
     <dl className="grid gap-x-6 gap-y-2 border-t border-slate-100 pt-4 text-sm sm:grid-cols-2">
       <Row label="Classifier version" value={provenance.model_version} />
@@ -230,7 +233,10 @@ function ClassificationProvenanceList({
       <Row label="Training dataset" value={provenance.dataset_version} />
       {testF1 != null && typeof testF1 === "number" && !isNaN(testF1) && (
         <div className="flex justify-between gap-4 sm:col-span-2">
-          <dt className="text-ink-500">Checkpoint held-out test macro F1</dt>
+          <dt className="text-ink-500">
+            Checkpoint held-out test macro F1
+            {testF1Level ? ` (${testF1Level} level)` : ""}
+          </dt>
           <dd className="text-right font-medium text-ink-700">
             {testF1.toFixed(3)}
             <span className="ml-2 font-normal text-ink-500">

@@ -286,10 +286,16 @@ export interface ClassificationProvenance {
   inference_timestamp: string | null;
   device: string | null;
   /**
-   * The checkpoint's held-out test macro F1 — a DATASET-level figure.
-   * Never render this as the confidence for the case on screen.
+   * The checkpoint's held-out test macro F1 at PATIENT level — a
+   * DATASET-level figure. Never render this as the confidence for the case
+   * on screen, and always render the level alongside it: patient level is
+   * how the product predicts, and the slice-level number below is lower.
    */
   held_out_test_macro_f1: number | null;
+  /** Which level the figure above was computed at, e.g. "patient". */
+  held_out_test_macro_f1_level?: string | null;
+  /** The same metric per slice. Secondary analysis, never the headline. */
+  held_out_test_macro_f1_slice_level?: number | null;
 }
 
 export interface ClassificationInfo {
