@@ -305,7 +305,58 @@ export function fetchCase(caseId: string): Promise<CaseResponse> {
   return getJson<CaseResponse>(`/api/v1/cases/${caseId}`);
 }
 
-export function completeCase(caseId: string): Promise<CaseResponse> {
+export async function completeCase(
+  caseId: string,
+  uploadToken?: string | null,
+  uploadBaseUrl?: string | null,
+): Promise<CaseResponse> {
+  const directBase = resolveDirectUploadBaseUrl(uploadBaseUrl);
+
+  // If uploadToken and directBase are available, prioritize completing directly
+  // against the backend. This eliminates Vercel's proxy rewrite timeout completely.
+  if (uploadToken && directBase) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await fetch(`${directBase}/api/v1/upload/${encodeURIComponent(caseId)}/complete`, {
+          method: "POST",
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${uploadToken}`,
+          },
+        });
+        if (response.ok) {
+          return (await response.json()) as CaseResponse;
+        }
+        if (response.status >= 500 && attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          continue;
+        }
+        break;
+      } catch {
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          continue;
+        }
+      }
+    }
+  }
+
+  // Fallback / standard path: calls POST /api/v1/cases/${caseId}/complete with retry
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await sendJson<CaseResponse>(`/api/v1/cases/${caseId}/complete`, { method: "POST" });
+    } catch (error) {
+      if (
+        attempt === 0 &&
+        error instanceof ApiError &&
+        (error.status === 502 || error.status === 503 || error.status === 504 || error.status === 0)
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        continue;
+      }
+      throw error;
+    }
+  }
   return sendJson<CaseResponse>(`/api/v1/cases/${caseId}/complete`, { method: "POST" });
 }
 

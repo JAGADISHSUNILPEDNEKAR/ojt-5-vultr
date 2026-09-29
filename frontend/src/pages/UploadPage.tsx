@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { completeCase, createCase, uploadCaseFile, predictCase } from "../lib/api";
+import { prepareNiftiForUpload } from "../lib/nifti";
 import {
   MODALITY_LABELS,
   OPTIONAL_MODALITIES,
@@ -107,10 +108,11 @@ export function UploadPage() {
           ...current,
           [modality]: { ...current[modality], status: "uploading", progress: 0 },
         }));
+        const fileToUpload = await prepareNiftiForUpload(file);
         latest = await uploadCaseFile(
           created.case_id,
           modality,
-          file,
+          fileToUpload,
           (percent) => {
             setSlots((current) => ({
               ...current,
@@ -127,7 +129,7 @@ export function UploadPage() {
         // Small delay between consecutive uploads to allow sockets to settle
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
-      latest = await completeCase(created.case_id);
+      latest = await completeCase(created.case_id, created.upload_token, created.upload_base_url);
       setResult(latest);
     } catch (error) {
       setSubmitError(describeError(error));
