@@ -292,7 +292,13 @@ Tumour-type classification:
 | [`docs/grade_training_plan.md`](docs/grade_training_plan.md) | Data acquisition, architecture comparison, baseline-first protocol, test-set rule, external validation, error analysis |
 | [`docs/grade_model_card.md`](docs/grade_model_card.md) | Pre-registration model card — every metric field reads "not measured, no model trained" |
 | [`docs/grade_dataset_label_audit.json`](docs/grade_dataset_label_audit.json) | Machine-readable label/leakage audit, reproduced by `training/grade/audit_grade_labels.py` |
+| [`docs/grade_manifest.csv`](docs/grade_manifest.csv) | Frozen patient-level manifest — 501 studies, 495 patients, binary labels, stratified splits, U-Net exposure |
+| [`docs/grade_manifest.lock.json`](docs/grade_manifest.lock.json) | Cryptographic lock file — SHA-256 integrity hash, provenance metadata, split distributions |
+| [`docs/grade_training_report.md`](docs/grade_training_report.md) | **Phase 21 training report** — data acquisition blocker, storage audit, verified manifest, test results |
+| [`docs/grade_model_card_update.md`](docs/grade_model_card_update.md) | Model card update — confirms pre-registration status, frozen patient split, segmentation exposure audit |
+| [`docs/grade_experiment_results.json`](docs/grade_experiment_results.json) | Machine-readable experiment results — stop condition, acquisition routes, verification status |
 
 Machine-readable artefacts sit beside them:
 `classification_v1_evaluation.json`, `classification_v1_leakage_audit.json`,
-`classification_v1_error_analysis.json`, `classification_v1_benchmark.json`.
+`classification_v1_error_analysis.json`, `classification_v1_benchmark.json`,
+`grade_dataset_label_audit.json`, `grade_manifest.lock.json`, `grade_experiment_results.json`.
