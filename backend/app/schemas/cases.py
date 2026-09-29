@@ -9,6 +9,12 @@ class CaseCreateResponse(BaseModel):
     created_at: datetime
     modalities_present: list[str]
     has_ground_truth: bool
+    # Short-lived HMAC-signed token for direct file uploads to the backend,
+    # bypassing the Vercel proxy's 4.5 MB body limit.
+    upload_token: str | None = None
+    # Absolute URL of the backend for direct uploads (e.g. the HF Space URL).
+    # When null the frontend should use its own origin (same-origin uploads).
+    upload_base_url: str | None = None
 
 
 class ModalityFileInfo(BaseModel):

@@ -120,6 +120,10 @@ class Settings(BaseSettings):
     results_dir: str = "./data/results"
     temp_dir: str = "./data/tmp"
     max_upload_size_mb: int = 500
+    # Direct public URL of this backend (e.g. https://jagadish16-ojt-5-backend.hf.space).
+    # When set or auto-detected from SPACE_HOST, the frontend streams large NIfTI
+    # files directly to this origin with scoped upload tokens, bypassing Vercel's 4.5 MB proxy limit.
+    direct_upload_base_url: str | None = None
     database_url: str = "sqlite:///./data/app.db"
     
     # Phase 7 concurrency and reliability

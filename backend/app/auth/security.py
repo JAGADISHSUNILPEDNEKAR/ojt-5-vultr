@@ -130,3 +130,64 @@ def csrf_matches(settings: Settings, session_token_hash: str, presented: str | N
     if not presented:
         return False
     return hmac.compare_digest(csrf_token_for(settings, session_token_hash), presented)
+
+
+# ── Upload tokens (scoped, short-lived grants for direct file streaming) ────
+#
+# The Vercel reverse proxy enforces a 4.5 MB request body limit, so large
+# NIfTI volumes (typically 30–100 MB) must stream directly to the Hugging Face
+# backend. These HMAC-signed tokens grant write access to a single case_id for
+# one user, expire quickly, and carry no session privileges.
+
+
+_UPLOAD_TOKEN_VERSION = "v1"
+_UPLOAD_TOKEN_SEP = ":"
+
+
+def create_upload_token(
+    settings: Settings, *, user_id: str, case_id: str, ttl_minutes: int = 30,
+) -> str:
+    """Mint a short-lived, case-scoped upload token.
+
+    Format: ``v1:<user_id>:<case_id>:<expires_unix>:<signature>``
+
+    The signature covers all preceding fields so any tampering (different
+    case_id, extended expiry, etc.) is detected on verification.
+    """
+    expires = int(utcnow().timestamp()) + ttl_minutes * 60
+    payload = _UPLOAD_TOKEN_SEP.join([_UPLOAD_TOKEN_VERSION, user_id, case_id, str(expires)])
+    sig = hmac.new(
+        _secret_bytes(settings), f"upload:{payload}".encode("utf-8"), hashlib.sha256,
+    ).hexdigest()
+    return f"{payload}{_UPLOAD_TOKEN_SEP}{sig}"
+
+
+def verify_upload_token(
+    settings: Settings, token: str,
+) -> tuple[str, str] | None:
+    """Verify an upload token and return ``(user_id, case_id)`` or ``None``.
+
+    Returns ``None`` for any invalid, expired, or tampered token without
+    disclosing the reason (callers should return a generic 401).
+    """
+    if not token or len(token) > 512:
+        return None
+    parts = token.split(_UPLOAD_TOKEN_SEP)
+    if len(parts) != 5:
+        return None
+    version, user_id, case_id, expires_str, presented_sig = parts
+    if version != _UPLOAD_TOKEN_VERSION:
+        return None
+    try:
+        expires = int(expires_str)
+    except ValueError:
+        return None
+    if int(utcnow().timestamp()) > expires:
+        return None
+    payload = _UPLOAD_TOKEN_SEP.join([version, user_id, case_id, expires_str])
+    expected_sig = hmac.new(
+        _secret_bytes(settings), f"upload:{payload}".encode("utf-8"), hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected_sig, presented_sig):
+        return None
+    return user_id, case_id
