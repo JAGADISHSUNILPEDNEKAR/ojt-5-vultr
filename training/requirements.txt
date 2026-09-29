@@ -1,0 +1,15 @@
+# Offline training pipeline for the tumour-type classifier.
+# NOT required to run the application: the served backend reconstructs the
+# network from backend/app/inference/classification/model.py and loads a
+# checkpoint. Install these only to re-run training or dataset preparation.
+#
+#   python -m venv .venv && .venv/bin/pip install -r training/requirements.txt
+
+# Shared with the backend (the training scripts import app.inference.classification).
+numpy>=2.0.0,<3.0.0
+scipy>=1.11.0,<2.0.0
+torch>=2.2.0
+
+# Training-only.
+h5py>=3.11.0          # the figshare dataset ships MATLAB v7.3 (HDF5) files
+scikit-learn>=1.5.0   # classification metrics, ROC-AUC, confusion matrices
