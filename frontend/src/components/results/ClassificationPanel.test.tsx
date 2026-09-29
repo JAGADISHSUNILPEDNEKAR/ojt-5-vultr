@@ -1,0 +1,206 @@
+/**
+ * ClassificationPanel tests.
+ *
+ * These are medical-safety assertions more than rendering assertions. The
+ * defect they exist to catch is a screen that shows a confident tumour label
+ * when no model produced one — or that shows a grade the dataset cannot
+ * support. So each non-completed state is checked for the ABSENCE of every
+ * class name and of any percentage, not merely for the presence of a notice.
+ */
+
+import { describe, expect, it } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+
+import { ClassificationPanel } from "./ClassificationPanel";
+import {
+  completedClassification,
+  failedClassification,
+  notApplicableClassification,
+  unavailableClassification,
+} from "../../test/classificationFixtures";
+
+const NON_COMPLETED = [
+  ["not_available", unavailableClassification],
+  ["failed", failedClassification],
+  ["not_applicable", notApplicableClassification],
+] as const;
+
+describe("ClassificationPanel — completed", () => {
+  it("renders the predicted label and its confidence", () => {
+    render(<ClassificationPanel classification={completedClassification()} />);
+
+    expect(screen.getByTestId("classification-label")).toHaveTextContent("Glioma");
+    expect(screen.getByTestId("classification-confidence")).toHaveTextContent("81.2");
+    // "Model prediction" also appears inside the disclaimer sentence, so
+    // assert on the heading element rather than on the phrase.
+    expect(screen.getByText("Model prediction")).toBeInTheDocument();
+    expect(screen.getByText("Model confidence")).toBeInTheDocument();
+  });
+
+  it("renders the full probability distribution, not just the winner", () => {
+    render(<ClassificationPanel classification={completedClassification()} />);
+
+    const list = screen.getByTestId("classification-probabilities");
+    for (const label of ["Meningioma", "Glioma", "Pituitary tumour"]) {
+      expect(within(list).getByText(label)).toBeInTheDocument();
+    }
+    expect(within(list).getByText("81.2%")).toBeInTheDocument();
+    expect(within(list).getByText("10.0%")).toBeInTheDocument();
+    expect(within(list).getByText("8.8%")).toBeInTheDocument();
+  });
+
+  it("never presents the confidence as certainty", () => {
+    render(<ClassificationPanel classification={completedClassification()} />);
+    const text = screen.getByTestId("classification-panel").textContent ?? "";
+
+    expect(text).toMatch(/not a diagnosis/i);
+    expect(text).toMatch(/model.s confidence, not a probability that the finding is correct/i);
+    expect(text).not.toMatch(/definitely/i);
+    expect(text).not.toMatch(/you have/i);
+    expect(text).not.toMatch(/100% /);
+  });
+
+  it("labels the checkpoint's test metric as dataset-level, not this case's", () => {
+    render(<ClassificationPanel classification={completedClassification()} />);
+
+    expect(screen.getByText(/dataset-level, not this case/i)).toBeInTheDocument();
+    expect(screen.getByText("0.941")).toBeInTheDocument();
+  });
+
+  it("shows which modality was read and where the ROI came from", () => {
+    render(<ClassificationPanel classification={completedClassification()} />);
+    const text = screen.getByTestId("classification-panel").textContent ?? "";
+
+    expect(text).toContain("T1CE");
+    expect(text).toMatch(/segmentation produced by this job/i);
+  });
+
+  it("surfaces model warnings such as the acquisition-domain gap", () => {
+    const classification = completedClassification({
+      warnings: ["The classifier was trained on non-skull-stripped clinical T1ce slices."],
+    });
+    render(<ClassificationPanel classification={classification} />);
+
+    expect(screen.getByText(/non-skull-stripped clinical T1ce/i)).toBeInTheDocument();
+  });
+
+  it("renders a confidence of exactly 100% without claiming certainty", () => {
+    const classification = completedClassification({
+      prediction: {
+        ...completedClassification().prediction!,
+        confidence: 1,
+        probabilities: [
+          { class_key: "meningioma", label: "Meningioma", probability: 0 },
+          { class_key: "glioma", label: "Glioma", probability: 1 },
+          { class_key: "pituitary", label: "Pituitary tumour", probability: 0 },
+        ],
+      },
+    });
+    render(<ClassificationPanel classification={classification} />);
+
+    expect(screen.getByTestId("classification-confidence")).toHaveTextContent("100.0");
+    // Even at p=1 the framing stays "model confidence", never a verdict.
+    expect(screen.getByText("Model confidence")).toBeInTheDocument();
+    expect(screen.getByTestId("classification-panel").textContent).toMatch(/not a diagnosis/i);
+  });
+});
+
+describe("ClassificationPanel — unavailable states", () => {
+  it.each(NON_COMPLETED)("renders %s without any prediction", (status, build) => {
+    render(<ClassificationPanel classification={build()} />);
+
+    expect(screen.getByTestId("classification-panel")).toHaveAttribute(
+      "data-classification-status",
+      status,
+    );
+    expect(screen.getByTestId("classification-unavailable")).toBeInTheDocument();
+    expect(screen.queryByTestId("classification-label")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("classification-confidence")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("classification-probabilities")).not.toBeInTheDocument();
+  });
+
+  it.each(NON_COMPLETED)("shows no tumour type name at all for %s", (_status, build) => {
+    render(<ClassificationPanel classification={build()} />);
+    const text = screen.getByTestId("classification-unavailable").textContent ?? "";
+
+    for (const name of ["Glioma", "Meningioma", "Pituitary"]) {
+      expect(text).not.toContain(name);
+    }
+    expect(text).not.toMatch(/\d+(\.\d+)?%/);
+  });
+
+  it.each(NON_COMPLETED)("reassures that segmentation is unaffected for %s", (_s, build) => {
+    render(<ClassificationPanel classification={build()} />);
+
+    expect(
+      screen.getByText(/segmentation, tumour measurements and the 3d visualisation are unaffected/i),
+    ).toBeInTheDocument();
+  });
+
+  it("uses the backend's own message when one is supplied", () => {
+    render(<ClassificationPanel classification={failedClassification()} />);
+    expect(screen.getByText(/could not be completed for this case/i)).toBeInTheDocument();
+  });
+
+  it("falls back to a safe explanation when the backend sends no message", () => {
+    render(<ClassificationPanel classification={failedClassification({ message: null })} />);
+    expect(screen.getByTestId("classification-unavailable").textContent).toBeTruthy();
+    expect(screen.getByText(/classification unavailable/i)).toBeInTheDocument();
+  });
+
+  it("treats a completed status with no prediction as unrenderable rather than blank", () => {
+    render(
+      <ClassificationPanel
+        classification={completedClassification({ prediction: null, message: "incomplete" })}
+      />,
+    );
+    expect(screen.getByTestId("classification-unavailable")).toBeInTheDocument();
+    expect(screen.queryByTestId("classification-label")).not.toBeInTheDocument();
+  });
+
+  it("announces a failure to assistive tech as an alert, not a status", () => {
+    render(<ClassificationPanel classification={failedClassification()} />);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("announces a benign absence as a status, not an alert", () => {
+    render(<ClassificationPanel classification={unavailableClassification()} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+  });
+});
+
+describe("ClassificationPanel — tasks the dataset cannot support", () => {
+  it.each([...NON_COMPLETED, ["completed", completedClassification] as const])(
+    "states WHO grade and benign/malignant as not implemented for %s",
+    (_status, build) => {
+      render(<ClassificationPanel classification={build()} />);
+      const section = screen.getByTestId("classification-unsupported");
+
+      expect(within(section).getByText("WHO grade")).toBeInTheDocument();
+      expect(within(section).getByText("Benign / malignant")).toBeInTheDocument();
+      // Exact match hits only the two badges; the reason strings below them
+      // begin "NOT IMPLEMENTED — …" and are asserted separately.
+      expect(within(section).getAllByText("Not implemented")).toHaveLength(2);
+    },
+  );
+
+  it("never renders a grade number or a cancer stage anywhere", () => {
+    render(<ClassificationPanel classification={completedClassification()} />);
+    const text = screen.getByTestId("classification-panel").textContent ?? "";
+
+    for (const forbidden of ["Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Stage"]) {
+      expect(text).not.toContain(forbidden);
+    }
+  });
+
+  it("explains WHY the grade is absent rather than leaving it blank", () => {
+    render(<ClassificationPanel classification={completedClassification()} />);
+    const section = screen.getByTestId("classification-unsupported");
+
+    expect(within(section).getByText(/carries no WHO grade annotation/i)).toBeInTheDocument();
+    expect(
+      within(section).getByText(/carries no benign\/malignant\s+annotation/i),
+    ).toBeInTheDocument();
+  });
+});
