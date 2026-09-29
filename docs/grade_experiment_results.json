@@ -1,0 +1,214 @@
+{
+  "generated_utc": "2026-09-29T20:47:38.369892+00:00",
+  "phase": 21,
+  "phase_title": "Implement binary WHO CNS 2021 grade classification",
+  "overall_status": "BLOCKED_AT_DATA_ACQUISITION",
+  "stop_condition_hit": {
+    "condition": "UCSF-PDGM cannot be accessed without exceeding available storage",
+    "source": "phase brief section 20, bullet 1; grade_training_plan.md section 1 step 2",
+    "measured": {
+      "host_free_bytes": 17824030720,
+      "host_free_gib": 16.6,
+      "host_total_gib": 228.3,
+      "external_volumes_attached": [],
+      "aspera_ascp_on_path": false,
+      "aspera_ascli_on_path": false,
+      "package_size_gb_collection_page": 142,
+      "package_size_gb_wiki_page": 156,
+      "required_gib_for_package_plus_headroom": 160,
+      "deficit_gib_approx": 143,
+      "roi_cache_gib_that_would_be_retained": [
+        1,
+        4
+      ],
+      "per_subject_or_per_file_selection_offered": false,
+      "s3_bucket_offered": false,
+      "direct_https_for_imaging_offered": false,
+      "direct_https_for_metadata_offered": true
+    },
+    "routes": {
+      "A_external_volume": {
+        "status": "available_needs_hardware",
+        "requirement": "external volume >= 160 GB + IBM Aspera Connect"
+      },
+      "B_selective_fetch": {
+        "status": "RULED_OUT",
+        "reason": "TCIA offers no per-file or per-subject selection for this collection; verified against the collection page and the wiki page. This was the only route that would have fit in 17 GiB."
+      },
+      "C_cloud_preprocessing": {
+        "status": "available_needs_off_host_runtime",
+        "requirement": "cloud runtime with >= 160 GB working disk + IBM Aspera Connect"
+      }
+    }
+  },
+  "completed": {
+    "label_audit_reproduced": {
+      "status": "PASS",
+      "byte_identical_to_committed_audit": true,
+      "metadata_file": "UCSF-PDGM-metadata_v5.csv",
+      "metadata_sha256": "afc1c23a0eb0597b56e603741e72f2308b4860281187cd3808e05b7a0116fd78",
+      "studies": 501,
+      "patients": 495,
+      "patients_by_grade": {
+        "2": 56,
+        "3": 43,
+        "4": 396
+      },
+      "patients_binary": {
+        "positive_grade_4": 396,
+        "negative_grade_2_3": 99
+      },
+      "missing_grade": 0,
+      "expected_matched_exactly": true
+    },
+    "manifest_frozen": {
+      "status": "LOCKED",
+      "file": "docs/grade_manifest.csv",
+      "lock_file": "docs/grade_manifest.lock.json",
+      "content_sha256": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+      "rows": 501,
+      "patients": 495,
+      "paths_resolved": false,
+      "deterministic_on_rerun": true,
+      "patients_spanning_more_than_one_split": 0,
+      "split": {
+        "unit": "patient",
+        "seed": 20240517,
+        "fractions": {
+          "train": 0.6,
+          "val": 0.2,
+          "test": 0.2
+        },
+        "stratified_on": "original_who_grade (3-class); binary target derived",
+        "implementation": "training/classification/splitting.py (reused unchanged)",
+        "patients_per_split": {
+          "train": 298,
+          "val": 99,
+          "test": 98
+        },
+        "by_grade_per_split": {
+          "train": {
+            "2": 34,
+            "3": 26,
+            "4": 238
+          },
+          "val": {
+            "2": 11,
+            "3": 9,
+            "4": 79
+          },
+          "test": {
+            "2": 11,
+            "3": 8,
+            "4": 79
+          }
+        }
+      }
+    },
+    "segmentation_exposure_analysis": {
+      "status": "COMPLETE",
+      "exposed_patients": 260,
+      "exposed_patients_by_grade": {
+        "4": 260
+      },
+      "unexposed_patients": 235,
+      "unexposed_patients_by_grade": {
+        "2": 56,
+        "3": 43,
+        "4": 136
+      },
+      "join_provenance": {
+        "seg_run_id": "run_20260922_100527",
+        "seg_split_seed": 42,
+        "seg_train_cases": 1001,
+        "seg_val_cases": 250,
+        "run_artefact_weights_identical_to_deployed_best_model": true,
+        "seg_train_cases_sha256": "25781f813ad3f7275ec653c0a00097096068c4704169c0e481e67e7e101610f6",
+        "seg_val_cases_sha256": "547f8296e8119f5c1de9049a699e5a515d02baab1100f502bef439e3f7f0418b"
+      },
+      "confound": "PERFECT_CORRELATION_WITH_POSITIVE_CLASS",
+      "confound_note": "Every exposed patient is grade 4 and no grade-2 or grade-3 patient is exposed. Exposure-stratified results cannot be interpreted as an independent measurement of a segmentation-exposure effect."
+    },
+    "tests": {
+      "new_grade_tests_passed": 44,
+      "full_suite_passed": 556,
+      "full_suite_skipped": 3,
+      "skips_preexisting_and_unrelated": true,
+      "existing_segmentation_and_tumour_type_tests_unchanged": true
+    }
+  },
+  "not_run": {
+    "reason": "requires UCSF-PDGM imaging, which is not obtainable on this host",
+    "preprocessing": {
+      "status": "NOT_IMPLEMENTED",
+      "additional_blocker": "per-sequence filename pattern and segmentation integer label values are not verified from a primary source; assuming either is a stop condition"
+    },
+    "baseline_0_majority": "NOT_RUN",
+    "baseline_1_logistic_regression": "NOT_RUN",
+    "baseline_2_gradient_boosting": "NOT_RUN",
+    "cnn_resnet18": "NOT_RUN",
+    "internal_test_evaluation": "NOT_RUN_TEST_SET_UNTOUCHED",
+    "external_validation_brats_tcga": "NOT_RUN_NOT_DOWNLOADED_NOT_INSPECTED",
+    "calibration": "NOT_RUN",
+    "production_unet_mask_comparison": "NOT_RUN",
+    "error_analysis": "NOT_RUN"
+  },
+  "metrics": null,
+  "metrics_note": "No metric of any kind was measured: no model was trained and no prediction was produced. This field is null rather than zero-filled.",
+  "figures_generated": [],
+  "figures_note": "Confusion matrix, ROC, PR and calibration plots are absent rather than empty. An axes-only figure in a results directory reads as a result.",
+  "model_selection": {
+    "selected_model": null,
+    "gate_unchanged_and_binding": true,
+    "gate": "A more complex model replaces a simpler one only if its validation balanced accuracy exceeds the simpler model's by more than the 95% CI half-width of the simpler model's estimate (patient-level bootstrap). Ties go to the simpler model."
+  },
+  "production_integration": {
+    "performed": false,
+    "who_grade_api_status": "not_implemented",
+    "segmentation_unet_modified": false,
+    "best_model_pth_modified": false,
+    "tumour_type_classifier_modified": false,
+    "backend_inference_modified": false
+  },
+  "task_definition": {
+    "type": "binary",
+    "positive_class": "WHO CNS 2021 Grade 4",
+    "negative_class": "WHO CNS 2021 Grade 2 or Grade 3",
+    "label_mapping": {
+      "2": 0,
+      "3": 0,
+      "4": 1
+    },
+    "three_class_label_preserved_as": "original_who_grade"
+  },
+  "reproducibility": {
+    "random_seed_split": 20240517,
+    "manifest_content_sha256": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+    "preprocessing_config_hash": null,
+    "preprocessing_config_hash_note": "no preprocessing configuration exists yet",
+    "model_config": null,
+    "optimizer": null,
+    "learning_rate": null,
+    "batch_size": null,
+    "epochs": null,
+    "early_stopping": null,
+    "checkpoint": null,
+    "python_version": "3.14.4",
+    "torch_version": "2.14.0",
+    "numpy_version": "2.5.3",
+    "sklearn_version": "1.9.1",
+    "nibabel_version": "5.4.2",
+    "scipy_version": "1.18.1",
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "device_used": "cpu",
+    "mps_available": true,
+    "cuda_available": false,
+    "note": "Neither a GPU nor torch training was exercised; this phase ran pure-CPU CSV derivation. Model/optimizer fields are null because no model exists."
+  },
+  "next_action_required": {
+    "owner": "human",
+    "decision": "choose storage route A or C",
+    "resume_point": "grade_training_plan.md section 1 step 3 (per-case modality and mask verification). Steps 1, 4 and 5 are already complete and frozen."
+  }
+}
