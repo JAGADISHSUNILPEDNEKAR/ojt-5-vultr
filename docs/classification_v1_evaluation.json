@@ -1,0 +1,1084 @@
+{
+  "generated_at": "2026-09-29T17:37:24.829954+00:00",
+  "checkpoint": {
+    "path": "models/classifier.pth",
+    "sha256_12": "bbbcfdbde6fe",
+    "sha256_full": null,
+    "size_bytes": 44782155,
+    "format": "tumour-type-classifier-v1",
+    "model_version": "tumour-type-resnet18-ep13-f10.953",
+    "compat_fingerprint": "e2afe213d4d7",
+    "service_compat_fingerprint": "e2afe213d4d7",
+    "fingerprint_verified": true,
+    "dataset_version": "figshare-1512427-v8",
+    "dataset_doi": "10.6084/m9.figshare.1512427.v8",
+    "dataset_license": "CC BY 4.0",
+    "preprocessing_version": "roi-t1ce-2ch-v1",
+    "label_mapping_version": "cheng2015-3class-v1",
+    "class_keys": [
+      "meningioma",
+      "glioma",
+      "pituitary"
+    ],
+    "epoch": 13,
+    "saved_at": "2026-09-29T13:08:19.755351+00:00",
+    "architecture": "resnet18",
+    "parameters": 11174915,
+    "synthetic_fixture": false
+  },
+  "environment": {
+    "torch": "2.14.0",
+    "python": "3.14.4",
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "device": "cpu"
+  },
+  "config": {
+    "roi": {
+      "input_size": 128,
+      "context_factor": 2.8,
+      "min_crop_pixels": 32,
+      "in_channels": 2,
+      "clip_percentile_low": 0.5,
+      "clip_percentile_high": 99.5
+    },
+    "model": {
+      "architecture": "resnet18",
+      "num_classes": 3,
+      "in_channels": 2,
+      "pretrained_init": "imagenet-resnet18",
+      "dropout": 0.3
+    },
+    "inference": {
+      "top_k_slices": 5,
+      "min_tumour_pixels_per_slice": 30,
+      "aggregation": "mean_probability"
+    }
+  },
+  "inference_config": {
+    "top_k_slices": 5,
+    "min_tumour_pixels_per_slice": 30,
+    "aggregation": "mean_probability"
+  },
+  "dataset": {
+    "version": "figshare-1512427-v8",
+    "doi": "10.6084/m9.figshare.1512427.v8",
+    "license": "CC BY 4.0",
+    "preprocessing_version": "roi-t1ce-2ch-v1",
+    "label_mapping_version": "cheng2015-3class-v1",
+    "num_records": 3064,
+    "num_patients": 233,
+    "split_unit": "patient (cjdata.PID)",
+    "split_seed": 20240517
+  },
+  "slices_per_patient": {
+    "val": {
+      "min": 2,
+      "median": 14,
+      "max": 37,
+      "mean": 13.5
+    },
+    "test": {
+      "min": 1,
+      "median": 15,
+      "max": 29,
+      "mean": 14.38
+    }
+  },
+  "class_keys": [
+    "meningioma",
+    "glioma",
+    "pituitary"
+  ],
+  "validation": {
+    "slice_level": {
+      "split": "val",
+      "num_samples": 621,
+      "class_keys": [
+        "meningioma",
+        "glioma",
+        "pituitary"
+      ],
+      "accuracy": 0.9597423510466989,
+      "balanced_accuracy": 0.9624723283377411,
+      "macro_f1": 0.9526145797332238,
+      "weighted_f1": 0.9602025070787865,
+      "macro_roc_auc_ovr": 0.9952760377996698,
+      "weighted_roc_auc_ovr": 0.9957234979299455,
+      "per_class": {
+        "meningioma": {
+          "precision": 0.8888888888888888,
+          "recall": 0.96,
+          "f1": 0.9230769230769231,
+          "support": 125,
+          "roc_auc_ovr": 0.9927419354838709,
+          "pr_auc": 0.9736716930909718
+        },
+        "glioma": {
+          "precision": 0.9968454258675079,
+          "recall": 0.9518072289156626,
+          "f1": 0.9738058551617874,
+          "support": 332,
+          "roc_auc_ovr": 0.9963417684579147,
+          "pr_auc": 0.9972877207367369
+        },
+        "pituitary": {
+          "precision": 0.9467455621301775,
+          "recall": 0.975609756097561,
+          "f1": 0.960960960960961,
+          "support": 164,
+          "roc_auc_ovr": 0.9967444094572236,
+          "pr_auc": 0.9922947794414971
+        }
+      },
+      "confusion_matrix": [
+        [
+          120,
+          1,
+          4
+        ],
+        [
+          11,
+          316,
+          5
+        ],
+        [
+          4,
+          0,
+          160
+        ]
+      ],
+      "confusion_matrix_rows": "true",
+      "confusion_matrix_cols": "predicted"
+    },
+    "patient_level_all_slices": {
+      "split": "val-by-patient",
+      "num_samples": 46,
+      "class_keys": [
+        "meningioma",
+        "glioma",
+        "pituitary"
+      ],
+      "accuracy": 0.9782608695652174,
+      "balanced_accuracy": 0.9814814814814815,
+      "macro_f1": 0.9803751803751805,
+      "weighted_f1": 0.9782796913231695,
+      "macro_roc_auc_ovr": 0.9979828042328043,
+      "weighted_roc_auc_ovr": 0.9977225672877847,
+      "per_class": {
+        "meningioma": {
+          "precision": 0.9411764705882353,
+          "recall": 1.0,
+          "f1": 0.9696969696969697,
+          "support": 16,
+          "roc_auc_ovr": 0.9979166666666667,
+          "pr_auc": 0.9963235294117647
+        },
+        "glioma": {
+          "precision": 1.0,
+          "recall": 0.9444444444444444,
+          "f1": 0.9714285714285714,
+          "support": 18,
+          "roc_auc_ovr": 0.996031746031746,
+          "pr_auc": 0.9944444444444447
+        },
+        "pituitary": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 12,
+          "roc_auc_ovr": 1.0,
+          "pr_auc": 1.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          16,
+          0,
+          0
+        ],
+        [
+          1,
+          17,
+          0
+        ],
+        [
+          0,
+          0,
+          12
+        ]
+      ],
+      "confusion_matrix_rows": "true",
+      "confusion_matrix_cols": "predicted",
+      "aggregation_rule": "mean softmax over every slice the patient contributes"
+    },
+    "patient_level_top_k_by_area": {
+      "split": "val-by-patient-top5",
+      "num_samples": 46,
+      "class_keys": [
+        "meningioma",
+        "glioma",
+        "pituitary"
+      ],
+      "accuracy": 0.9782608695652174,
+      "balanced_accuracy": 0.9814814814814815,
+      "macro_f1": 0.9803751803751805,
+      "weighted_f1": 0.9782796913231695,
+      "macro_roc_auc_ovr": 0.998015873015873,
+      "weighted_roc_auc_ovr": 0.9976708074534161,
+      "per_class": {
+        "meningioma": {
+          "precision": 0.9411764705882353,
+          "recall": 1.0,
+          "f1": 0.9696969696969697,
+          "support": 16,
+          "roc_auc_ovr": 1.0,
+          "pr_auc": 1.0
+        },
+        "glioma": {
+          "precision": 1.0,
+          "recall": 0.9444444444444444,
+          "f1": 0.9714285714285714,
+          "support": 18,
+          "roc_auc_ovr": 0.9940476190476191,
+          "pr_auc": 0.9920634920634923
+        },
+        "pituitary": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 12,
+          "roc_auc_ovr": 1.0,
+          "pr_auc": 1.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          16,
+          0,
+          0
+        ],
+        [
+          1,
+          17,
+          0
+        ],
+        [
+          0,
+          0,
+          12
+        ]
+      ],
+      "confusion_matrix_rows": "true",
+      "confusion_matrix_cols": "predicted",
+      "aggregation_notes": {
+        "patients_with_no_eligible_slice": 0,
+        "mean_slices_aggregated": 4.63
+      },
+      "aggregation_rule": "mean softmax over the top 5 slices by tumour cross-sectional area, among slices with >= 30 tumour pixels"
+    },
+    "calibration_slice_level": {
+      "bins": 15,
+      "num_samples": 621,
+      "expected_calibration_error": 0.021621086075302075,
+      "maximum_calibration_error": 0.44524961709976196,
+      "mean_confidence": 0.949932873249054,
+      "accuracy": 0.9597423510466989,
+      "confidence_minus_accuracy": -0.009809477797644961,
+      "confidence_percentiles": {
+        "5": 0.7993115186691284,
+        "25": 0.957037091255188,
+        "50": 0.974384069442749,
+        "75": 0.9850307106971741,
+        "95": 0.9912950992584229
+      },
+      "confidence_min": 0.40794023871421814,
+      "confidence_max": 0.9947381615638733,
+      "reliability_bins": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.06666666666666667,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.06666666666666667,
+          "bin_upper": 0.13333333333333333,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.13333333333333333,
+          "bin_upper": 0.2,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.26666666666666666,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.26666666666666666,
+          "bin_upper": 0.3333333333333333,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.3333333333333333,
+          "bin_upper": 0.4,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.4666666666666667,
+          "count": 2,
+          "mean_confidence": 0.4340969920158386,
+          "accuracy": 0.0,
+          "gap": -0.4340969920158386
+        },
+        {
+          "bin_lower": 0.4666666666666667,
+          "bin_upper": 0.5333333333333333,
+          "count": 5,
+          "mean_confidence": 0.5155034065246582,
+          "accuracy": 0.6,
+          "gap": 0.08449659347534177
+        },
+        {
+          "bin_lower": 0.5333333333333333,
+          "bin_upper": 0.6,
+          "count": 4,
+          "mean_confidence": 0.5533326268196106,
+          "accuracy": 0.5,
+          "gap": -0.053332626819610596
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.6666666666666666,
+          "count": 4,
+          "mean_confidence": 0.6275705695152283,
+          "accuracy": 0.75,
+          "gap": 0.12242943048477173
+        },
+        {
+          "bin_lower": 0.6666666666666666,
+          "bin_upper": 0.7333333333333333,
+          "count": 4,
+          "mean_confidence": 0.695249617099762,
+          "accuracy": 0.25,
+          "gap": -0.44524961709976196
+        },
+        {
+          "bin_lower": 0.7333333333333333,
+          "bin_upper": 0.8,
+          "count": 13,
+          "mean_confidence": 0.7788846492767334,
+          "accuracy": 0.8461538461538461,
+          "gap": 0.06726919687711275
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.8666666666666667,
+          "count": 20,
+          "mean_confidence": 0.8402495384216309,
+          "accuracy": 0.8,
+          "gap": -0.040249538421630815
+        },
+        {
+          "bin_lower": 0.8666666666666667,
+          "bin_upper": 0.9333333333333333,
+          "count": 42,
+          "mean_confidence": 0.9074736833572388,
+          "accuracy": 0.9523809523809523,
+          "gap": 0.04490726902371356
+        },
+        {
+          "bin_lower": 0.9333333333333333,
+          "bin_upper": 1.0,
+          "count": 527,
+          "mean_confidence": 0.9751681685447693,
+          "accuracy": 0.9867172675521821,
+          "gap": 0.011549099007412855
+        }
+      ]
+    },
+    "calibration_patient_level": {
+      "bins": 15,
+      "num_samples": 46,
+      "expected_calibration_error": 0.06558004127927802,
+      "maximum_calibration_error": 0.37685753947548695,
+      "mean_confidence": 0.9126808282859393,
+      "accuracy": 0.9782608695652174,
+      "confidence_minus_accuracy": -0.06558004127927808,
+      "confidence_percentiles": {
+        "5": 0.6775061644613743,
+        "25": 0.9258032739915029,
+        "50": 0.956000856227345,
+        "75": 0.9769675617034619,
+        "95": 0.9865085671053213
+      },
+      "confidence_min": 0.6023494989464158,
+      "confidence_max": 0.9893555442492167,
+      "reliability_bins": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.06666666666666667,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.06666666666666667,
+          "bin_upper": 0.13333333333333333,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.13333333333333333,
+          "bin_upper": 0.2,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.26666666666666666,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.26666666666666666,
+          "bin_upper": 0.3333333333333333,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.3333333333333333,
+          "bin_upper": 0.4,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.4666666666666667,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.4666666666666667,
+          "bin_upper": 0.5333333333333333,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.5333333333333333,
+          "bin_upper": 0.6,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.6666666666666666,
+          "count": 2,
+          "mean_confidence": 0.623142460524513,
+          "accuracy": 1.0,
+          "gap": 0.37685753947548695
+        },
+        {
+          "bin_lower": 0.6666666666666666,
+          "bin_upper": 0.7333333333333333,
+          "count": 4,
+          "mean_confidence": 0.6980866520199925,
+          "accuracy": 0.75,
+          "gap": 0.05191334798000746
+        },
+        {
+          "bin_lower": 0.7333333333333333,
+          "bin_upper": 0.8,
+          "count": 2,
+          "mean_confidence": 0.7640458368696272,
+          "accuracy": 1.0,
+          "gap": 0.23595416313037276
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.8666666666666667,
+          "count": 1,
+          "mean_confidence": 0.8461705644360997,
+          "accuracy": 1.0,
+          "gap": 0.15382943556390027
+        },
+        {
+          "bin_lower": 0.8666666666666667,
+          "bin_upper": 0.9333333333333333,
+          "count": 5,
+          "mean_confidence": 0.9171491886329168,
+          "accuracy": 1.0,
+          "gap": 0.08285081136708317
+        },
+        {
+          "bin_lower": 0.9333333333333333,
+          "bin_upper": 1.0,
+          "count": 32,
+          "mean_confidence": 0.9682711997088836,
+          "accuracy": 1.0,
+          "gap": 0.031728800291116355
+        }
+      ]
+    }
+  },
+  "test": {
+    "slice_level": {
+      "split": "test",
+      "num_samples": 690,
+      "class_keys": [
+        "meningioma",
+        "glioma",
+        "pituitary"
+      ],
+      "accuracy": 0.9246376811594202,
+      "balanced_accuracy": 0.9116056071551427,
+      "macro_f1": 0.9157770414021834,
+      "weighted_f1": 0.924009054454709,
+      "macro_roc_auc_ovr": 0.985676698413552,
+      "weighted_roc_auc_ovr": 0.9869881113736283,
+      "per_class": {
+        "meningioma": {
+          "precision": 0.8827160493827161,
+          "recall": 0.8411764705882353,
+          "f1": 0.8614457831325302,
+          "support": 170,
+          "roc_auc_ovr": 0.9758484162895926,
+          "pr_auc": 0.943376866273876
+        },
+        "glioma": {
+          "precision": 0.928125,
+          "recall": 0.9769736842105263,
+          "f1": 0.9519230769230769,
+          "support": 304,
+          "roc_auc_ovr": 0.9908218571038996,
+          "pr_auc": 0.9890647948445104
+        },
+        "pituitary": {
+          "precision": 0.9519230769230769,
+          "recall": 0.9166666666666666,
+          "f1": 0.9339622641509434,
+          "support": 216,
+          "roc_auc_ovr": 0.9903598218471636,
+          "pr_auc": 0.9780167863577519
+        }
+      },
+      "confusion_matrix": [
+        [
+          143,
+          17,
+          10
+        ],
+        [
+          7,
+          297,
+          0
+        ],
+        [
+          12,
+          6,
+          198
+        ]
+      ],
+      "confusion_matrix_rows": "true",
+      "confusion_matrix_cols": "predicted"
+    },
+    "patient_level_all_slices": {
+      "split": "test-by-patient",
+      "num_samples": 48,
+      "class_keys": [
+        "meningioma",
+        "glioma",
+        "pituitary"
+      ],
+      "accuracy": 0.9583333333333334,
+      "balanced_accuracy": 0.9607843137254902,
+      "macro_f1": 0.957811978645312,
+      "weighted_f1": 0.9576985840006674,
+      "macro_roc_auc_ovr": 0.9912209806264203,
+      "weighted_roc_auc_ovr": 0.9904793906810037,
+      "per_class": {
+        "meningioma": {
+          "precision": 1.0,
+          "recall": 0.8823529411764706,
+          "f1": 0.9375,
+          "support": 17,
+          "roc_auc_ovr": 0.9829222011385199,
+          "pr_auc": 0.9796380090497738
+        },
+        "glioma": {
+          "precision": 0.9473684210526315,
+          "recall": 1.0,
+          "f1": 0.972972972972973,
+          "support": 18,
+          "roc_auc_ovr": 0.9907407407407407,
+          "pr_auc": 0.9835457038565913
+        },
+        "pituitary": {
+          "precision": 0.9285714285714286,
+          "recall": 1.0,
+          "f1": 0.9629629629629629,
+          "support": 13,
+          "roc_auc_ovr": 1.0,
+          "pr_auc": 1.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          15,
+          1,
+          1
+        ],
+        [
+          0,
+          18,
+          0
+        ],
+        [
+          0,
+          0,
+          13
+        ]
+      ],
+      "confusion_matrix_rows": "true",
+      "confusion_matrix_cols": "predicted",
+      "aggregation_rule": "mean softmax over every slice the patient contributes"
+    },
+    "patient_level_top_k_by_area": {
+      "split": "test-by-patient-top5",
+      "num_samples": 48,
+      "class_keys": [
+        "meningioma",
+        "glioma",
+        "pituitary"
+      ],
+      "accuracy": 0.9583333333333334,
+      "balanced_accuracy": 0.9607843137254902,
+      "macro_f1": 0.957811978645312,
+      "weighted_f1": 0.9576985840006674,
+      "macro_roc_auc_ovr": 0.9981176939114954,
+      "weighted_roc_auc_ovr": 0.9979614695340503,
+      "per_class": {
+        "meningioma": {
+          "precision": 1.0,
+          "recall": 0.8823529411764706,
+          "f1": 0.9375,
+          "support": 17,
+          "roc_auc_ovr": 0.9962049335863378,
+          "pr_auc": 0.9938080495356036
+        },
+        "glioma": {
+          "precision": 0.9473684210526315,
+          "recall": 1.0,
+          "f1": 0.972972972972973,
+          "support": 18,
+          "roc_auc_ovr": 0.9981481481481481,
+          "pr_auc": 0.9970760233918128
+        },
+        "pituitary": {
+          "precision": 0.9285714285714286,
+          "recall": 1.0,
+          "f1": 0.9629629629629629,
+          "support": 13,
+          "roc_auc_ovr": 1.0,
+          "pr_auc": 1.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          15,
+          1,
+          1
+        ],
+        [
+          0,
+          18,
+          0
+        ],
+        [
+          0,
+          0,
+          13
+        ]
+      ],
+      "confusion_matrix_rows": "true",
+      "confusion_matrix_cols": "predicted",
+      "aggregation_notes": {
+        "patients_with_no_eligible_slice": 0,
+        "mean_slices_aggregated": 4.667
+      },
+      "aggregation_rule": "mean softmax over the top 5 slices by tumour cross-sectional area, among slices with >= 30 tumour pixels"
+    },
+    "calibration_slice_level": {
+      "bins": 15,
+      "num_samples": 690,
+      "expected_calibration_error": 0.02394561534342558,
+      "maximum_calibration_error": 0.4218974663661077,
+      "mean_confidence": 0.9274550080299377,
+      "accuracy": 0.9246376811594202,
+      "confidence_minus_accuracy": 0.0028173268705175003,
+      "confidence_percentiles": {
+        "5": 0.6310589909553528,
+        "25": 0.9394411444664001,
+        "50": 0.9720333814620972,
+        "75": 0.9836428761482239,
+        "95": 0.9906280040740967
+      },
+      "confidence_min": 0.4218994081020355,
+      "confidence_max": 0.9958580136299133,
+      "reliability_bins": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.06666666666666667,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.06666666666666667,
+          "bin_upper": 0.13333333333333333,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.13333333333333333,
+          "bin_upper": 0.2,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.26666666666666666,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.26666666666666666,
+          "bin_upper": 0.3333333333333333,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.3333333333333333,
+          "bin_upper": 0.4,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.4666666666666667,
+          "count": 4,
+          "mean_confidence": 0.438791424036026,
+          "accuracy": 0.5,
+          "gap": 0.061208575963974
+        },
+        {
+          "bin_lower": 0.4666666666666667,
+          "bin_upper": 0.5333333333333333,
+          "count": 13,
+          "mean_confidence": 0.5011794567108154,
+          "accuracy": 0.9230769230769231,
+          "gap": 0.4218974663661077
+        },
+        {
+          "bin_lower": 0.5333333333333333,
+          "bin_upper": 0.6,
+          "count": 11,
+          "mean_confidence": 0.576587438583374,
+          "accuracy": 0.36363636363636365,
+          "gap": -0.21295107494701038
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.6666666666666666,
+          "count": 17,
+          "mean_confidence": 0.6320462226867676,
+          "accuracy": 0.5882352941176471,
+          "gap": -0.0438109285691205
+        },
+        {
+          "bin_lower": 0.6666666666666666,
+          "bin_upper": 0.7333333333333333,
+          "count": 11,
+          "mean_confidence": 0.6971955895423889,
+          "accuracy": 0.8181818181818182,
+          "gap": 0.12098622863942932
+        },
+        {
+          "bin_lower": 0.7333333333333333,
+          "bin_upper": 0.8,
+          "count": 14,
+          "mean_confidence": 0.7693657875061035,
+          "accuracy": 0.7857142857142857,
+          "gap": 0.016348498208182183
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.8666666666666667,
+          "count": 28,
+          "mean_confidence": 0.8335436582565308,
+          "accuracy": 0.75,
+          "gap": -0.08354365825653076
+        },
+        {
+          "bin_lower": 0.8666666666666667,
+          "bin_upper": 0.9333333333333333,
+          "count": 62,
+          "mean_confidence": 0.9050885438919067,
+          "accuracy": 0.8548387096774194,
+          "gap": -0.050249834214487366
+        },
+        {
+          "bin_lower": 0.9333333333333333,
+          "bin_upper": 1.0,
+          "count": 530,
+          "mean_confidence": 0.9748892188072205,
+          "accuracy": 0.9735849056603774,
+          "gap": -0.0013043131468430946
+        }
+      ]
+    },
+    "calibration_patient_level": {
+      "bins": 15,
+      "num_samples": 48,
+      "expected_calibration_error": 0.11106133819475165,
+      "maximum_calibration_error": 0.5230973064899445,
+      "mean_confidence": 0.8696715222473504,
+      "accuracy": 0.9583333333333334,
+      "confidence_minus_accuracy": -0.08866181108598292,
+      "confidence_percentiles": {
+        "5": 0.6116227914501603,
+        "25": 0.8014754078108104,
+        "50": 0.9165783482789993,
+        "75": 0.9754110884207945,
+        "95": 0.9860013719863362
+      },
+      "confidence_min": 0.5230973064899445,
+      "confidence_max": 0.9884740789731343,
+      "reliability_bins": [
+        {
+          "bin_lower": 0.0,
+          "bin_upper": 0.06666666666666667,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.06666666666666667,
+          "bin_upper": 0.13333333333333333,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.13333333333333333,
+          "bin_upper": 0.2,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.2,
+          "bin_upper": 0.26666666666666666,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.26666666666666666,
+          "bin_upper": 0.3333333333333333,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.3333333333333333,
+          "bin_upper": 0.4,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.4,
+          "bin_upper": 0.4666666666666667,
+          "count": 0,
+          "mean_confidence": null,
+          "accuracy": null,
+          "gap": null
+        },
+        {
+          "bin_lower": 0.4666666666666667,
+          "bin_upper": 0.5333333333333333,
+          "count": 1,
+          "mean_confidence": 0.5230973064899445,
+          "accuracy": 0.0,
+          "gap": -0.5230973064899445
+        },
+        {
+          "bin_lower": 0.5333333333333333,
+          "bin_upper": 0.6,
+          "count": 2,
+          "mean_confidence": 0.5669410190700244,
+          "accuracy": 1.0,
+          "gap": 0.43305898092997563
+        },
+        {
+          "bin_lower": 0.6,
+          "bin_upper": 0.6666666666666666,
+          "count": 2,
+          "mean_confidence": 0.6559173318867881,
+          "accuracy": 1.0,
+          "gap": 0.34408266811321186
+        },
+        {
+          "bin_lower": 0.6666666666666666,
+          "bin_upper": 0.7333333333333333,
+          "count": 6,
+          "mean_confidence": 0.7105082224100266,
+          "accuracy": 1.0,
+          "gap": 0.28949177758997335
+        },
+        {
+          "bin_lower": 0.7333333333333333,
+          "bin_upper": 0.8,
+          "count": 1,
+          "mean_confidence": 0.7378394470804117,
+          "accuracy": 1.0,
+          "gap": 0.2621605529195883
+        },
+        {
+          "bin_lower": 0.8,
+          "bin_upper": 0.8666666666666667,
+          "count": 4,
+          "mean_confidence": 0.8478357177624539,
+          "accuracy": 1.0,
+          "gap": 0.15216428223754608
+        },
+        {
+          "bin_lower": 0.8666666666666667,
+          "bin_upper": 0.9333333333333333,
+          "count": 10,
+          "mean_confidence": 0.9014491344120504,
+          "accuracy": 0.9,
+          "gap": -0.0014491344120504124
+        },
+        {
+          "bin_lower": 0.9333333333333333,
+          "bin_upper": 1.0,
+          "count": 22,
+          "mean_confidence": 0.9713043664890162,
+          "accuracy": 1.0,
+          "gap": 0.02869563351098381
+        }
+      ]
+    }
+  },
+  "temperature_scaling": {
+    "fitted_on": "validation slice logits",
+    "applied_at_inference": false,
+    "written_to_checkpoint": false,
+    "temperature": 0.8799281592997948,
+    "validation_ece_before": 0.021621086075302075,
+    "validation_ece_after": 0.015489940913979022,
+    "validation_accuracy_before": 0.9597423510466989,
+    "validation_accuracy_after": 0.9597423510466989,
+    "validation_mean_confidence_before": 0.949932873249054,
+    "validation_mean_confidence_after": 0.9629992246627808
+  },
+  "reproduction": {
+    "table": "| Metric | Published | Reproduced | \u0394 |\n|---|---:|---:|---:|\n| Accuracy | 0.9583 | 0.9583 | 0.00e+00 |\n| Balanced accuracy | 0.9608 | 0.9608 | 0.00e+00 |\n| Macro F1 | 0.9578 | 0.9578 | 0.00e+00 |\n| ROC-AUC (OvR, macro) | 0.9912 | 0.9912 | 0.00e+00 |",
+    "verdict": "checkpoint-embedded test_metrics_by_patient: max |\u0394| = 0.00e+00, confusion matrix identical = True; data/classification/runs/final/test_metrics.json: max |\u0394| = 0.00e+00, confusion matrix identical = True",
+    "comparisons": [
+      {
+        "reference": "checkpoint-embedded test_metrics_by_patient",
+        "max_abs_delta": 0.0,
+        "note": null,
+        "confusion_matrix_identical": true
+      },
+      {
+        "reference": "data/classification/runs/final/test_metrics.json",
+        "max_abs_delta": 0.0,
+        "note": null,
+        "confusion_matrix_identical": true
+      }
+    ]
+  },
+  "aggregation_comparison": {
+    "all_slices_accuracy": 0.9583333333333334,
+    "top_k_accuracy": 0.9583333333333334,
+    "all_slices_macro_f1": 0.957811978645312,
+    "top_k_macro_f1": 0.957811978645312,
+    "confusion_matrix_cells_differing": 0,
+    "note": "The two rules produce the same patient-level accuracy on this split, so the published headline is not an artefact of aggregating more slices than the product does."
+  },
+  "class_balance": {
+    "table": "| Meningioma | 49 | 16 | 17 | 170 |\n| Glioma | 53 | 18 | 18 | 304 |\n| Pituitary tumour | 37 | 12 | 13 | 216 |",
+    "test_patients_per_class": {
+      "meningioma": 17,
+      "glioma": 18,
+      "pituitary": 13
+    },
+    "test_slices_per_class": {
+      "meningioma": 170,
+      "glioma": 304,
+      "pituitary": 216
+    },
+    "note": "The test split holds 13 Pituitary tumour patients and 18 Glioma patients. At this size one additional error moves a per-class recall by roughly 7.69%\u20135.56%, so per-class figures should be read as indicative rather than precise, and differences of a few percent between classes are within the resolution of the split. Balanced accuracy and macro F1 are reported alongside plain accuracy throughout for the same reason."
+  },
+  "figures": [
+    "classification_v1_confusion_matrix.png",
+    "classification_v1_reliability.png"
+  ]
+}
