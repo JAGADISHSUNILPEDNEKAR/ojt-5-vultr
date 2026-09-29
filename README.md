@@ -111,7 +111,7 @@ Built a clinical results presentation and quantitative measurement pipeline cons
 - **Quantitative Metrics Evaluation**: `MetricsService` computes Dice Similarity Coefficients and 95th-percentile Hausdorff Distance (HD95) using surface boundary extraction via binary erosion, with graceful handling of clinically empty mask edge cases.
 - **Model Provenance**: Explicit tracking of model version, checkpoint identifier, inference timestamp, and synthetic disclaimer flags.
 - **Clinical Report Page**: Dedicated, printable diagnostic report view (`/cases/:caseId/jobs/:jobId/report`) with patient/scan metadata, volumetric summaries, comparative ground-truth evaluation, and non-diagnostic disclaimers.
-- **Tumour-Type Classification**: A second, independent ResNet-18 pipeline that predicts tumour type (meningioma / glioma / pituitary) from the tumour ROI of the case's T1ce volume, with per-class probabilities and full checkpoint provenance. It predicts **no WHO grade and no benign/malignant status** — the training dataset carries neither label, and both are reported as an explicit `not_implemented` status rather than an empty field. A classification failure never fails the segmentation job. See [docs/Classification_Feature.md](docs/Classification_Feature.md).
+- **Tumour-Type Classification**: A second, independent ResNet-18 pipeline that predicts tumour type (meningioma / glioma / pituitary) from the tumour ROI of the case's T1ce volume, with per-class probabilities and full checkpoint provenance. It predicts **no WHO grade and no benign/malignant status** — the training dataset carries neither label, and both are reported as an explicit `not_implemented` status rather than an empty field. A classification failure never fails the segmentation job. Held-out test, patient level (n=48): accuracy 0.9583, balanced accuracy 0.9608, macro F1 0.9578, ROC-AUC (one-vs-rest, macro) 0.9912 — **measured on the Cheng/figshare dataset it was trained on, not on BraTS and not clinically**. See [docs/classification_v1.md](docs/classification_v1.md) for the release audit and [docs/Classification_Feature.md](docs/Classification_Feature.md) for the design rationale.
 
 ## Current status
 
@@ -277,5 +277,17 @@ two cannot drift.
 ## Documentation
 
 Product requirements: `docs/Complete_PRD.md`. Architecture notes: `ARCHITECTURE.md`.
-Tumour-type classification (dataset, splits, training, metrics, limitations):
-`docs/Classification_Feature.md`.
+
+Tumour-type classification:
+
+| Document | Contents |
+|---|---|
+| [`docs/classification_v1.md`](docs/classification_v1.md) | **v1 release audit** — architecture trace, leakage audit, reproduced metrics, parity result, real-MRI E2E, benchmark, test results, release checklist |
+| [`docs/classification_v1_model_card.md`](docs/classification_v1_model_card.md) | Model card — dataset, licence, label mapping, training config, split, metrics, limitations, intended and non-intended use, medical disclaimer |
+| [`docs/classification_v1_evaluation.md`](docs/classification_v1_evaluation.md) | Full metrics: per class, both patient-aggregation rules, calibration |
+| [`docs/classification_v1_error_analysis.md`](docs/classification_v1_error_analysis.md) | Every held-out test error, measured |
+| [`docs/Classification_Feature.md`](docs/Classification_Feature.md) | Design rationale: why this dataset, why ROI crops, why no grade |
+
+Machine-readable artefacts sit beside them:
+`classification_v1_evaluation.json`, `classification_v1_leakage_audit.json`,
+`classification_v1_error_analysis.json`, `classification_v1_benchmark.json`.

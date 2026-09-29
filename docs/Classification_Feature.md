@@ -11,6 +11,14 @@ Those are not omissions to fill in later from something else; the dataset that
 supports this feature carries neither label, so predicting them would mean
 manufacturing them. See [Tasks not implemented](#tasks-not-implemented).
 
+> **This document is the design rationale.** The v1 release audit — reproduced
+> metrics, leakage audit, training/inference parity, calibration, error
+> analysis, benchmark and model card — lives in
+> [`classification_v1.md`](classification_v1.md) and its companions:
+> [model card](classification_v1_model_card.md) ·
+> [evaluation](classification_v1_evaluation.md) ·
+> [error analysis](classification_v1_error_analysis.md).
+
 ```text
                  USER UPLOADS MRI (T1, T1ce, T2, FLAIR)
                                 │
@@ -656,7 +664,11 @@ dominates; the classifier is not a meaningful cost.
       "slices_used": 5, "slice_indices": [70, 71, 72, 73, 74],
       "roi_source": "segmentation produced by this job's 3D U-Net inference",
       "inference_seconds": 0.42, "device": "cpu",
-      "held_out_test_macro_f1": 0.94   // DATASET-level. Never this case's confidence.
+      // DATASET-level, PATIENT-level. Never this case's confidence.
+      "held_out_test_macro_f1": 0.9578,
+      "held_out_test_macro_f1_level": "patient",
+      // Secondary analysis, carried so the two can be compared.
+      "held_out_test_macro_f1_slice_level": 0.9158
     },
     "message": null,
     "disclaimer": "AI-assisted analysis. ... not a diagnosis ...",
