@@ -467,12 +467,24 @@ Checks before any weight loads, each fatal:
 
 ### Future work
 
-The highest-value next step is **glioma grading on BraTS 2020 (HGG/LGG)**: the
-domain matches this application exactly, and it would answer the question this
-feature cannot (§9.3). It needs Synapse/CBICA or Kaggle credentials to obtain
-the data. The classification module is structured to take a second head — the
-config, checkpoint contract, service protocol and API schema are all
-task-agnostic.
+That next step has now been investigated, and the answer changed. See
+[`grade_dataset_comparison.md`](grade_dataset_comparison.md): **UCSF-PDGM**
+(TCIA, CC BY 4.0, 495 patients) carries genuine per-case **WHO CNS 2021 grades
+(2/3/4)** — verified from the official metadata file — while BraTS 2020 carries
+only HGG/LGG and needs manual approval to obtain. The recommended research task
+is therefore *WHO CNS 2021 grade 4 vs grade 2–3* on UCSF-PDGM, with
+BraTS-TCGA-GBM/LGG as an external validation set; BraTS 2020, if obtained, would
+be reported in its own HGG/LGG vocabulary and never mapped onto WHO numerals.
+
+**No grade model exists**, none has been trained, and `who_grade` remains
+`not_implemented` in the API. The task definition, training plan and
+pre-registration model card are
+[`grade_task_definition.md`](grade_task_definition.md),
+[`grade_training_plan.md`](grade_training_plan.md) and
+[`grade_model_card.md`](grade_model_card.md). The classification module is
+structured to take a second head — the config, checkpoint contract, service
+protocol and API schema are all task-agnostic — but the grade pipeline is
+deliberately kept separate from this released classifier.
 
 ---
 
