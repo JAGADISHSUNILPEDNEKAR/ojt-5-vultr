@@ -64,6 +64,10 @@ export interface CaseCreateResponse {
   created_at: string;
   modalities_present: string[];
   has_ground_truth: boolean;
+  /** Short-lived HMAC-signed token for direct file uploads to the backend. */
+  upload_token: string | null;
+  /** Absolute URL of the backend for direct uploads (bypasses Vercel proxy). */
+  upload_base_url: string | null;
 }
 
 export class ApiError extends Error {

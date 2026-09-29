@@ -342,18 +342,53 @@ export function fetchReport(resultId: string): Promise<ReportResponse> {
   return getJson<ReportResponse>(`/api/v1/results/${encodeURIComponent(resultId)}/report`);
 }
 
+export function resolveDirectUploadBaseUrl(serverUrl?: string | null): string | null {
+  // If the backend returned an explicit external URL (e.g. HF Space), use it.
+  if (serverUrl && !serverUrl.includes(".vercel.app") && !serverUrl.includes("0.0.0.0")) {
+    return serverUrl.replace(/\/$/, "");
+  }
+  // When running on Vercel, resolve directly to the Hugging Face backend Space
+  // to avoid Vercel's 4.5 MB request body limit on proxy rewrites.
+  if (typeof window !== "undefined" && window.location.hostname.endsWith(".vercel.app")) {
+    const configuredDirect = import.meta.env.VITE_DIRECT_API_URL || import.meta.env.VITE_API_URL;
+    if (configuredDirect && !configuredDirect.includes(".vercel.app")) {
+      return configuredDirect.replace(/\/$/, "");
+    }
+    return "https://jagadish16-ojt-5-backend.hf.space";
+  }
+  // Local development:
+  if (serverUrl && !serverUrl.includes("0.0.0.0")) {
+    return serverUrl.replace(/\/$/, "");
+  }
+  const base = apiBaseUrl();
+  return base || null;
+}
+
 export async function uploadCaseFile(
   caseId: string,
   modality: string,
   file: File,
   onProgress: (percent: number) => void,
+  /** When provided, the file is streamed directly to the backend (bypassing
+   *  the Vercel proxy's 4.5 MB body limit) using the scoped upload token. */
+  uploadToken?: string | null,
+  /** Absolute URL of the backend for direct uploads. */
+  uploadBaseUrl?: string | null,
 ): Promise<CaseResponse> {
+  // Direct upload path: stream to the backend using the scoped upload token.
+  // No cookies, no CSRF header — the upload token IS the credential.
+  const directBase = resolveDirectUploadBaseUrl(uploadBaseUrl);
+  if (uploadToken && directBase) {
+    return directUploadOnce(directBase, caseId, modality, file, onProgress, uploadToken);
+  }
+
+  // Fallback: same-origin upload through Vercel proxy (local dev / small files).
   try {
-    return await uploadOnce(caseId, modality, file, onProgress);
+    return await proxiedUploadOnce(caseId, modality, file, onProgress);
   } catch (error) {
     // Same bounded recovery as apiFetch, for the XHR path (needed for progress).
     if (error instanceof ApiError && error.status === 401 && (await refreshSessionOnce())) {
-      return uploadOnce(caseId, modality, file, onProgress).catch((retryError: unknown) => {
+      return proxiedUploadOnce(caseId, modality, file, onProgress).catch((retryError: unknown) => {
         if (retryError instanceof ApiError && retryError.status === 401) notifyUnauthenticated();
         throw retryError;
       });
@@ -362,13 +397,56 @@ export async function uploadCaseFile(
       notifyUnauthenticated();
     }
     if (error instanceof ApiError && error.code === "CSRF_FAILED" && (await reloadCsrfToken())) {
-      return uploadOnce(caseId, modality, file, onProgress);
+      return proxiedUploadOnce(caseId, modality, file, onProgress);
     }
     throw error;
   }
 }
 
-function uploadOnce(
+/** Stream a file directly to the backend using a scoped upload token.
+ *  This bypasses Vercel's 4.5 MB proxy rewrite limit entirely. */
+function directUploadOnce(
+  baseUrl: string,
+  caseId: string,
+  modality: string,
+  file: File,
+  onProgress: (percent: number) => void,
+  uploadToken: string,
+): Promise<CaseResponse> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const form = new FormData();
+    form.append("file", file, file.name);
+
+    xhr.open("POST", `${baseUrl}/api/v1/upload/${caseId}/files/${modality}`);
+    xhr.responseType = "json";
+    // No cookies needed — the upload token is the sole credential.
+    xhr.withCredentials = false;
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.setRequestHeader("Authorization", `Bearer ${uploadToken}`);
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(xhr.response as CaseResponse);
+        return;
+      }
+      reject(parseApiError(xhr.status, xhr.response));
+    };
+    xhr.onerror = () => {
+      reject(parseApiError(0, { detail: "Network request failed.", error: "NETWORK_ERROR" }));
+    };
+    xhr.send(form);
+  });
+}
+
+/** Upload through the Vercel proxy (cookie-authenticated, same-origin). */
+function proxiedUploadOnce(
   caseId: string,
   modality: string,
   file: File,

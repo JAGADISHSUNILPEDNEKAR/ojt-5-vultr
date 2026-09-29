@@ -107,12 +107,19 @@ export function UploadPage() {
           ...current,
           [modality]: { ...current[modality], status: "uploading", progress: 0 },
         }));
-        latest = await uploadCaseFile(created.case_id, modality, file, (percent) => {
-          setSlots((current) => ({
-            ...current,
-            [modality]: { ...current[modality], progress: percent, status: "uploading" },
-          }));
-        });
+        latest = await uploadCaseFile(
+          created.case_id,
+          modality,
+          file,
+          (percent) => {
+            setSlots((current) => ({
+              ...current,
+              [modality]: { ...current[modality], progress: percent, status: "uploading" },
+            }));
+          },
+          created.upload_token,
+          created.upload_base_url,
+        );
         setSlots((current) => ({
           ...current,
           [modality]: { ...current[modality], status: "uploaded", progress: 100 },
