@@ -379,7 +379,17 @@ export async function uploadCaseFile(
   // No cookies, no CSRF header — the upload token IS the credential.
   const directBase = resolveDirectUploadBaseUrl(uploadBaseUrl);
   if (uploadToken && directBase) {
-    return directUploadOnce(directBase, caseId, modality, file, onProgress, uploadToken);
+    try {
+      return await directUploadOnce(directBase, caseId, modality, file, onProgress, uploadToken);
+    } catch (error) {
+      // If a transient 502, 503, 504, or network drop occurs during direct streaming,
+      // wait 1.5 seconds and retry once before failing.
+      if (error instanceof ApiError && (error.status === 502 || error.status === 503 || error.status === 504 || error.status === 0)) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return directUploadOnce(directBase, caseId, modality, file, onProgress, uploadToken);
+      }
+      throw error;
+    }
   }
 
   // Fallback: same-origin upload through Vercel proxy (local dev / small files).

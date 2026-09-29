@@ -124,11 +124,23 @@ export function UploadPage() {
           ...current,
           [modality]: { ...current[modality], status: "uploaded", progress: 100 },
         }));
+        // Small delay between consecutive uploads to allow sockets to settle
+        await new Promise((resolve) => setTimeout(resolve, 250));
       }
       latest = await completeCase(created.case_id);
       setResult(latest);
     } catch (error) {
       setSubmitError(describeError(error));
+      // Reset any slot stuck in uploading status so it reflects the failure
+      setSlots((current) => {
+        const next = { ...current };
+        for (const slotKey of SLOTS) {
+          if (next[slotKey].status === "uploading") {
+            next[slotKey] = { ...next[slotKey], status: "failed", progress: 0 };
+          }
+        }
+        return next;
+      });
       if (error instanceof ApiError && error.code) {
         // Keep slot-level failure visible when a specific file is rejected.
       }
