@@ -1,0 +1,101 @@
+"""API schemas for the tumour-type classification result.
+
+Design rules these types enforce structurally, not by convention:
+
+* ``status`` is required and is the FIRST thing a client reads. A prediction
+  is present only when ``status == "completed"``; every other status carries
+  ``prediction = None``, so there is no shape in which a client can render a
+  confidence that no model produced.
+* ``who_grade`` and ``benign_malignant`` are not optional prediction fields
+  that happen to be null — they are explicit ``not_implemented`` statuses with
+  a reason string. The selected dataset carries no such labels (see
+  ``app/inference/classification/config.py``), and a field that is merely
+  absent invites a future contributor to fill it in from tumour volume.
+* Confidence is a probability in [0, 1] and is always accompanied by the full
+  per-class distribution, so the UI can show a prediction as a distribution
+  rather than as a verdict.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+ClassificationStatus = Literal[
+    "completed",       # a trained model classified this case's MRI
+    "not_available",   # no classifier is registered / loaded on this server
+    "failed",          # a classifier is loaded but this case could not be classified
+    "not_applicable",  # there is no tumour region to classify
+]
+
+NotImplementedStatus = Literal["not_implemented"]
+
+
+class ClassProbability(BaseModel):
+    """One class's probability. The full set always sums to ~1."""
+
+    class_key: str
+    label: str
+    probability: float = Field(ge=0.0, le=1.0)
+
+
+class TumourTypePrediction(BaseModel):
+    """The model's tumour-type output. Present only when status == completed."""
+
+    class_key: str
+    label: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    description: str
+    probabilities: list[ClassProbability]
+
+
+class UnsupportedTask(BaseModel):
+    """A task the selected dataset does not support, stated explicitly."""
+
+    status: NotImplementedStatus = "not_implemented"
+    reason: str
+
+
+class ClassificationProvenance(BaseModel):
+    """Where a classification came from. Every field is measured, never guessed."""
+
+    model_version: str | None = None
+    checkpoint_id: str | None = None
+    dataset_version: str | None = None
+    dataset_doi: str | None = None
+    dataset_license: str | None = None
+    preprocessing_version: str | None = None
+    label_mapping_version: str | None = None
+    architecture: str | None = None
+    source_modality: str | None = None
+    """Which of the case's four modalities the classifier actually read."""
+    slices_used: int | None = None
+    """How many axial slices were aggregated for this case."""
+    slice_indices: list[int] | None = None
+    roi_source: str | None = None
+    """Where the tumour ROI came from — the segmentation produced for THIS job."""
+    inference_seconds: float | None = None
+    inference_timestamp: str | None = None
+    device: str | None = None
+    held_out_test_macro_f1: float | None = None
+    """The checkpoint's own held-out test macro F1. A dataset-level figure —
+    it is NOT this case's confidence and must never be shown as one."""
+
+
+class ClassificationInfo(BaseModel):
+    """The classification block of a result. Read ``status`` first."""
+
+    status: ClassificationStatus
+    prediction: TumourTypePrediction | None = None
+    who_grade: UnsupportedTask
+    benign_malignant: UnsupportedTask
+    provenance: ClassificationProvenance | None = None
+    message: str | None = None
+    """Operator/user-facing explanation for any status other than completed."""
+    disclaimer: str = (
+        "AI-assisted analysis. This is a model prediction with an associated "
+        "confidence, not a diagnosis, and it has not been clinically validated. "
+        "It must be reviewed by a qualified medical professional."
+    )
+    warnings: list[str] = Field(default_factory=list)
