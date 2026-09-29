@@ -15,6 +15,12 @@ services:
       MODEL_PATH: "${MODEL_PATH:-/models/best_model.pth}"
       MODEL_VERSION: "${MODEL_VERSION:-}"
       INFERENCE_DEVICE: "${INFERENCE_DEVICE:-auto}"
+      # Tumour-type classification. Additive: clear CLASSIFIER_MODEL_PATH and
+      # the service runs as a plain segmentation server, reporting
+      # classification "not_available" on every result.
+      CLASSIFIER_ENABLED: "${CLASSIFIER_ENABLED:-true}"
+      CLASSIFIER_MODEL_PATH: "${CLASSIFIER_MODEL_PATH:-/models/classifier.pth}"
+      CLASSIFIER_DEVICE: "${CLASSIFIER_DEVICE:-auto}"
       INFERENCE_WORKERS: "1"
       MAX_CONCURRENT_JOBS: "1"
       JOB_TIMEOUT_SECONDS: "600"
