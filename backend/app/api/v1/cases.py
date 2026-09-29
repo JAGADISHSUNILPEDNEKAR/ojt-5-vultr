@@ -1,8 +1,11 @@
-from fastapi import APIRouter, Depends, UploadFile
+from fastapi import APIRouter, Depends, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from app.api.deps import get_case_service, get_result_service
 from app.auth.dependencies import get_current_user
+from app.auth.models import User
+from app.auth.security import create_upload_token
+from app.core.config import Settings, get_settings
 from app.schemas.cases import CaseCreateResponse, CaseResponse
 from app.services.case_service import CaseService
 from app.services.result_service import ResultService
@@ -11,14 +14,44 @@ router = APIRouter(prefix="/cases", tags=["cases"], dependencies=[Depends(get_cu
 
 
 @router.post("", response_model=CaseCreateResponse, status_code=201)
-def create_case(service: CaseService = Depends(get_case_service)) -> CaseCreateResponse:
+def create_case(
+    request: Request,
+    user: User = Depends(get_current_user),
+    service: CaseService = Depends(get_case_service),
+    settings: Settings = Depends(get_settings),
+) -> CaseCreateResponse:
     case = service.create_case()
+    upload_token = create_upload_token(settings, user_id=user.id, case_id=case.case_id)
+
+    # Determine the public direct backend URL for large uploads.
+    # 1. Explicitly configured DIRECT_UPLOAD_BASE_URL
+    # 2. Hugging Face Spaces standard SPACE_HOST (e.g. jagadish16-ojt-5-backend.hf.space)
+    # 3. Host header if not pointing back to a Vercel proxy rewrite
+    import os
+
+    upload_base_url: str | None = None
+    if settings.direct_upload_base_url:
+        upload_base_url = settings.direct_upload_base_url.rstrip("/")
+    elif os.environ.get("SPACE_HOST"):
+        upload_base_url = f"https://{os.environ['SPACE_HOST']}"
+    else:
+        host = request.headers.get("host")
+        if host and not host.endswith(".vercel.app") and not host.startswith("0.0.0.0"):
+            proto = request.headers.get("x-forwarded-proto", "https" if "hf.space" in host else request.url.scheme)
+            upload_base_url = f"{proto}://{host}"
+        else:
+            base = str(request.base_url).rstrip("/")
+            if not base.endswith(".vercel.app") and not "0.0.0.0" in base:
+                upload_base_url = base
+
     return CaseCreateResponse(
         case_id=case.case_id,
         status=case.status,
         created_at=case.created_at,
         modalities_present=[],
         has_ground_truth=False,
+        upload_token=upload_token,
+        upload_base_url=upload_base_url,
     )
 
 
