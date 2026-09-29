@@ -1,0 +1,126 @@
+{
+  "generated_utc": "2026-09-29T18:23:01.699821+00:00",
+  "source": {
+    "dataset": "UCSF-PDGM",
+    "doi": "10.7937/tcia.bdgf-8v37",
+    "licence": "CC BY 4.0",
+    "metadata_file": "UCSF-PDGM-metadata_v5.csv",
+    "grade_column": "WHO CNS Grade",
+    "grading_edition": "WHO CNS 2021 (doi:10.1093/neuonc/noab106)",
+    "declared_values": [
+      2,
+      3,
+      4
+    ]
+  },
+  "counts": {
+    "studies": 501,
+    "patients": 495,
+    "followup_studies": [
+      "UCSF-PDGM-0391_FU016d",
+      "UCSF-PDGM-0396_FU175d",
+      "UCSF-PDGM-0409_FU001d",
+      "UCSF-PDGM-0429_FU003d",
+      "UCSF-PDGM-0431_FU001d",
+      "UCSF-PDGM-0433_FU007d"
+    ],
+    "studies_by_grade": {
+      "2": 56,
+      "3": 43,
+      "4": 402
+    },
+    "patients_by_grade": {
+      "2": 56,
+      "3": 43,
+      "4": 396
+    },
+    "patients_binary": {
+      "grade_4": 396,
+      "grade_2_3": 99
+    },
+    "missing_grade": 0
+  },
+  "cross_tabs": {
+    "grade_x_diagnosis": {
+      "2|Astrocytoma, IDH-mutant": 35,
+      "2|Astrocytoma, IDH-wildtype": 10,
+      "2|Oligodendroglioma, IDH-mutant, 1p/19q-codeleted": 11,
+      "3|Astrocytoma, IDH-mutant": 27,
+      "3|Astrocytoma, IDH-wildtype": 14,
+      "3|Oligodendroglioma, IDH-mutant, 1p/19q-codeleted": 2,
+      "4|Astrocytoma, IDH-mutant": 28,
+      "4|Glioblastoma, IDH-wildtype": 374
+    },
+    "grade_x_idh_mutated": {
+      "2|mutant": 46,
+      "2|wildtype": 10,
+      "3|mutant": 29,
+      "3|wildtype": 14,
+      "4|mutant": 28,
+      "4|wildtype": 374
+    }
+  },
+  "projected_split": {
+    "unit": "patient",
+    "fractions": {
+      "train": 0.6,
+      "val": 0.2,
+      "test": 0.2
+    },
+    "seed": 20240517,
+    "stratified_on": "WHO CNS Grade (2/3/4); binary target derived",
+    "splits": {
+      "train": {
+        "patients": 298,
+        "by_grade": {
+          "2": 34,
+          "3": 26,
+          "4": 238
+        },
+        "binary": {
+          "grade_4": 238,
+          "grade_2_3": 60
+        }
+      },
+      "val": {
+        "patients": 99,
+        "by_grade": {
+          "2": 11,
+          "3": 9,
+          "4": 79
+        },
+        "binary": {
+          "grade_4": 79,
+          "grade_2_3": 20
+        }
+      },
+      "test": {
+        "patients": 98,
+        "by_grade": {
+          "2": 11,
+          "3": 8,
+          "4": 79
+        },
+        "binary": {
+          "grade_4": 79,
+          "grade_2_3": 19
+        }
+      }
+    }
+  },
+  "segmentation_model_exposure": {
+    "seg_train_val_cases": 1251,
+    "studies_in_seg_train": 214,
+    "studies_in_seg_val": 48,
+    "exposed_patients": 260,
+    "exposed_patients_by_grade": {
+      "4": 260
+    },
+    "unexposed_patients": 235,
+    "unexposed_patients_by_grade": {
+      "2": 56,
+      "3": 43,
+      "4": 136
+    }
+  }
+}
