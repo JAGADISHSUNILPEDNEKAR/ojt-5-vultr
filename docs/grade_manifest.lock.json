@@ -1,0 +1,95 @@
+{
+  "locked_utc": "2026-09-29T20:41:02.119816+00:00",
+  "content_sha256": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+  "manifest_file": "grade_manifest.csv",
+  "rows": 501,
+  "manifest_version": "1.0.0",
+  "dataset": "UCSF-PDGM",
+  "dataset_doi": "10.7937/tcia.bdgf-8v37",
+  "dataset_version": "v5 (2025-05-30)",
+  "licence": "CC BY 4.0",
+  "grading_edition": "WHO CNS 2021 (doi:10.1093/neuonc/noab106)",
+  "task": {
+    "type": "binary",
+    "positive_class": "WHO CNS 2021 Grade 4",
+    "negative_class": "WHO CNS 2021 Grade 2 or Grade 3",
+    "label_mapping": {
+      "2": 0,
+      "3": 0,
+      "4": 1
+    },
+    "three_class_label_preserved_as": "original_who_grade"
+  },
+  "unit": "study rows keyed by patient; split assigned per patient",
+  "counts": {
+    "studies": 501,
+    "patients": 495,
+    "patients_by_grade": {
+      "2": 56,
+      "3": 43,
+      "4": 396
+    },
+    "patients_binary": {
+      "positive_grade_4": 396,
+      "negative_grade_2_3": 99
+    }
+  },
+  "split": {
+    "unit": "patient",
+    "seed": 20240517,
+    "fractions": {
+      "train": 0.6,
+      "val": 0.2,
+      "test": 0.2
+    },
+    "stratified_on": "original_who_grade (3-class); binary target derived",
+    "implementation": "training/classification/splitting.py (reused unchanged)",
+    "patients_per_split": {
+      "train": 298,
+      "val": 99,
+      "test": 98
+    },
+    "by_grade_per_split": {
+      "train": {
+        "2": 34,
+        "3": 26,
+        "4": 238
+      },
+      "val": {
+        "2": 11,
+        "3": 9,
+        "4": 79
+      },
+      "test": {
+        "2": 11,
+        "3": 8,
+        "4": 79
+      }
+    }
+  },
+  "segmentation_exposure": {
+    "available": true,
+    "definition": "patient has >=1 study whose `BraTS21 ID` is in the deployed segmentation U-Net's own train or validation split",
+    "exposed_patients": 260,
+    "exposed_patients_by_grade": {
+      "4": 260
+    },
+    "confound_warning": "Exposure is perfectly correlated with the positive class: every exposed patient is grade 4, and no grade-2 or grade-3 patient is exposed. Exposure-stratified results therefore cannot be read as an independent measurement of segmentation-exposure effect."
+  },
+  "paths_resolved": false,
+  "paths_unresolved_reason": "UCSF-PDGM imaging is not accessible on this host (142 GB single Aspera Faspex package, no per-subject selection, 17 GB free disk), and the per-sequence filename pattern inside the package is not verified from a primary source. Both are recorded as stop conditions rather than assumed.",
+  "inputs": {
+    "metadata": {
+      "name": "UCSF-PDGM-metadata_v5.csv",
+      "sha256": "afc1c23a0eb0597b56e603741e72f2308b4860281187cd3808e05b7a0116fd78"
+    },
+    "seg_train_cases": {
+      "name": "train_cases.csv",
+      "sha256": "25781f813ad3f7275ec653c0a00097096068c4704169c0e481e67e7e101610f6"
+    },
+    "seg_val_cases": {
+      "name": "val_cases.csv",
+      "sha256": "547f8296e8119f5c1de9049a699e5a515d02baab1100f502bef439e3f7f0418b"
+    }
+  }
+}
