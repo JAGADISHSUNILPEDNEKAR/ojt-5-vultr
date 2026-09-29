@@ -32,6 +32,7 @@ from app.validation.nifti import (
     assert_spatially_compatible,
     duplicate_content_warnings,
     inspect_nifti,
+    orientation_from_affine,
 )
 
 logger = logging.getLogger(__name__)
@@ -189,6 +190,7 @@ class CaseService:
             affine_json=json.dumps(info.affine),
             spacing_json=json.dumps(list(info.spacing)),
             warnings_json=json.dumps(info.warnings),
+            content_sha256=info.content_sha256,
         )
         self.session.add(record)
         case.files.append(record)
@@ -232,8 +234,22 @@ class CaseService:
         try:
             volumes: dict[str, VolumeInfo] = {}
             for file in case.files:
-                path = Path(self.settings.upload_dir).resolve() / file.stored_relpath
-                info = inspect_nifti(path, is_segmentation=(file.modality == "seg"), case_id=case_id)
+                if file.shape_json and file.affine_json and file.spacing_json:
+                    affine = json.loads(file.affine_json)
+                    shape = tuple(json.loads(file.shape_json))
+                    spacing = tuple(json.loads(file.spacing_json))
+                    warnings = json.loads(file.warnings_json) if file.warnings_json else []
+                    info = VolumeInfo(
+                        shape=shape,
+                        affine=affine,
+                        spacing=spacing,
+                        orientation=orientation_from_affine(affine),
+                        warnings=warnings,
+                        content_sha256=getattr(file, "content_sha256", None),
+                    )
+                else:
+                    path = Path(self.settings.upload_dir).resolve() / file.stored_relpath
+                    info = inspect_nifti(path, is_segmentation=(file.modality == "seg"), case_id=case_id)
                 volumes[file.modality] = info
             missing_volumes = [name for name in REQUIRED_MODALITIES if name not in volumes]
             if missing_volumes:

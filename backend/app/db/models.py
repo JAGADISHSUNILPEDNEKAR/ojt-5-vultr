@@ -52,6 +52,7 @@ class CaseFileRecord(Base):
     affine_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     spacing_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     warnings_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    content_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     case: Mapped[CaseRecord] = relationship(back_populates="files")
 

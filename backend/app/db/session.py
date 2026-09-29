@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 _ADDITIVE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("cases", "user_id", "VARCHAR(36) REFERENCES users(id)"),
     ("jobs", "user_id", "VARCHAR(36) REFERENCES users(id)"),
+    ("case_files", "content_sha256", "VARCHAR(64)"),
 )
 
 _engine: Engine | None = None

@@ -32,6 +32,12 @@ class VolumeInfo:
     under two modality slots. It says nothing about MRI contrast."""
 
 
+def orientation_from_affine(affine: list[list[float]] | np.ndarray) -> tuple[str, str, str]:
+    """Compute the 3-letter axcodes orientation tuple (e.g. ('R', 'A', 'S')) directly from an affine matrix."""
+    codes = nib.aff2axcodes(np.asarray(affine, dtype=np.float64))
+    return (str(codes[0]), str(codes[1]), str(codes[2]))
+
+
 def inspect_nifti(path: Path, *, is_segmentation: bool, case_id: str | None = None) -> VolumeInfo:
     """Parse and hard-validate a NIfTI volume. Does not resample."""
     try:
@@ -138,7 +144,7 @@ def inspect_nifti(path: Path, *, is_segmentation: bool, case_id: str | None = No
                 case_id=case_id,
             )
 
-    orientation = tuple(str(code) for code in nib.aff2axcodes(affine))
+    orientation = orientation_from_affine(affine)
     return VolumeInfo(
         shape=tuple(int(x) for x in data.shape),
         affine=affine.tolist(),
