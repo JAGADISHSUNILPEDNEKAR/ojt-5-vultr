@@ -1,0 +1,68 @@
+{
+  "generated_at": "2026-09-29T17:22:28.361073+00:00",
+  "prepared_dir": "data/classification/prepared",
+  "audit_method": "re-derived from manifest.json, splits.json and the cached arrays; training/classification/splitting.py is deliberately not imported",
+  "dataset_version": "figshare-1512427-v8",
+  "split_unit": "patient (cjdata.PID)",
+  "split_seed": 20240517,
+  "split_fractions": {
+    "train": 0.6,
+    "val": 0.2,
+    "test": 0.2
+  },
+  "patients_checked": 233,
+  "records_checked": 3064,
+  "records_rejected_at_preparation": 0,
+  "composition": {
+    "train": {
+      "patients": 139,
+      "slices": 1753,
+      "per_class_slices": {
+        "meningioma": 413,
+        "pituitary": 550,
+        "glioma": 790
+      }
+    },
+    "val": {
+      "patients": 46,
+      "slices": 621,
+      "per_class_slices": {
+        "meningioma": 125,
+        "glioma": 332,
+        "pituitary": 164
+      }
+    },
+    "test": {
+      "patients": 48,
+      "slices": 690,
+      "per_class_slices": {
+        "meningioma": 170,
+        "glioma": 304,
+        "pituitary": 216
+      }
+    }
+  },
+  "cross_split_patients": {
+    "train|val": [],
+    "train|test": [],
+    "val|test": []
+  },
+  "cross_split_patient_count": 0,
+  "patients_in_more_than_one_split": [],
+  "splits_json_matches_records": true,
+  "splits_json_disagreements": {},
+  "patients_with_mixed_class_slices": {},
+  "manifest_duplicate_digest_groups": 0,
+  "duplicates": {
+    "pixel_hashing_performed": true,
+    "duplicate_image_groups": 0,
+    "duplicate_mask_groups": 0,
+    "cross_split_duplicate_images": [],
+    "cross_split_duplicate_masks": []
+  },
+  "notes": [
+    "patients carrying slices of more than one class: 0"
+  ],
+  "failures": [],
+  "result": "PASS"
+}
