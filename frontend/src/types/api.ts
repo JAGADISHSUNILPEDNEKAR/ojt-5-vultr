@@ -6,6 +6,8 @@ export interface HealthResponse {
   status: string;
   model_loaded: boolean;
   inference_source: InferenceSource | string;
+  /** False is a normal state: classification is additive to segmentation. */
+  classifier_loaded?: boolean;
 }
 
 export interface ModelInfoResponse {
@@ -18,6 +20,7 @@ export interface ModelInfoResponse {
   model_loaded: boolean;
   inference_source: InferenceSource | string;
   message: string;
+  classification?: Record<string, unknown> | null;
 }
 
 export interface ModalityFileInfo {
@@ -222,6 +225,84 @@ export interface ProvenanceInfo {
   segmentation_sha256: string | null;
 }
 
+// ── Tumour-type classification ──────────────────────────────────────────────
+//
+// A SECOND, independent pipeline from segmentation. Read `status` first:
+// `prediction` is non-null only when status is "completed". Every other
+// status means no model produced a label for this case, and the UI must say
+// so rather than rendering an empty or placeholder prediction.
+//
+//   completed       a trained classifier read this case's MRI
+//   not_available   no classifier is registered on the server
+//   failed          a classifier is loaded but this case could not be classified
+//   not_applicable  the segmentation holds no tumour region to classify
+
+export type ClassificationStatus =
+  | "completed"
+  | "not_available"
+  | "failed"
+  | "not_applicable";
+
+export interface ClassProbability {
+  class_key: string;
+  label: string;
+  probability: number;
+}
+
+export interface TumourTypePrediction {
+  class_key: string;
+  label: string;
+  /** Mean probability across the aggregated slices, in [0, 1]. */
+  confidence: number;
+  description: string;
+  probabilities: ClassProbability[];
+}
+
+/**
+ * A task the selected dataset does not support. This is NOT an optional
+ * prediction that happens to be missing — the backend states it explicitly so
+ * a client can render "not implemented" rather than inventing a value.
+ */
+export interface UnsupportedTask {
+  status: "not_implemented";
+  reason: string;
+}
+
+export interface ClassificationProvenance {
+  model_version: string | null;
+  checkpoint_id: string | null;
+  dataset_version: string | null;
+  dataset_doi: string | null;
+  dataset_license: string | null;
+  preprocessing_version: string | null;
+  label_mapping_version: string | null;
+  architecture: string | null;
+  /** Which of the case's four modalities the classifier actually read. */
+  source_modality: string | null;
+  slices_used: number | null;
+  slice_indices: number[] | null;
+  roi_source: string | null;
+  inference_seconds: number | null;
+  inference_timestamp: string | null;
+  device: string | null;
+  /**
+   * The checkpoint's held-out test macro F1 — a DATASET-level figure.
+   * Never render this as the confidence for the case on screen.
+   */
+  held_out_test_macro_f1: number | null;
+}
+
+export interface ClassificationInfo {
+  status: ClassificationStatus;
+  prediction: TumourTypePrediction | null;
+  who_grade: UnsupportedTask;
+  benign_malignant: UnsupportedTask;
+  provenance: ClassificationProvenance | null;
+  message: string | null;
+  disclaimer: string;
+  warnings: string[];
+}
+
 export interface ResultResponse {
   result_id: string;
   job_id: string;
@@ -232,6 +313,7 @@ export interface ResultResponse {
   segmentation: { available: boolean };
   measurements: Measurements;
   evaluation: EvaluationInfo;
+  classification: ClassificationInfo;
   provenance: ProvenanceInfo | null;
   created_at: string;
 }
@@ -243,6 +325,7 @@ export interface ReportResponse {
   status: string;
   measurements: Measurements;
   evaluation: EvaluationInfo;
+  classification: ClassificationInfo;
   provenance: ProvenanceInfo;
   created_at: string;
 }
