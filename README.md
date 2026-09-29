@@ -287,6 +287,11 @@ Tumour-type classification:
 | [`docs/classification_v1_evaluation.md`](docs/classification_v1_evaluation.md) | Full metrics: per class, both patient-aggregation rules, calibration |
 | [`docs/classification_v1_error_analysis.md`](docs/classification_v1_error_analysis.md) | Every held-out test error, measured |
 | [`docs/Classification_Feature.md`](docs/Classification_Feature.md) | Design rationale: why this dataset, why ROI crops, why no grade |
+| [`docs/grade_dataset_comparison.md`](docs/grade_dataset_comparison.md) | **WHO-grade research (Phase 1–3)** — dataset investigation, verified grade labels, comparison table, recommendation. No model exists |
+| [`docs/grade_task_definition.md`](docs/grade_task_definition.md) | What "grade" means, pipeline compatibility, patient-level split, scale analysis, metrics, aggregation and calibration plan |
+| [`docs/grade_training_plan.md`](docs/grade_training_plan.md) | Data acquisition, architecture comparison, baseline-first protocol, test-set rule, external validation, error analysis |
+| [`docs/grade_model_card.md`](docs/grade_model_card.md) | Pre-registration model card — every metric field reads "not measured, no model trained" |
+| [`docs/grade_dataset_label_audit.json`](docs/grade_dataset_label_audit.json) | Machine-readable label/leakage audit, reproduced by `training/grade/audit_grade_labels.py` |
 
 Machine-readable artefacts sit beside them:
 `classification_v1_evaluation.json`, `classification_v1_leakage_audit.json`,
