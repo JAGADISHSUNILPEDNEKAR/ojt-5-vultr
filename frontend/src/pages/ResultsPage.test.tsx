@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("../lib/api", () => ({
@@ -17,6 +17,11 @@ vi.mock("../lib/api", () => ({
 
 import { ResultsPage } from "./ResultsPage";
 import { realProvenance, syntheticProvenance } from "../test/provenanceFixtures";
+import {
+  completedClassification,
+  failedClassification,
+  unavailableClassification,
+} from "../test/classificationFixtures";
 import { fetchJob, fetchResult } from "../lib/api";
 import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
@@ -102,6 +107,7 @@ function result(): ResultResponse {
         mean_hd95: { value_mm: 2.1, defined: true, reason: null },
         per_class: []
     },
+    classification: unavailableClassification(),
     provenance: syntheticProvenance(CASE_ID, JOB_ID),
     created_at: "2026-01-01T00:00:02Z",
   };
@@ -216,5 +222,63 @@ describe("ResultsPage", () => {
     vi.mocked(fetchJob).mockRejectedValue(new ApiError("Job not found.", 404, "JOB_NOT_FOUND"));
     renderResults();
     expect(await screen.findByText("Job not found.")).toBeInTheDocument();
+  });
+
+  // ── AI analysis section ───────────────────────────────────────────────────
+  //
+  // Wiring tests: ClassificationPanel is unit-tested on its own, so these
+  // check that the results page actually renders it with the API's data and
+  // that nothing about the classifier disturbs the measurements beside it.
+
+  it("renders the tumour-type prediction from the result", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      classification: completedClassification(),
+    });
+    renderResults();
+
+    expect(await screen.findByTestId("classification-label")).toHaveTextContent("Glioma");
+    expect(screen.getByTestId("classification-confidence")).toHaveTextContent("81.2");
+  });
+
+  it("shows no prediction at all when no classifier ran", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue(result());
+    renderResults();
+
+    await screen.findByTestId("classification-unavailable");
+    expect(screen.queryByTestId("classification-label")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("classification-confidence")).not.toBeInTheDocument();
+  });
+
+  it("still shows volume measurements when classification failed", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      classification: failedClassification(),
+    });
+    renderResults();
+
+    expect(await screen.findByTestId("classification-unavailable")).toBeInTheDocument();
+    // The whole point of the error boundary: this must survive.
+    expect(screen.getByText(/total foreground volume/i)).toBeInTheDocument();
+    expect(screen.getByText("2.07")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /open medical image viewer/i })).toBeInTheDocument();
+  });
+
+  it("never renders a WHO grade or a cancer stage", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      classification: completedClassification(),
+    });
+    renderResults();
+
+    const panel = await screen.findByTestId("classification-panel");
+    for (const forbidden of ["Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Stage"]) {
+      expect(panel.textContent).not.toContain(forbidden);
+    }
+    expect(within(panel).getAllByText("Not implemented")).toHaveLength(2);
   });
 });

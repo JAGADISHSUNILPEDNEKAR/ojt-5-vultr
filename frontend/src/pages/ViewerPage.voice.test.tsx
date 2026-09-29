@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ViewerPage } from "./ViewerPage";
 import { realProvenance, syntheticProvenance } from "../test/provenanceFixtures";
+import { unavailableClassification } from "../test/classificationFixtures";
 import { FakeTransport, TEST_CREDENTIALS } from "../test/fakeTransport";
 import type { JobStatusResponse, Measurements, ResultResponse } from "../types/api";
 import type { NiftiVolume } from "../types/viewer";
@@ -81,6 +82,7 @@ function result(overrides: Partial<ResultResponse> = {}): ResultResponse {
     inference_source: "pytorch", model_version: "unet3d-ep28", segmentation: { available: true },
     measurements: MEASUREMENTS,
     evaluation: { available: false, ground_truth_available: false, per_class: null, mean_dice: null, mean_hd95: null },
+    classification: unavailableClassification(),
     provenance: realProvenance(CASE, JOB),
     created_at: "",
     ...overrides,

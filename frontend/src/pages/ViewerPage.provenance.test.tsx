@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ViewerPage } from "./ViewerPage";
 import { realProvenance, syntheticProvenance } from "../test/provenanceFixtures";
+import { unavailableClassification } from "../test/classificationFixtures";
 import type { JobStatusResponse, ResultResponse } from "../types/api";
 import type { NiftiVolume } from "../types/viewer";
 
@@ -103,6 +104,7 @@ function result(caseId: string, jobId: string, overrides: Partial<ResultResponse
       foreground_voxels: 0, foreground_volume_mm3: 0, foreground_volume_cm3: 0, regions: null,
     },
     evaluation: { available: false, ground_truth_available: false, per_class: null, mean_dice: null, mean_hd95: null },
+    classification: unavailableClassification(),
     provenance: realProvenance(caseId, jobId),
     created_at: "2026-01-01T00:00:02Z",
     ...overrides,

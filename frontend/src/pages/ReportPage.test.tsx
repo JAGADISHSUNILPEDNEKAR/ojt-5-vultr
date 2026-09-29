@@ -12,6 +12,7 @@ import { fetchJob, fetchReport } from "../lib/api";
 import { ApiError, type JobStatusResponse, type ReportResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
 import { syntheticProvenance } from "../test/provenanceFixtures";
+import { unavailableClassification } from "../test/classificationFixtures";
 
 const CASE_ID = "case-123";
 const JOB_ID = "job-456";
@@ -71,6 +72,7 @@ function mockReport(): ReportResponse {
         mean_dice: { value: 0.95, both_empty: false },
         mean_hd95: { value_mm: 1.5, defined: true, reason: null },
     },
+    classification: unavailableClassification(),
     provenance: syntheticProvenance(CASE_ID, JOB_ID, {
         model_version: "v1.0",
         checkpoint_id: "ckpt-1",

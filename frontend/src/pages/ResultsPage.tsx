@@ -17,6 +17,7 @@ import { fetchJob, fetchResult, predictCase } from "../lib/api";
 import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
 import { assessResultProvenance, type ProvenanceAssessment } from "../lib/provenance";
+import { ClassificationPanel } from "../components/results/ClassificationPanel";
 
 /** Milliseconds between job-status polls while a job is QUEUED or RUNNING. */
 const POLL_INTERVAL_MS = 1000;
@@ -309,6 +310,11 @@ export function ResultsPage() {
               </div>
             )}
           </section>
+
+          {/* AI analysis sits above the measurements it is derived alongside,
+              but is rendered independently of them: a failed classification
+              leaves everything below fully usable. */}
+          {result && <ClassificationPanel classification={result.classification} />}
 
           {result && (
             <section aria-label="Volume measurements" className="space-y-6">

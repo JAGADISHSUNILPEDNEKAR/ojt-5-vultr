@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router-dom";
 import { fetchReport } from "../lib/api";
 import { ApiError, type ReportResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
+import { ClassificationPanel } from "../components/results/ClassificationPanel";
 
 export function ReportPage() {
   const { caseId, jobId } = useParams<{ caseId: string; jobId: string }>();
@@ -204,8 +205,13 @@ export function ReportPage() {
            </div>
         </section>
 
+        <section aria-labelledby="ai-analysis-heading" className="mb-10 space-y-4">
+          <h2 id="ai-analysis-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">6. AI Analysis (Tumour Type)</h2>
+          <ClassificationPanel classification={report.classification} variant="report" />
+        </section>
+
         <section aria-labelledby="model-info-heading" className="mb-10 space-y-4">
-          <h2 id="model-info-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">6. Model Information (Provenance)</h2>
+          <h2 id="model-info-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">7. Model Information (Provenance)</h2>
           <div className="grid grid-cols-2 gap-4 rounded-lg bg-slate-50 p-4 sm:grid-cols-4">
              <div>
                 <dt className="text-xs font-semibold uppercase text-ink-500">Source</dt>
@@ -233,7 +239,7 @@ export function ReportPage() {
 
         {report.evaluation?.available && report.evaluation.per_class ? (
            <section aria-labelledby="evaluation-heading" className="mb-10 space-y-4">
-              <h2 id="evaluation-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">7. Evaluation Metrics</h2>
+              <h2 id="evaluation-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">8. Evaluation Metrics</h2>
               <div className="overflow-hidden rounded-lg border border-slate-200">
                  <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                      <thead className="bg-slate-50 text-ink-500">
@@ -262,7 +268,7 @@ export function ReportPage() {
            </section>
         ) : (
            <section aria-labelledby="evaluation-heading" className="mb-10 space-y-4">
-              <h2 id="evaluation-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">7. Evaluation Metrics</h2>
+              <h2 id="evaluation-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">8. Evaluation Metrics</h2>
               <p className="text-sm text-ink-600">Evaluation metrics are not available because no ground truth segmentation was provided for this case.</p>
            </section>
         )}
@@ -270,7 +276,7 @@ export function ReportPage() {
         <section aria-labelledby="limitations-heading" className="mb-10 space-y-4 border border-caution-800/20 bg-caution-50/50 p-6 rounded-lg print:border-none print:p-0">
           <div className="flex items-center gap-2 mb-2">
             <AlertTriangle className="h-5 w-5 text-amber-600" aria-hidden />
-            <h2 id="limitations-heading" className="text-lg font-semibold text-caution-800">8. Limitations & Disclaimers</h2>
+            <h2 id="limitations-heading" className="text-lg font-semibold text-caution-800">9. Limitations & Disclaimers</h2>
           </div>
           <ul className="list-disc pl-5 text-sm text-caution-800 space-y-2">
             <li><strong>Research Prototype:</strong> This software is a research prototype and is <strong>not a medical device</strong>.</li>
@@ -278,6 +284,8 @@ export function ReportPage() {
             <li><strong>Model Dependence:</strong> Segmentation performance depends heavily on the training data distribution and the specific trained model loaded.</li>
             <li><strong>Metrics Availability:</strong> Quantitative evaluation metrics (such as Dice score) require the presence of a ground truth segmentation and are unavailable otherwise.</li>
             <li><strong>Performance Variables:</strong> Inference performance (speed) depends significantly on the underlying hardware (CPU vs. GPU) and the specific patch size configured.</li>
+            <li><strong>Tumour type only:</strong> the classifier predicts tumour type (meningioma / glioma / pituitary). It does <strong>not</strong> predict WHO grade or benign/malignant status, because the training dataset carries no such labels. No cancer stage is produced anywhere in this report.</li>
+            <li><strong>Classifier domain:</strong> the tumour-type model was trained on non-skull-stripped clinical T1ce slices at 0.49 mm in-plane resolution, while this case is skull-stripped BraTS-format data at 1.0 mm. Cropping to the tumour ROI removes the skull from both, but the acquisition domains still differ.</li>
             {isSynthetic && (
               <li><strong>Synthetic Mode:</strong> The current result was produced by a synthetic geometric fixture. It is not a clinical prediction and should only be used to verify software pipeline connectivity.</li>
             )}
