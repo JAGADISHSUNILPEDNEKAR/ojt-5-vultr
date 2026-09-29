@@ -45,6 +45,15 @@ def get_job_queue(request: Request) -> JobQueue:
     return request.app.state.job_queue
 
 
+def get_classification_service(request: Request):
+    """Retrieve the process-local tumour-type classifier from app state.
+
+    Read-only for routes, exactly like get_inference_service: classification
+    runs inside the job, never inline in a request.
+    """
+    return request.app.state.classification_service
+
+
 def get_inference_service(request: Request):
     """Retrieve the process-local inference backend from app state.
 

@@ -16,6 +16,7 @@ from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestIdMiddleware
 from app.db.session import configure_database
+from app.inference.classification.factory import build_classification_service
 from app.inference.factory import build_inference_service
 from app.services.job_queue import JobQueue
 from app.services.voice.session import VoiceSessionService
@@ -32,10 +33,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # yields an UnavailableInferenceService rather than aborting startup, so
     # /health can report the problem instead of the API failing to come up.
     inference_service = build_inference_service(settings)
-    queue = JobQueue(inference_service, upload_root)
+
+    # Independent second pipeline. Its checkpoint is loaded here too, but a
+    # failure to load yields an UnavailableClassificationService rather than
+    # affecting `inference_service` in any way: a server with no classifier is
+    # a fully functional segmentation server.
+    classification_service = build_classification_service(settings)
+
+    queue = JobQueue(
+        inference_service,
+        upload_root,
+        classification_service=classification_service,
+    )
 
     app.state.job_queue = queue
     app.state.inference_service = inference_service
+    app.state.classification_service = classification_service
 
     await queue.start()
     yield
@@ -56,6 +69,8 @@ def create_app() -> FastAPI:
         extra={
             "backend": settings.inference_backend,
             "device": settings.inference_device,
+            "classifier_enabled": settings.classifier_enabled,
+            "classifier_registered": bool(settings.classifier_model_path),
         }
     )
 

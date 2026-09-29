@@ -52,10 +52,28 @@ def get_report(
         status=response.status,
         measurements=response.measurements,
         evaluation=response.evaluation,
+        classification=response.classification,
         provenance=response.provenance,
         created_at=response.created_at,
     )
     return report.model_dump(mode="json")
+
+
+@router.get("/{result_id}/classification", response_model=dict)
+def get_classification(
+    result_id: str,
+    service: ResultService = Depends(get_result_service),
+) -> dict:
+    """The tumour-type classification for a completed job.
+
+    Always 200 for a result that exists, even when no classification was
+    produced: the body's `status` field carries that fact. A 404 here would
+    be indistinguishable from an unknown result id, and a client polling for
+    classification would have no way to tell "no classifier on this server"
+    from "wrong URL".
+    """
+    result = service.get_result(result_id)
+    return service.to_response(result).classification.model_dump(mode="json")
 
 
 @router.get("/{result_id}/artifacts/segmentation")

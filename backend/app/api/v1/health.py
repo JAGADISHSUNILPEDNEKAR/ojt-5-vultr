@@ -8,12 +8,16 @@ configured.
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import get_inference_service
+from app.api.deps import get_classification_service, get_inference_service
 from app.inference.base import (
     describe_service,
     inference_source_of,
     model_loaded_of,
     model_version_of,
+)
+from app.inference.classification.base import (
+    classifier_model_loaded,
+    describe_classifier,
 )
 from app.schemas.health import HealthResponse, ModelInfoResponse
 
@@ -30,16 +34,26 @@ _LOADED_MESSAGE_SUFFIX = (
 
 
 @router.get("/health", response_model=HealthResponse)
-def get_health(service=Depends(get_inference_service)) -> HealthResponse:
+def get_health(
+    service=Depends(get_inference_service),
+    classifier=Depends(get_classification_service),
+) -> HealthResponse:
+    # `classifier_loaded=False` never degrades `status`: a segmentation server
+    # with no classifier is healthy, and reporting otherwise would make an
+    # additive feature look like an outage.
     return HealthResponse(
         status="ok",
         model_loaded=model_loaded_of(service),
         inference_source=inference_source_of(service),
+        classifier_loaded=classifier_model_loaded(classifier),
     )
 
 
 @router.get("/model/info", response_model=ModelInfoResponse)
-def get_model_info(service=Depends(get_inference_service)) -> ModelInfoResponse:
+def get_model_info(
+    service=Depends(get_inference_service),
+    classifier=Depends(get_classification_service),
+) -> ModelInfoResponse:
     described = describe_service(service)
     model_loaded = model_loaded_of(service)
 
@@ -71,4 +85,5 @@ def get_model_info(service=Depends(get_inference_service)) -> ModelInfoResponse:
         device=described.get("device"),
         message=message,
         details=described or None,
+        classification=describe_classifier(classifier) or None,
     )
