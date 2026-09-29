@@ -1,12 +1,14 @@
-# Architecture — Phase 6
+# Architecture — Phase 6 + Classification
 
 Research / decision-support prototype. **Not a diagnostic device. Not clinically validated.**
 
 ## Boundary
 
-Training stays in a separate notebook. This application validates and stores BraTS
-NIfTI cases, runs them through a replaceable inference service, extracts quantitative
-measurements, evaluates accuracy against ground truth, and visualizes the
+Training stays outside the served application — in a separate notebook for the
+3D U-Net, and under `training/classification/` for the tumour-type classifier.
+This application validates and stores BraTS NIfTI cases, runs them through a
+replaceable inference service, extracts quantitative measurements, evaluates
+accuracy against ground truth, classifies the tumour type, and visualizes the
 result.
 
 Two implementations sit behind that boundary, selected by `INFERENCE_BACKEND`:
@@ -31,6 +33,10 @@ flowchart LR
     Real --> Ckpt[(best_model.pth)]
     Queue --> Measure[MeasurementService]
     Queue --> Metrics[MetricsService]
+    Queue --> Cls[ClassificationService protocol]
+    Cls --> ClsReal[TumourTypeClassificationService]
+    Cls --> ClsNone[UnavailableClassificationService]
+    ClsReal --> ClsCkpt[(classifier.pth)]
     Queue --> Res[ResultService]
     Res --> Artifacts[segmentation.nii.gz + result.json]
     FE -->|artifact stream| Artifacts
@@ -110,6 +116,45 @@ lost on crash while the DB row stays QUEUED/RUNNING, and there is no retry.
   rotate / zoom / pan.
 - **Keyboard**: `KeyJ` / `KeyL` step the active plane, `KeyI` / `KeyK` cycle planes
   (`src/hooks/useSliceKeyboard.ts`).
+
+## Classification boundary
+
+A **second, independent pipeline**. `app/inference/classification/base.py`
+defines the `ClassificationService` protocol; `classification/factory.py` is
+its single construction site, called from `main.py`'s lifespan alongside — and
+never coupled to — `build_inference_service`. Nothing under
+`app/inference/brats/` is imported or modified by it, so the trained 3D U-Net
+cannot be destabilised by anything in the classifier.
+
+It predicts **tumour type** (meningioma / glioma / pituitary) from the tumour
+ROI of the case's T1ce volume. It predicts **no WHO grade and no
+benign/malignant status**: the training dataset (figshare DOI
+10.6084/m9.figshare.1512427.v8, CC BY 4.0) carries neither label. Both are
+reported on every result as an explicit `not_implemented` status with a
+reason, never as an absent field. See
+[docs/Classification_Feature.md](docs/Classification_Feature.md).
+
+There is deliberately **no mock classifier**. A synthetic segmentation is a
+visibly geometric mask; a synthetic "Glioma — 94%" is indistinguishable from a
+real prediction on screen. The only two states are "a trained model classified
+this" and "no classification was produced". A checkpoint that self-identifies
+as a synthetic fixture is refused at load.
+
+Classification runs inside the job, **after** segmentation, in its own error
+boundary (`JobQueue._classify_case`, which never raises). Its four statuses:
+
+- `completed` — a trained model read this case's MRI
+- `not_available` — no classifier registered (the default; not an error)
+- `failed` — a classifier is loaded but this case could not be classified
+- `not_applicable` — the segmentation holds no tumour region
+
+**A classification failure never fails the job.** Segmentation, measurements,
+evaluation and visualisation stay fully available in every one of those states.
+Conversely, a failed segmentation means no result exists at all, so
+classification never runs and never claims anything.
+
+The two models never hold the device at the same time: the classifier acquires
+the same `_inference_lock`, and releases its device cache when it is done.
 
 ## Case states
 

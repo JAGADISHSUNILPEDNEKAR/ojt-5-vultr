@@ -111,6 +111,7 @@ Built a clinical results presentation and quantitative measurement pipeline cons
 - **Quantitative Metrics Evaluation**: `MetricsService` computes Dice Similarity Coefficients and 95th-percentile Hausdorff Distance (HD95) using surface boundary extraction via binary erosion, with graceful handling of clinically empty mask edge cases.
 - **Model Provenance**: Explicit tracking of model version, checkpoint identifier, inference timestamp, and synthetic disclaimer flags.
 - **Clinical Report Page**: Dedicated, printable diagnostic report view (`/cases/:caseId/jobs/:jobId/report`) with patient/scan metadata, volumetric summaries, comparative ground-truth evaluation, and non-diagnostic disclaimers.
+- **Tumour-Type Classification**: A second, independent ResNet-18 pipeline that predicts tumour type (meningioma / glioma / pituitary) from the tumour ROI of the case's T1ce volume, with per-class probabilities and full checkpoint provenance. It predicts **no WHO grade and no benign/malignant status** — the training dataset carries neither label, and both are reported as an explicit `not_implemented` status rather than an empty field. A classification failure never fails the segmentation job. See [docs/Classification_Feature.md](docs/Classification_Feature.md).
 
 ## Current status
 
@@ -125,6 +126,7 @@ Built a clinical results presentation and quantitative measurement pipeline cons
 | Measurements UI | Phase 5 (volumetric summary, regional breakdown, printable report) |
 | Real model inference | Phase 6 (`INFERENCE_BACKEND=pytorch`, verified parity) |
 | Dice / HD95 evaluation | Phase 5 (evaluated against ground truth segmentation) |
+| Tumour-type classification | `CLASSIFIER_MODEL_PATH` (ResNet-18 ROI classifier; type only, no grade) |
 | Production Docker / Security | Phase 7 (Non-root, limits, healthchecks, strict logs) |
 
 ## Requirements
@@ -255,6 +257,25 @@ Mock output is deterministic and clearly synthetic: a centered ellipsoid with co
 ED / NCR / ET shells, `synthetic: true` on every measurement payload, and
 `inference_source: "mock"` on every job and result.
 
+## Classification boundary
+
+`backend/app/inference/classification/` is a **separate** pipeline with its own
+protocol, factory, checkpoint and failure modes. It is additive: with
+`CLASSIFIER_MODEL_PATH` unset the application behaves exactly as before and
+every result reports `classification.status = "not_available"`.
+
+There is deliberately **no mock classifier**. A synthetic segmentation is a
+visibly geometric mask a viewer can recognise as fake; a synthetic
+"Glioma — 94%" is indistinguishable from a real prediction on screen. A
+checkpoint that self-identifies as a synthetic fixture is refused at load.
+
+Training lives outside the served application, under `training/classification/`
+(`prepare_dataset.py` → `train.py` → `evaluate.py`), and shares its frozen
+label mapping and ROI preprocessing with the service by importing them, so the
+two cannot drift.
+
 ## Documentation
 
 Product requirements: `docs/Complete_PRD.md`. Architecture notes: `ARCHITECTURE.md`.
+Tumour-type classification (dataset, splits, training, metrics, limitations):
+`docs/Classification_Feature.md`.
