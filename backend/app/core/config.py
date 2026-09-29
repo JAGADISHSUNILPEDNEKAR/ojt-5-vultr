@@ -53,6 +53,25 @@ class Settings(BaseSettings):
                 raise ValueError(f"MODEL_PATH {self.model_path} does not exist")
             object.__setattr__(self, "model_path", str(p))
                 
+        # Deliberately NOT symmetric with MODEL_PATH above, which is fatal.
+        # Classification is additive: a missing classifier checkpoint must
+        # yield an UnavailableClassificationService (every result then reports
+        # "not_available"), never a server that refuses to start and takes
+        # segmentation down with it. The path is only normalised here; the
+        # factory reports a missing or unloadable file.
+        if self.classifier_enabled and self.classifier_model_path:
+            classifier_path = Path(self.classifier_model_path).expanduser()
+            if not classifier_path.is_absolute():
+                for candidate in (
+                    (_REPO_DIR / classifier_path).resolve(),
+                    (_BACKEND_DIR / classifier_path).resolve(),
+                    (Path.cwd() / classifier_path).resolve(),
+                ):
+                    if candidate.exists():
+                        classifier_path = candidate
+                        break
+            object.__setattr__(self, "classifier_model_path", str(classifier_path))
+
         self._validate_auth_config()
 
         # Validate concurrent jobs vs workers constraint
@@ -116,6 +135,21 @@ class Settings(BaseSettings):
     # differs from the one this service reconstructs. Turning this off does NOT
     # relax state_dict loading, which is always strict.
     inference_strict_fingerprint: bool = True
+    # ── Tumour-type classification (additive) ────────────────────────────────
+    # A second, INDEPENDENT pipeline. It never gates segmentation: with no
+    # checkpoint registered the server is an ordinary segmentation server and
+    # every result reports classification status "not_available".
+    # There is deliberately no mock classifier — see
+    # app/inference/classification/factory.py.
+    classifier_enabled: bool = True
+    classifier_model_path: str | None = None
+    classifier_model_version: str | None = None
+    classifier_device: str = "auto"
+    # Refuse a classifier checkpoint whose recorded model/ROI/label-mapping
+    # fingerprint differs from the one this service reconstructs. Turning this
+    # off does NOT relax state_dict loading, which is always strict.
+    classifier_strict_fingerprint: bool = True
+
     upload_dir: str = "./data/uploads"
     results_dir: str = "./data/results"
     temp_dir: str = "./data/tmp"

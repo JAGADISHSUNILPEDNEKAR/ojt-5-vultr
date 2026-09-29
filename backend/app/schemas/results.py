@@ -3,6 +3,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.classification import ClassificationInfo
+
 
 class SegmentationInfo(BaseModel):
     """Segmentation artifact availability."""
@@ -103,6 +105,11 @@ class ResultResponse(BaseModel):
     segmentation: SegmentationInfo
     measurements: MeasurementsInfo
     evaluation: EvaluationInfo
+    # Always present, never optional. A client reads `classification.status`
+    # first; `prediction` is populated only when that status is "completed".
+    # A failed or absent classifier leaves segmentation, measurements and
+    # evaluation above completely intact.
+    classification: ClassificationInfo
     provenance: ProvenanceInfo | None = None
     created_at: datetime | None = None
 
@@ -116,5 +123,6 @@ class ReportResponse(BaseModel):
     status: str
     measurements: MeasurementsInfo
     evaluation: EvaluationInfo
+    classification: ClassificationInfo
     provenance: ProvenanceInfo
     created_at: datetime

@@ -11,6 +11,14 @@ class HealthResponse(BaseModel):
     inference_source: str = Field(
         description="unavailable | mock | pytorch."
     )
+    classifier_loaded: bool = Field(
+        default=False,
+        description=(
+            "True only when a trained tumour-type classifier checkpoint has "
+            "loaded. False is a normal state: classification is additive and "
+            "segmentation is unaffected by it."
+        ),
+    )
 
 
 class ModelInfoResponse(BaseModel):
@@ -37,5 +45,13 @@ class ModelInfoResponse(BaseModel):
         description=(
             "Backend-reported provenance (architecture, checkpoint, device, "
             "patch geometry). Measured values only; absent for mock inference."
+        ),
+    )
+    classification: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "The tumour-type classifier registered on this server: its task, "
+            "class labels, checkpoint provenance and held-out test metrics. "
+            "Reports model_loaded=false when no classifier is registered."
         ),
     )
