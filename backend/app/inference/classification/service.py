@@ -502,7 +502,23 @@ class TumourTypeClassificationService:
             "inference_timestamp": datetime.now(timezone.utc).isoformat(),
             "device": str(self._device) if self._device else None,
             "synthetic_fixture": bool(info.synthetic_fixture) if info else False,
+            # PATIENT level, deliberately. The product classifies a case by
+            # aggregating several slices, so the patient-level figure is the
+            # one that describes what this pipeline does; quoting the
+            # slice-level number here would let a secondary metric stand in
+            # for the primary one on screen. The slice figure is carried
+            # alongside, named, for anyone who wants it.
             "held_out_test_macro_f1": (
+                info.test_metrics_by_patient.get("macro_f1")
+                if info and isinstance(info.test_metrics_by_patient, dict)
+                else None
+            ),
+            "held_out_test_macro_f1_level": (
+                "patient"
+                if info and isinstance(info.test_metrics_by_patient, dict)
+                else None
+            ),
+            "held_out_test_macro_f1_slice_level": (
                 info.test_metrics.get("macro_f1")
                 if info and isinstance(info.test_metrics, dict)
                 else None

@@ -79,8 +79,19 @@ class ClassificationProvenance(BaseModel):
     inference_timestamp: str | None = None
     device: str | None = None
     held_out_test_macro_f1: float | None = None
-    """The checkpoint's own held-out test macro F1. A dataset-level figure —
-    it is NOT this case's confidence and must never be shown as one."""
+    """The checkpoint's own held-out test macro F1, at PATIENT level.
+
+    A dataset-level figure — it is NOT this case's confidence and must never
+    be shown as one. Patient level because that is how the product predicts
+    (several slices aggregated into one answer); see
+    ``held_out_test_macro_f1_level``, which names the level explicitly so a
+    client never has to assume.
+    """
+    held_out_test_macro_f1_level: str | None = None
+    """Which level ``held_out_test_macro_f1`` was computed at: "patient"."""
+    held_out_test_macro_f1_slice_level: float | None = None
+    """The same metric computed per slice. Secondary analysis, kept so the
+    two can be compared, never the headline."""
 
 
 class ClassificationInfo(BaseModel):
