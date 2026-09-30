@@ -1,0 +1,92 @@
+{
+  "generated_utc": "2026-09-30T03:56:47.750344+00:00",
+  "phase": "WHO CNS 2021 grade baselines (majority, logistic, gradient boosting)",
+  "manifest": "docs/grade_manifest.csv",
+  "manifest_hash": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+  "seed": 20240517,
+  "bootstrap": {
+    "samples": 2000,
+    "seed": 20240517
+  },
+  "splits_used": [
+    "train",
+    "val"
+  ],
+  "test_split": {
+    "loaded": false,
+    "inspected": false,
+    "metrics_calculated": false,
+    "note": "frozen; opened once, later, after model selection is finalised"
+  },
+  "model_features": [
+    "log_wt_volume_ml",
+    "log_ncr_volume_ml",
+    "log_ed_volume_ml",
+    "log_et_volume_ml",
+    "et_fraction_wt",
+    "ncr_fraction_wt",
+    "et_fraction_tc",
+    "wt_fraction_brain",
+    "has_enhancing",
+    "has_necrosis",
+    "bbox_dim_lr_mm",
+    "bbox_dim_ap_mm",
+    "bbox_dim_si_mm",
+    "wt_sphericity",
+    "wt_bilateral_fraction",
+    "centroid_lateral_offset_mm",
+    "centroid_ap_offset_mm",
+    "centroid_si_offset_mm",
+    "enhancement_ratio_wt",
+    "enhancement_p95_wt",
+    "flair_ed_ratio",
+    "t1c_heterogeneity_wt"
+  ],
+  "n_model_features": 22,
+  "grids": {
+    "logistic_C": [
+      0.01,
+      0.1,
+      1.0,
+      10.0
+    ],
+    "gbm_max_depth": [
+      1,
+      2
+    ],
+    "class_weight": [
+      null,
+      "balanced"
+    ],
+    "threshold": {
+      "low": 0.05,
+      "high": 0.95,
+      "step": 0.01
+    }
+  },
+  "gbm_fixed_parameters": {
+    "n_estimators": 200,
+    "learning_rate": 0.05,
+    "subsample": 0.8,
+    "min_samples_leaf": 10,
+    "max_features": null
+  },
+  "cross_validation_folds": 5,
+  "software_versions": {
+    "python": "3.14.4",
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "joblib": "1.6.0",
+    "pyarrow": "25.0.1"
+  },
+  "counts": {
+    "train_patients": 298,
+    "val_patients": 99,
+    "train_grade_4": 238,
+    "train_grade_2_3": 60,
+    "val_grade_4": 79,
+    "val_grade_2_3": 20
+  }
+}
