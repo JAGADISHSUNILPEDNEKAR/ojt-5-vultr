@@ -297,8 +297,14 @@ Tumour-type classification:
 | [`docs/grade_training_report.md`](docs/grade_training_report.md) | **Phase 21 training report** — data acquisition blocker, storage audit, verified manifest, test results |
 | [`docs/grade_model_card_update.md`](docs/grade_model_card_update.md) | Model card update — confirms pre-registration status, frozen patient split, segmentation exposure audit |
 | [`docs/grade_experiment_results.json`](docs/grade_experiment_results.json) | Machine-readable experiment results — stop condition, acquisition routes, verification status |
+| [`docs/grade_data_acquisition.md`](docs/grade_data_acquisition.md) | **Phase 21B data acquisition report** — selective Faspex fetch, physical modality verification, BraTS label audit, cached ROIs |
+| [`docs/grade_manifest_resolved.csv`](docs/grade_manifest_resolved.csv) | Resolved study manifest — 501 studies with relative paths to T1, T1c, T2, FLAIR, and segmentation NIfTI volumes |
+| [`docs/grade_data_resolution.json`](docs/grade_data_resolution.json) | Machine-readable resolution audit — volume geometry, datatype, label set {0, 1, 2, 4}, full gzip integrity |
+| [`docs/grade_modality_verification.json`](docs/grade_modality_verification.json) | Machine-readable modality verification — contrast ratios across 501 studies, CSF suppression, enhancement |
+| [`docs/grade_cache_manifest.json`](docs/grade_cache_manifest.json) | Machine-readable ROI cache manifest — preprocessing config, slice indices, bounding boxes, cryptographic hashes |
 
 Machine-readable artefacts sit beside them:
 `classification_v1_evaluation.json`, `classification_v1_leakage_audit.json`,
 `classification_v1_error_analysis.json`, `classification_v1_benchmark.json`,
-`grade_dataset_label_audit.json`, `grade_manifest.lock.json`, `grade_experiment_results.json`.
+`grade_dataset_label_audit.json`, `grade_manifest.lock.json`, `grade_experiment_results.json`,
+`grade_data_resolution.json`, `grade_modality_verification.json`, `grade_cache_manifest.json`.
