@@ -517,3 +517,68 @@ The goal is **not** to make the CNN score higher. It is to determine whether
 is supported by a controlled, reproducible experiment. A negative result is
 scientifically valid and will be documented as the conclusion, with a
 recommended next research step, rather than tuned away.
+
+---
+
+# Amendment 1 — the §10 computational-cost clause, invoked
+
+**Recorded 2026-09-30, while Stage A was still running and before the validation
+split had been touched.** Appended rather than edited in: nothing above this line
+has been changed.
+
+## What changed
+
+§9 and §10 as written require all three seeds for all six ROI candidates —
+6 x 5 x 3 = 90 training runs. Measured cost on this host (Apple MPS, single
+device, 8 GB) was ~42 minutes per (factor, seed) cell, i.e. **~12.6 hours** for
+the full grid. Two- and three-way process concurrency was tried first and gave
+essentially no aggregate speedup (53 s/epoch against 29 s serial) because the
+single GPU and 8 GB of memory are the binding constraints, so the grid could not
+be shortened by parallelism.
+
+§7 of the phase brief and §10 of this document anticipated this and fixed the
+fallback in advance:
+
+> If computational cost becomes excessive, first complete the train-only CV ROI
+> selection, then run the three seeds only for the selected ROI.
+
+That clause is now invoked. The executed design is:
+
+| Stage | Factors | Seeds | Folds | Runs |
+| --- | --- | --- | --: | --: |
+| A — ROI selection | all six | 20240517 | 5 | 30 |
+| A — seed extension | 1.25 (selected) and 2.8 (reference) | 20240518, 20240519 | 5 | 20 |
+
+Total 50 runs rather than 90. Nothing else changed: the candidate set, the
+checkpoint rule, the selection criterion, the tie-break direction, the epoch
+budget, the architecture, the optimiser, the aggregation and the escalation
+formula are all exactly as registered above.
+
+## What this costs, stated plainly
+
+**The ROI selection was decided on seed 20240517 alone** — six factors, five
+folds each, 30 runs. It is **frozen at that result**. Seeds 20240518 and
+20240519 were run afterwards for the two conditions §10 already named as the
+Stage C pair, and they are used for the seed-stability report and for Stage C.
+**They are not permitted to re-open the ROI choice**, and the ROI choice is not
+revisited in this phase whatever they show. If they contradict the seed-20240517
+ranking, that is reported as a limitation on the robustness of the selection, not
+used to pick a different factor.
+
+Consequently the §14 ROI table carries **fold variation (n = 5) for all six
+factors** and **seed variation (n = 3 seeds) only for 1.25 and 2.8**. The four
+non-selected factors have a one-seed estimate. The report must say so wherever
+that table appears rather than presenting it as the full registered design.
+
+## Disclosure about the timing of this decision
+
+When the cost fallback was invoked, three of the six seed-20240517 cells had
+completed and their CV ROC-AUC values had been seen (1.25: 0.9374, 1.5: 0.9304,
+1.75: 0.9299). The decision was driven by measured wall-clock cost, not by those
+values, and the **set of conditions given extra seeds was fixed in advance** by
+§10 — "the selected ROI" and the 2.8 reference — so no choice about which
+conditions to strengthen was made after seeing results. This paragraph exists so
+a reader can judge that for themselves rather than take it on trust.
+
+The 99-patient validation split had not been read at the time of this amendment,
+and the test split remains unopened.
