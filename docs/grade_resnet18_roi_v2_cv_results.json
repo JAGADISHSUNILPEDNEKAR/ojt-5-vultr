@@ -1,0 +1,657 @@
+{
+  "stage": "A \u2014 train-only ROI selection",
+  "data": "the 298 training patients only; validation and test never loaded",
+  "folds": 5,
+  "epoch_budget": 15,
+  "checkpoint_rule": "highest patient-level ROC-AUC on the fold's own held-out portion; ties to the earlier epoch (pre-registration \u00a78)",
+  "coverage": {
+    "1.25": {
+      "seeds_completed": [
+        20240517,
+        20240518,
+        20240519
+      ],
+      "n_seeds": 3
+    },
+    "1.5": {
+      "seeds_completed": [
+        20240517
+      ],
+      "n_seeds": 1
+    },
+    "1.75": {
+      "seeds_completed": [
+        20240517
+      ],
+      "n_seeds": 1
+    },
+    "2.0": {
+      "seeds_completed": [
+        20240517
+      ],
+      "n_seeds": 1
+    },
+    "2.5": {
+      "seeds_completed": [
+        20240517
+      ],
+      "n_seeds": 1
+    },
+    "2.8": {
+      "seeds_completed": [
+        20240517,
+        20240518,
+        20240519
+      ],
+      "n_seeds": 3
+    }
+  },
+  "design_complete": false,
+  "seed_extension": {
+    "clause": "Amendment 1 (\u00a710 computational-cost fallback)",
+    "factors_with_all_three_seeds": [
+      1.25,
+      2.8
+    ],
+    "factors_with_one_seed": [
+      1.5,
+      1.75,
+      2.0,
+      2.5
+    ],
+    "role": "seed stability for the two Stage C conditions; explicitly barred from re-opening the ROI choice",
+    "per_factor_all_seeds": {
+      "1.25": {
+        "seeds": [
+          20240517,
+          20240518,
+          20240519
+        ],
+        "roc_auc_per_seed": [
+          0.9373817966903072,
+          0.9270537825059101,
+          0.928656914893617
+        ],
+        "balanced_accuracy_per_seed": [
+          0.7810283687943262,
+          0.7849734042553191,
+          0.7373670212765957
+        ]
+      },
+      "1.5": {
+        "seeds": [
+          20240517
+        ],
+        "roc_auc_per_seed": [
+          0.9304225768321513
+        ],
+        "balanced_accuracy_per_seed": [
+          0.7477393617021276
+        ]
+      },
+      "1.75": {
+        "seeds": [
+          20240517
+        ],
+        "roc_auc_per_seed": [
+          0.9299202127659575
+        ],
+        "balanced_accuracy_per_seed": [
+          0.7374113475177305
+        ]
+      },
+      "2.0": {
+        "seeds": [
+          20240517
+        ],
+        "roc_auc_per_seed": [
+          0.9067745271867611
+        ],
+        "balanced_accuracy_per_seed": [
+          0.7394060283687944
+        ]
+      },
+      "2.5": {
+        "seeds": [
+          20240517
+        ],
+        "roc_auc_per_seed": [
+          0.9012632978723405
+        ],
+        "balanced_accuracy_per_seed": [
+          0.7123226950354611
+        ]
+      },
+      "2.8": {
+        "seeds": [
+          20240517,
+          20240518,
+          20240519
+        ],
+        "roc_auc_per_seed": [
+          0.8999852245862885,
+          0.9032136524822695,
+          0.9065972222222222
+        ],
+        "balanced_accuracy_per_seed": [
+          0.6999113475177304,
+          0.762322695035461,
+          0.7582003546099291
+        ]
+      }
+    }
+  },
+  "decision": {
+    "rule": "highest mean patient-level ROC-AUC over the 15 fold x seed runs of each context factor; factors within 0.005 are a tie and the tie goes to the LARGER (incumbent) factor (pre-registration \u00a710)",
+    "decided_using": "the 298 training patients only; validation not used",
+    "per_factor": [
+      {
+        "context_factor": 1.25,
+        "seeds": [
+          20240517
+        ],
+        "n_runs": 5,
+        "cv_roc_auc_mean": 0.9373817966903072,
+        "cv_roc_auc_std": 0.031021045305384565,
+        "cv_balanced_accuracy_mean": 0.7810283687943262,
+        "cv_balanced_accuracy_std": 0.054361395630933805,
+        "per_seed_roc_auc_mean": [
+          0.9373817966903072
+        ],
+        "per_seed_balanced_accuracy_mean": [
+          0.7810283687943262
+        ],
+        "seed_variation_roc_auc_std": 0.0,
+        "seed_variation_balanced_accuracy_std": 0.0,
+        "seed_range_roc_auc": [
+          0.9373817966903072,
+          0.9373817966903072
+        ],
+        "selected_epochs": [
+          1,
+          1,
+          2,
+          3,
+          4
+        ],
+        "budget_binding_runs": 0
+      },
+      {
+        "context_factor": 1.5,
+        "seeds": [
+          20240517
+        ],
+        "n_runs": 5,
+        "cv_roc_auc_mean": 0.9304225768321513,
+        "cv_roc_auc_std": 0.03653283114327046,
+        "cv_balanced_accuracy_mean": 0.7477393617021276,
+        "cv_balanced_accuracy_std": 0.07184221256239164,
+        "per_seed_roc_auc_mean": [
+          0.9304225768321513
+        ],
+        "per_seed_balanced_accuracy_mean": [
+          0.7477393617021276
+        ],
+        "seed_variation_roc_auc_std": 0.0,
+        "seed_variation_balanced_accuracy_std": 0.0,
+        "seed_range_roc_auc": [
+          0.9304225768321513,
+          0.9304225768321513
+        ],
+        "selected_epochs": [
+          3,
+          3,
+          4,
+          6,
+          13
+        ],
+        "budget_binding_runs": 0
+      },
+      {
+        "context_factor": 1.75,
+        "seeds": [
+          20240517
+        ],
+        "n_runs": 5,
+        "cv_roc_auc_mean": 0.9299202127659575,
+        "cv_roc_auc_std": 0.026401760462833424,
+        "cv_balanced_accuracy_mean": 0.7374113475177305,
+        "cv_balanced_accuracy_std": 0.02128139721236594,
+        "per_seed_roc_auc_mean": [
+          0.9299202127659575
+        ],
+        "per_seed_balanced_accuracy_mean": [
+          0.7374113475177305
+        ],
+        "seed_variation_roc_auc_std": 0.0,
+        "seed_variation_balanced_accuracy_std": 0.0,
+        "seed_range_roc_auc": [
+          0.9299202127659575,
+          0.9299202127659575
+        ],
+        "selected_epochs": [
+          1,
+          1,
+          2,
+          8,
+          9
+        ],
+        "budget_binding_runs": 0
+      },
+      {
+        "context_factor": 2.0,
+        "seeds": [
+          20240517
+        ],
+        "n_runs": 5,
+        "cv_roc_auc_mean": 0.9067745271867611,
+        "cv_roc_auc_std": 0.04328166354561356,
+        "cv_balanced_accuracy_mean": 0.7394060283687944,
+        "cv_balanced_accuracy_std": 0.06596519153036047,
+        "per_seed_roc_auc_mean": [
+          0.9067745271867611
+        ],
+        "per_seed_balanced_accuracy_mean": [
+          0.7394060283687944
+        ],
+        "seed_variation_roc_auc_std": 0.0,
+        "seed_variation_balanced_accuracy_std": 0.0,
+        "seed_range_roc_auc": [
+          0.9067745271867611,
+          0.9067745271867611
+        ],
+        "selected_epochs": [
+          1,
+          2,
+          2,
+          14,
+          15
+        ],
+        "budget_binding_runs": 1
+      },
+      {
+        "context_factor": 2.5,
+        "seeds": [
+          20240517
+        ],
+        "n_runs": 5,
+        "cv_roc_auc_mean": 0.9012632978723405,
+        "cv_roc_auc_std": 0.039642596069049206,
+        "cv_balanced_accuracy_mean": 0.7123226950354611,
+        "cv_balanced_accuracy_std": 0.08045707299729457,
+        "per_seed_roc_auc_mean": [
+          0.9012632978723405
+        ],
+        "per_seed_balanced_accuracy_mean": [
+          0.7123226950354611
+        ],
+        "seed_variation_roc_auc_std": 0.0,
+        "seed_variation_balanced_accuracy_std": 0.0,
+        "seed_range_roc_auc": [
+          0.9012632978723405,
+          0.9012632978723405
+        ],
+        "selected_epochs": [
+          1,
+          2,
+          4,
+          6,
+          7
+        ],
+        "budget_binding_runs": 0
+      },
+      {
+        "context_factor": 2.8,
+        "seeds": [
+          20240517
+        ],
+        "n_runs": 5,
+        "cv_roc_auc_mean": 0.8999852245862885,
+        "cv_roc_auc_std": 0.02553735462488173,
+        "cv_balanced_accuracy_mean": 0.6999113475177304,
+        "cv_balanced_accuracy_std": 0.061021474785857066,
+        "per_seed_roc_auc_mean": [
+          0.8999852245862885
+        ],
+        "per_seed_balanced_accuracy_mean": [
+          0.6999113475177304
+        ],
+        "seed_variation_roc_auc_std": 0.0,
+        "seed_variation_balanced_accuracy_std": 0.0,
+        "seed_range_roc_auc": [
+          0.8999852245862885,
+          0.8999852245862885
+        ],
+        "selected_epochs": [
+          5,
+          5,
+          6,
+          7,
+          14
+        ],
+        "budget_binding_runs": 0
+      }
+    ],
+    "leader_by_raw_score": 1.25,
+    "tie_tolerance": 0.005,
+    "tied_with_leader": [
+      1.25
+    ],
+    "selected_context_factor": 1.25,
+    "selected_by_tie_break": false,
+    "phase23_reference_factor": 2.8,
+    "selection_seed": 20240517,
+    "equal_footing": "every candidate contributed 5 folds at seed 20240517; no candidate had more compute than another",
+    "frozen_by": "Amendment 1, recorded before the seed-extension cells existed",
+    "unbalanced_recomputation_not_the_decision": {
+      "what_it_is": "select_roi re-run over every cell on disk, where 1.25 and 2.8 carry three seeds and the other four carry one",
+      "would_have_selected": 1.75,
+      "why_it_does_not_govern": "it is not an equal-footing comparison, and Amendment 1 froze the ROI choice on the seed every candidate ran before these cells existed. Re-selecting on it would be choosing the ROI after seeing which candidates happened to receive more compute",
+      "per_factor": [
+        {
+          "context_factor": 1.25,
+          "seeds": [
+            20240517,
+            20240518,
+            20240519
+          ],
+          "n_runs": 15,
+          "cv_roc_auc_mean": 0.9310308313632781,
+          "cv_roc_auc_std": 0.03235421699016213,
+          "cv_balanced_accuracy_mean": 0.767789598108747,
+          "cv_balanced_accuracy_std": 0.06636638877540108,
+          "per_seed_roc_auc_mean": [
+            0.9373817966903072,
+            0.9270537825059101,
+            0.928656914893617
+          ],
+          "per_seed_balanced_accuracy_mean": [
+            0.7810283687943262,
+            0.7849734042553191,
+            0.7373670212765957
+          ],
+          "seed_variation_roc_auc_std": 0.004538250676341641,
+          "seed_variation_balanced_accuracy_std": 0.02157221534023547,
+          "seed_range_roc_auc": [
+            0.9270537825059101,
+            0.9373817966903072
+          ],
+          "selected_epochs": [
+            1,
+            1,
+            1,
+            1,
+            2,
+            2,
+            3,
+            3,
+            3,
+            3,
+            3,
+            4,
+            4,
+            5,
+            5
+          ],
+          "budget_binding_runs": 0
+        },
+        {
+          "context_factor": 1.5,
+          "seeds": [
+            20240517
+          ],
+          "n_runs": 5,
+          "cv_roc_auc_mean": 0.9304225768321513,
+          "cv_roc_auc_std": 0.03653283114327046,
+          "cv_balanced_accuracy_mean": 0.7477393617021276,
+          "cv_balanced_accuracy_std": 0.07184221256239164,
+          "per_seed_roc_auc_mean": [
+            0.9304225768321513
+          ],
+          "per_seed_balanced_accuracy_mean": [
+            0.7477393617021276
+          ],
+          "seed_variation_roc_auc_std": 0.0,
+          "seed_variation_balanced_accuracy_std": 0.0,
+          "seed_range_roc_auc": [
+            0.9304225768321513,
+            0.9304225768321513
+          ],
+          "selected_epochs": [
+            3,
+            3,
+            4,
+            6,
+            13
+          ],
+          "budget_binding_runs": 0
+        },
+        {
+          "context_factor": 1.75,
+          "seeds": [
+            20240517
+          ],
+          "n_runs": 5,
+          "cv_roc_auc_mean": 0.9299202127659575,
+          "cv_roc_auc_std": 0.026401760462833424,
+          "cv_balanced_accuracy_mean": 0.7374113475177305,
+          "cv_balanced_accuracy_std": 0.02128139721236594,
+          "per_seed_roc_auc_mean": [
+            0.9299202127659575
+          ],
+          "per_seed_balanced_accuracy_mean": [
+            0.7374113475177305
+          ],
+          "seed_variation_roc_auc_std": 0.0,
+          "seed_variation_balanced_accuracy_std": 0.0,
+          "seed_range_roc_auc": [
+            0.9299202127659575,
+            0.9299202127659575
+          ],
+          "selected_epochs": [
+            1,
+            1,
+            2,
+            8,
+            9
+          ],
+          "budget_binding_runs": 0
+        },
+        {
+          "context_factor": 2.0,
+          "seeds": [
+            20240517
+          ],
+          "n_runs": 5,
+          "cv_roc_auc_mean": 0.9067745271867611,
+          "cv_roc_auc_std": 0.04328166354561356,
+          "cv_balanced_accuracy_mean": 0.7394060283687944,
+          "cv_balanced_accuracy_std": 0.06596519153036047,
+          "per_seed_roc_auc_mean": [
+            0.9067745271867611
+          ],
+          "per_seed_balanced_accuracy_mean": [
+            0.7394060283687944
+          ],
+          "seed_variation_roc_auc_std": 0.0,
+          "seed_variation_balanced_accuracy_std": 0.0,
+          "seed_range_roc_auc": [
+            0.9067745271867611,
+            0.9067745271867611
+          ],
+          "selected_epochs": [
+            1,
+            2,
+            2,
+            14,
+            15
+          ],
+          "budget_binding_runs": 1
+        },
+        {
+          "context_factor": 2.5,
+          "seeds": [
+            20240517
+          ],
+          "n_runs": 5,
+          "cv_roc_auc_mean": 0.9012632978723405,
+          "cv_roc_auc_std": 0.039642596069049206,
+          "cv_balanced_accuracy_mean": 0.7123226950354611,
+          "cv_balanced_accuracy_std": 0.08045707299729457,
+          "per_seed_roc_auc_mean": [
+            0.9012632978723405
+          ],
+          "per_seed_balanced_accuracy_mean": [
+            0.7123226950354611
+          ],
+          "seed_variation_roc_auc_std": 0.0,
+          "seed_variation_balanced_accuracy_std": 0.0,
+          "seed_range_roc_auc": [
+            0.9012632978723405,
+            0.9012632978723405
+          ],
+          "selected_epochs": [
+            1,
+            2,
+            4,
+            6,
+            7
+          ],
+          "budget_binding_runs": 0
+        },
+        {
+          "context_factor": 2.8,
+          "seeds": [
+            20240517,
+            20240518,
+            20240519
+          ],
+          "n_runs": 15,
+          "cv_roc_auc_mean": 0.9032653664302601,
+          "cv_roc_auc_std": 0.04322393636344732,
+          "cv_balanced_accuracy_mean": 0.7401447990543736,
+          "cv_balanced_accuracy_std": 0.08993457764808097,
+          "per_seed_roc_auc_mean": [
+            0.8999852245862885,
+            0.9032136524822695,
+            0.9065972222222222
+          ],
+          "per_seed_balanced_accuracy_mean": [
+            0.6999113475177304,
+            0.762322695035461,
+            0.7582003546099291
+          ],
+          "seed_variation_roc_auc_std": 0.002699584404275432,
+          "seed_variation_balanced_accuracy_std": 0.028499080564812953,
+          "seed_range_roc_auc": [
+            0.8999852245862885,
+            0.9065972222222222
+          ],
+          "selected_epochs": [
+            2,
+            3,
+            3,
+            3,
+            3,
+            5,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            10,
+            10,
+            14
+          ],
+          "budget_binding_runs": 0
+        }
+      ]
+    }
+  },
+  "selected_context_factor": 1.25,
+  "stage_b_epoch": {
+    "rule": "median of the Stage A ROC-AUC-selected epochs for the selected ROI, rounded down on a .5 tie so the earlier epoch wins (pre-registration \u00a710)",
+    "context_factor": 1.25,
+    "stage_a_selected_epochs": [
+      1,
+      1,
+      2,
+      3,
+      4
+    ],
+    "median": 2.0,
+    "final_epochs": 2,
+    "decided_using": "Stage A train-only cross-validation; validation not used"
+  },
+  "stability": {
+    "1.25": {
+      "context_factor": 1.25,
+      "n_runs": 15,
+      "balanced_accuracy_epoch_std_mean": 0.03965239172559793,
+      "roc_auc_epoch_std_mean": 0.025951364949888218,
+      "balanced_accuracy_mean_abs_successive_change": 0.03089644545761567,
+      "roc_auc_mean_abs_successive_change": 0.027032322976471915,
+      "roc_auc_is_steadier_by_std": true,
+      "roc_auc_is_steadier_by_successive_change": true,
+      "measured_on": "Stage A train-only cross-validation histories"
+    },
+    "1.5": {
+      "context_factor": 1.5,
+      "n_runs": 5,
+      "balanced_accuracy_epoch_std_mean": 0.04078704905865965,
+      "roc_auc_epoch_std_mean": 0.025304233896290225,
+      "balanced_accuracy_mean_abs_successive_change": 0.04124556737588653,
+      "roc_auc_mean_abs_successive_change": 0.024368351063829785,
+      "roc_auc_is_steadier_by_std": true,
+      "roc_auc_is_steadier_by_successive_change": true,
+      "measured_on": "Stage A train-only cross-validation histories"
+    },
+    "1.75": {
+      "context_factor": 1.75,
+      "n_runs": 5,
+      "balanced_accuracy_epoch_std_mean": 0.04004234053167647,
+      "roc_auc_epoch_std_mean": 0.022111261615772166,
+      "balanced_accuracy_mean_abs_successive_change": 0.04507978723404256,
+      "roc_auc_mean_abs_successive_change": 0.02522690813914217,
+      "roc_auc_is_steadier_by_std": true,
+      "roc_auc_is_steadier_by_successive_change": true,
+      "measured_on": "Stage A train-only cross-validation histories"
+    },
+    "2.0": {
+      "context_factor": 2.0,
+      "n_runs": 5,
+      "balanced_accuracy_epoch_std_mean": 0.03992545075285335,
+      "roc_auc_epoch_std_mean": 0.025643487756851567,
+      "balanced_accuracy_mean_abs_successive_change": 0.04790400202634244,
+      "roc_auc_mean_abs_successive_change": 0.027060642519419115,
+      "roc_auc_is_steadier_by_std": true,
+      "roc_auc_is_steadier_by_successive_change": true,
+      "measured_on": "Stage A train-only cross-validation histories"
+    },
+    "2.5": {
+      "context_factor": 2.5,
+      "n_runs": 5,
+      "balanced_accuracy_epoch_std_mean": 0.030412175179718483,
+      "roc_auc_epoch_std_mean": 0.0307158232411776,
+      "balanced_accuracy_mean_abs_successive_change": 0.02399316109422493,
+      "roc_auc_mean_abs_successive_change": 0.02915611279972983,
+      "roc_auc_is_steadier_by_std": false,
+      "roc_auc_is_steadier_by_successive_change": false,
+      "measured_on": "Stage A train-only cross-validation histories"
+    },
+    "2.8": {
+      "context_factor": 2.8,
+      "n_runs": 15,
+      "balanced_accuracy_epoch_std_mean": 0.03816366401583117,
+      "roc_auc_epoch_std_mean": 0.0249762621344499,
+      "balanced_accuracy_mean_abs_successive_change": 0.034357058426207364,
+      "roc_auc_mean_abs_successive_change": 0.026580617471574915,
+      "roc_auc_is_steadier_by_std": true,
+      "roc_auc_is_steadier_by_successive_change": true,
+      "measured_on": "Stage A train-only cross-validation histories"
+    }
+  },
+  "manifest_hash": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+  "generated_utc": "2026-09-30T16:59:55.609593+00:00"
+}

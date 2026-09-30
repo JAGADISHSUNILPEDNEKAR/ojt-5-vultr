@@ -1,0 +1,283 @@
+{
+  "generated_utc": "2026-09-30T17:04:04.523582+00:00",
+  "phase": "24",
+  "experiment": "grade_resnet18_roi_v2",
+  "git_commit": "253f8c55344654b1242f018be400d12c0f723383",
+  "manifest": "docs/grade_manifest.csv",
+  "manifest_hash": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+  "preregistration": "docs/grade_resnet18_roi_v2_preregistration.md",
+  "amendment": "Amendment 1 \u2014 \u00a710 computational-cost clause invoked",
+  "task": {
+    "type": "binary",
+    "positive": "WHO CNS 2021 grade 4",
+    "negative": "WHO CNS 2021 grade 2 or 3",
+    "three_class_model": false,
+    "idh_as_target": false,
+    "grade4_equals_glioblastoma": false
+  },
+  "splits": {
+    "unit": "patient",
+    "train": 298,
+    "val": 99,
+    "test": 98,
+    "test_access": "none; frozen and never opened",
+    "followup_studies_excluded": true
+  },
+  "seeds": {
+    "all": [
+      20240517,
+      20240518,
+      20240519
+    ],
+    "selection_seed": 20240517,
+    "bootstrap_seed": 20240517
+  },
+  "roi": {
+    "context_factors_preregistered": [
+      1.25,
+      1.5,
+      1.75,
+      2.0,
+      2.5,
+      2.8
+    ],
+    "selected_context_factor": 1.25,
+    "input_size": 128,
+    "max_slices_per_study": 20,
+    "box_mode": "volume",
+    "geometry_source": "training/grade/preprocess.py imported unchanged",
+    "mask_rule": "segmentation > 0 (binary whole tumour)",
+    "mri_interpolation": "bilinear",
+    "mask_interpolation": "nearest, re-binarised at 0.5",
+    "cache_geometry_summary": {
+      "cf_1p25": {
+        "context_factor": 1.25,
+        "studies": 397,
+        "slices": 7923,
+        "roi_tumour_fraction_mean": 0.13651415892179952,
+        "box_side_median": 101.0
+      },
+      "cf_2p8": {
+        "context_factor": 2.8,
+        "studies": 397,
+        "slices": 7923,
+        "roi_tumour_fraction_mean": 0.030908547843259852,
+        "box_side_median": 227.0
+      }
+    }
+  },
+  "slice_selection": "axial slices with >=32 tumour voxels, at most 20, evenly spaced through the qualifying set, sorted",
+  "aggregation": {
+    "rule": "arithmetic mean of sigmoid probabilities over valid slices (mean)",
+    "diagnostics_only": [
+      "median",
+      "max"
+    ],
+    "threshold": 0.5
+  },
+  "architecture": {
+    "architecture": "torchvision resnet18",
+    "in_channels": 4,
+    "input_channel_order": [
+      "t1c",
+      "flair",
+      "t2",
+      "mask"
+    ],
+    "initialisation": "ImageNet IMAGENET1K_V1, conv1 adapted to 4 channels",
+    "trainable_scope": "conv1_bn1_layer4_fc",
+    "head": "Linear(512,1) -> BCEWithLogitsLoss -> sigmoid",
+    "conv1_adaptation": {
+      "pretrained_stem_shape": [
+        64,
+        3,
+        7,
+        7
+      ],
+      "adapted_stem_shape": [
+        64,
+        4,
+        7,
+        7
+      ],
+      "channel_mapping": {
+        "0_t1c": "ImageNet R",
+        "1_flair": "ImageNet G",
+        "2_t2": "ImageNet B",
+        "3_mask": "mean of the three pretrained RGB kernels"
+      },
+      "rescale": "3/4",
+      "rescale_reason": "bn1's pretrained running statistics were estimated under three channels; the rescale keeps the magnitude entering bn1 unchanged",
+      "modality_discarded": null,
+      "modality_duplicated": null,
+      "note": "T1 is cached as channel 4 of the ROI cache and is not an input; that is the task specification, not a dropped modality"
+    },
+    "not_an_input": [
+      "has_enhancing",
+      "has_necrosis",
+      "has_edema",
+      "raw label 1",
+      "raw label 2",
+      "raw label 4",
+      "per-compartment masks",
+      "Phase 22 scalar features",
+      "t1"
+    ]
+  },
+  "optimisation": {
+    "optimizer": "AdamW",
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "weight_decay": 0.0001,
+    "batch_size": 32,
+    "grad_clip_norm": 1.0,
+    "loss": "BCEWithLogitsLoss(pos_weight = n_neg_train_slices / n_pos_train_slices)",
+    "scheduler": "CosineAnnealingLR(T_max=EPOCH_BUDGET, eta_min=0)",
+    "epoch_budget": 15,
+    "early_stopping": "none; the full budget is always run and the checkpoint is chosen by roc_auc over all epochs (pre-registration \u00a78)",
+    "learning_rate": 0.0003,
+    "epoch_budget_stage_a": 15
+  },
+  "augmentation": {
+    "applied_to": "training portion only; evaluation deterministic",
+    "rotation_degrees": [
+      -10.0,
+      10.0
+    ],
+    "translation_fraction": [
+      -0.08,
+      0.08
+    ],
+    "scale": [
+      0.9,
+      1.1
+    ],
+    "intensity_gain": [
+      0.95,
+      1.05
+    ],
+    "intensity_offset": [
+      -0.05,
+      0.05
+    ],
+    "intensity_applied_to": "MRI channels only (0,1,2)",
+    "rng": "numpy default_rng seeded by (seed, epoch, slice index)"
+  },
+  "checkpoint_selection": {
+    "metric": "roc_auc",
+    "scope": "the fold's own held-out portion, inside the 298 training patients",
+    "ties": "earlier epoch",
+    "external_validation_used": false,
+    "stage_b_rule": "median of Stage A selected epochs, rounded down on a .5 tie"
+  },
+  "cross_validation": {
+    "folds": 5,
+    "stratified_on": "binary_grade",
+    "channel_statistics": "refitted on each fold's fitting portion only"
+  },
+  "stage_c_conditions": {
+    "1.25": {
+      "role": "selected",
+      "final_epochs": 2,
+      "schedule_epochs": 15,
+      "channel_statistics": {
+        "fitted_on": "train",
+        "n_train_patients": 298,
+        "n_pixels_per_channel": 97370112,
+        "channels": [
+          "t1c",
+          "flair",
+          "t2"
+        ],
+        "mean": [
+          0.3530647028857311,
+          0.3708812392174047,
+          0.26820779790187016
+        ],
+        "std": [
+          0.273757624936069,
+          0.29680104264063756,
+          0.2369994782777567
+        ],
+        "mask_channel": {
+          "index": 3,
+          "standardised": false,
+          "reason": "the mask is a binary label, not an intensity; standardising it would map 'no tumour' to a nonzero value"
+        }
+      },
+      "checkpoints": [
+        "cf_1p25_seed20240517.pth",
+        "cf_1p25_seed20240518.pth",
+        "cf_1p25_seed20240519.pth"
+      ]
+    },
+    "2.8": {
+      "role": "phase23_reference",
+      "final_epochs": 6,
+      "schedule_epochs": 15,
+      "channel_statistics": {
+        "fitted_on": "train",
+        "n_train_patients": 298,
+        "n_pixels_per_channel": 97370112,
+        "channels": [
+          "t1c",
+          "flair",
+          "t2"
+        ],
+        "mean": [
+          0.20031558577379746,
+          0.1869066053682852,
+          0.13525467418058829
+        ],
+        "std": [
+          0.2924258807258861,
+          0.28158915106703,
+          0.21604194848660288
+        ],
+        "mask_channel": {
+          "index": 3,
+          "standardised": false,
+          "reason": "the mask is a binary label, not an intensity; standardising it would map 'no tumour' to a nonzero value"
+        }
+      },
+      "checkpoints": [
+        "cf_2p8_seed20240517.pth",
+        "cf_2p8_seed20240518.pth",
+        "cf_2p8_seed20240519.pth"
+      ]
+    }
+  },
+  "selected_epochs_per_condition": {
+    "1.25": 2,
+    "2.8": 6
+  },
+  "confidence_intervals": {
+    "bootstrap_samples": 2000,
+    "bootstrap_seed": 20240517,
+    "resampling_unit": "patient",
+    "proportions": "Wilson score 95%"
+  },
+  "software_versions": {
+    "python": "3.14.4",
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "numpy": "2.5.3",
+    "torch": "2.14.0",
+    "torchvision": "0.29.0",
+    "cuda": null,
+    "cuda_available": false,
+    "mps_available": true
+  },
+  "device": "mps",
+  "determinism_caveat": "Apple MPS kernels are not guaranteed bit-reproducible, so a re-run may differ in the last decimals. Fold assignment, slice order, patient selection and augmentation draws are exactly reproducible.",
+  "production": {
+    "backend": "unchanged",
+    "frontend": "unchanged",
+    "segmentation": "unchanged",
+    "tumour_type_classifier": "unchanged",
+    "who_grade": "not_implemented",
+    "research_checkpoint_exposed": false
+  },
+  "output_dir": "/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_resnet18_roi_v2"
+}

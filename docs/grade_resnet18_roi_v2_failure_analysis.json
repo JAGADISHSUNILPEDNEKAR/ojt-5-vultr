@@ -1,0 +1,1959 @@
+{
+  "performed_after": "the Stage C evaluation was frozen",
+  "used_for_tuning": false,
+  "groups": {
+    "true_positive": {
+      "n": 77,
+      "patient_ids": [
+        "UCSF-PDGM-P0008",
+        "UCSF-PDGM-P0020",
+        "UCSF-PDGM-P0025",
+        "UCSF-PDGM-P0026",
+        "UCSF-PDGM-P0034",
+        "UCSF-PDGM-P0043",
+        "UCSF-PDGM-P0047",
+        "UCSF-PDGM-P0048",
+        "UCSF-PDGM-P0072",
+        "UCSF-PDGM-P0076",
+        "UCSF-PDGM-P0078",
+        "UCSF-PDGM-P0086",
+        "UCSF-PDGM-P0088",
+        "UCSF-PDGM-P0106",
+        "UCSF-PDGM-P0108",
+        "UCSF-PDGM-P0118",
+        "UCSF-PDGM-P0123",
+        "UCSF-PDGM-P0124",
+        "UCSF-PDGM-P0137",
+        "UCSF-PDGM-P0142",
+        "UCSF-PDGM-P0149",
+        "UCSF-PDGM-P0150",
+        "UCSF-PDGM-P0161",
+        "UCSF-PDGM-P0162",
+        "UCSF-PDGM-P0163",
+        "UCSF-PDGM-P0168",
+        "UCSF-PDGM-P0184",
+        "UCSF-PDGM-P0186",
+        "UCSF-PDGM-P0187",
+        "UCSF-PDGM-P0189",
+        "UCSF-PDGM-P0193",
+        "UCSF-PDGM-P0195",
+        "UCSF-PDGM-P0197",
+        "UCSF-PDGM-P0202",
+        "UCSF-PDGM-P0209",
+        "UCSF-PDGM-P0227",
+        "UCSF-PDGM-P0279",
+        "UCSF-PDGM-P0297",
+        "UCSF-PDGM-P0309",
+        "UCSF-PDGM-P0310",
+        "UCSF-PDGM-P0312",
+        "UCSF-PDGM-P0324",
+        "UCSF-PDGM-P0336",
+        "UCSF-PDGM-P0341",
+        "UCSF-PDGM-P0342",
+        "UCSF-PDGM-P0348",
+        "UCSF-PDGM-P0350",
+        "UCSF-PDGM-P0358",
+        "UCSF-PDGM-P0368",
+        "UCSF-PDGM-P0370",
+        "UCSF-PDGM-P0387",
+        "UCSF-PDGM-P0397",
+        "UCSF-PDGM-P0399",
+        "UCSF-PDGM-P0400",
+        "UCSF-PDGM-P0410",
+        "UCSF-PDGM-P0420",
+        "UCSF-PDGM-P0423",
+        "UCSF-PDGM-P0424",
+        "UCSF-PDGM-P0425",
+        "UCSF-PDGM-P0426",
+        "UCSF-PDGM-P0427",
+        "UCSF-PDGM-P0429",
+        "UCSF-PDGM-P0431",
+        "UCSF-PDGM-P0434",
+        "UCSF-PDGM-P0447",
+        "UCSF-PDGM-P0471",
+        "UCSF-PDGM-P0488",
+        "UCSF-PDGM-P0493",
+        "UCSF-PDGM-P0495",
+        "UCSF-PDGM-P0498",
+        "UCSF-PDGM-P0502",
+        "UCSF-PDGM-P0506",
+        "UCSF-PDGM-P0508",
+        "UCSF-PDGM-P0519",
+        "UCSF-PDGM-P0520",
+        "UCSF-PDGM-P0533",
+        "UCSF-PDGM-P0538"
+      ],
+      "median_tumour_voxels": 76259.0,
+      "median_roi_tumour_fraction": 0.131121826171875,
+      "median_n_slices": 20.0,
+      "median_probability": 0.9544701625903448,
+      "median_confidence": 0.9089403251806896,
+      "original_who_grades": [
+        4
+      ],
+      "exposure": {
+        "exposed": 53,
+        "unexposed": 24
+      }
+    },
+    "true_negative": {
+      "n": 11,
+      "patient_ids": [
+        "UCSF-PDGM-P0232",
+        "UCSF-PDGM-P0239",
+        "UCSF-PDGM-P0252",
+        "UCSF-PDGM-P0266",
+        "UCSF-PDGM-P0269",
+        "UCSF-PDGM-P0305",
+        "UCSF-PDGM-P0473",
+        "UCSF-PDGM-P0474",
+        "UCSF-PDGM-P0489",
+        "UCSF-PDGM-P0500",
+        "UCSF-PDGM-P0535"
+      ],
+      "median_tumour_voxels": 26009.0,
+      "median_roi_tumour_fraction": 0.2037200927734375,
+      "median_n_slices": 20.0,
+      "median_probability": 0.19280516682677748,
+      "median_confidence": 0.614389666346445,
+      "original_who_grades": [
+        2,
+        3
+      ],
+      "exposure": {
+        "unexposed": 11
+      }
+    },
+    "false_positive": {
+      "n": 9,
+      "patient_ids": [
+        "UCSF-PDGM-P0249",
+        "UCSF-PDGM-P0258",
+        "UCSF-PDGM-P0268",
+        "UCSF-PDGM-P0282",
+        "UCSF-PDGM-P0307",
+        "UCSF-PDGM-P0331",
+        "UCSF-PDGM-P0351",
+        "UCSF-PDGM-P0456",
+        "UCSF-PDGM-P0485"
+      ],
+      "median_tumour_voxels": 43872.0,
+      "median_roi_tumour_fraction": 0.107135009765625,
+      "median_n_slices": 20.0,
+      "median_probability": 0.6708127021789551,
+      "median_confidence": 0.3416254043579101,
+      "original_who_grades": [
+        2,
+        3
+      ],
+      "exposure": {
+        "unexposed": 9
+      }
+    },
+    "false_negative": {
+      "n": 2,
+      "patient_ids": [
+        "UCSF-PDGM-P0345",
+        "UCSF-PDGM-P0407"
+      ],
+      "median_tumour_voxels": 47881.5,
+      "median_roi_tumour_fraction": 0.14972991943359376,
+      "median_n_slices": 20.0,
+      "median_probability": 0.38258675758503763,
+      "median_confidence": 0.23482648482992474,
+      "original_who_grades": [
+        4
+      ],
+      "exposure": {
+        "exposed": 1,
+        "unexposed": 1
+      }
+    }
+  },
+  "per_patient": [
+    {
+      "patient_id": "UCSF-PDGM-P0008",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9958966652552288,
+      "confidence": 0.9917933305104576,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 168611,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.131121826171875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.37491193413734436,
+        "flair": 0.7690582871437073,
+        "t2": 0.4966854155063629
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0020",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9900346636772156,
+      "confidence": 0.9800693273544312,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 88373,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1244293212890625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5034536719322205,
+        "flair": 0.8168876767158508,
+        "t2": 0.4423731565475464
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0025",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9971056232849757,
+      "confidence": 0.9942112465699513,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 162400,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.206787109375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.3930712640285492,
+        "flair": 0.8005438446998596,
+        "t2": 0.6357300281524658
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0026",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9804720190664132,
+      "confidence": 0.9609440381328265,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 66552,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1507781982421875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5020267963409424,
+        "flair": 0.8028899431228638,
+        "t2": 0.4412466883659363
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0034",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9809831177194913,
+      "confidence": 0.9619662354389826,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 125245,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.227386474609375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.3806680142879486,
+        "flair": 0.7335318922996521,
+        "t2": 0.6032886505126953
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0043",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9997137357791265,
+      "confidence": 0.999427471558253,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 27410,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.164239501953125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.46237674355506897,
+        "flair": 0.6727074980735779,
+        "t2": 0.46373653411865234
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0047",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9364420195420583,
+      "confidence": 0.8728840390841166,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 41336,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.15875244140625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5357906222343445,
+        "flair": 0.7470425367355347,
+        "t2": 0.4018077552318573
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0048",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9971666793028513,
+      "confidence": 0.9943333586057026,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 71556,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.110516357421875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5937092304229736,
+        "flair": 0.7158916592597961,
+        "t2": 0.32001370191574097
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0072",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9874778111775716,
+      "confidence": 0.9749556223551432,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 63623,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.16484375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5796554088592529,
+        "flair": 0.6342524886131287,
+        "t2": 0.3910437226295471
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0076",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9870829264322918,
+      "confidence": 0.9741658528645836,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 94014,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1340423583984375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5210203528404236,
+        "flair": 0.6494289636611938,
+        "t2": 0.5630956888198853
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0078",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.8842941850423812,
+      "confidence": 0.7685883700847624,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 51843,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.208087158203125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4220140278339386,
+        "flair": 0.7825824022293091,
+        "t2": 0.4816395044326782
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0086",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9990344981352489,
+      "confidence": 0.9980689962704978,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 35086,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1110687255859375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5637532472610474,
+        "flair": 0.8076477646827698,
+        "t2": 0.4576338529586792
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0088",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.7302635382628068,
+      "confidence": 0.46052707652561353,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 18462,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.2334564208984375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.581421434879303,
+        "flair": 0.8392727971076965,
+        "t2": 0.4968554675579071
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0106",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.8898589556415875,
+      "confidence": 0.7797179112831749,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 38358,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1292724609375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5772770643234253,
+        "flair": 0.799919605255127,
+        "t2": 0.30997541546821594
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0108",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.579603893434008,
+      "confidence": 0.15920778686801595,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 163810,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1258544921875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.3899705708026886,
+        "flair": 0.8097016215324402,
+        "t2": 0.5207343101501465
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0118",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9926287124554317,
+      "confidence": 0.9852574249108634,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 83944,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.096917724609375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.39992064237594604,
+        "flair": 0.7100490927696228,
+        "t2": 0.4400394558906555
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0123",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9773555104931195,
+      "confidence": 0.9547110209862391,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 205647,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.163311767578125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.31578725576400757,
+        "flair": 0.8380295634269714,
+        "t2": 0.5904545187950134
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0124",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.5130194823568065,
+      "confidence": 0.026038964713613,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 8224,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.231829833984375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4653985798358917,
+        "flair": 0.6547802090644836,
+        "t2": 0.47174105048179626
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0137",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.97246566315492,
+      "confidence": 0.94493132630984,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 99834,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.235516357421875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.34301337599754333,
+        "flair": 0.7064803242683411,
+        "t2": 0.520041823387146
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0142",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9848977019389471,
+      "confidence": 0.9697954038778942,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 150699,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.133221435546875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4576040804386139,
+        "flair": 0.7139424085617065,
+        "t2": 0.444135457277298
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0149",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.6884984402859118,
+      "confidence": 0.37699688057182357,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 12993,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.267169189453125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.7734352946281433,
+        "flair": 0.8097033500671387,
+        "t2": 0.32130178809165955
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0150",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9544701625903448,
+      "confidence": 0.9089403251806896,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 88284,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.156298828125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.35606327652931213,
+        "flair": 0.7536022663116455,
+        "t2": 0.6282996535301208
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0161",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.6685391658296188,
+      "confidence": 0.3370783316592376,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 158539,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.098187255859375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.6428080797195435,
+        "flair": 0.7279500365257263,
+        "t2": 0.44121861457824707
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0162",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.8438269332051277,
+      "confidence": 0.6876538664102554,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 120390,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1002655029296875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4840167164802551,
+        "flair": 0.7955078482627869,
+        "t2": 0.5995912551879883
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0163",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9023116201162339,
+      "confidence": 0.8046232402324678,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 81746,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.173602294921875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.42587947845458984,
+        "flair": 0.7642030715942383,
+        "t2": 0.44387274980545044
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0168",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.992026533683141,
+      "confidence": 0.984053067366282,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 76259,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.161358642578125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5346872210502625,
+        "flair": 0.701418399810791,
+        "t2": 0.5120300054550171
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0184",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9147633770480752,
+      "confidence": 0.8295267540961504,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 41030,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.179034423828125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5356534123420715,
+        "flair": 0.7769491076469421,
+        "t2": 0.5270466208457947
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0186",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9510336413979531,
+      "confidence": 0.9020672827959062,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 189258,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1680145263671875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4164358377456665,
+        "flair": 0.7329021096229553,
+        "t2": 0.514721155166626
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0187",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.884102597584327,
+      "confidence": 0.7682051951686539,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 194150,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1766998291015625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5480329990386963,
+        "flair": 0.7283247113227844,
+        "t2": 0.41788098216056824
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0189",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.973791488011678,
+      "confidence": 0.9475829760233561,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 30840,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.118109130859375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.498939573764801,
+        "flair": 0.8250278234481812,
+        "t2": 0.3508132994174957
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0193",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9952413608630498,
+      "confidence": 0.9904827217260996,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 55083,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.12398681640625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5512641668319702,
+        "flair": 0.7144082188606262,
+        "t2": 0.4661495089530945
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0195",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9962245593468347,
+      "confidence": 0.9924491186936695,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 100941,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0960662841796875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4593692421913147,
+        "flair": 0.7558584809303284,
+        "t2": 0.44400137662887573
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0197",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.8623951658606529,
+      "confidence": 0.7247903317213058,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 99920,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1144775390625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.46653664112091064,
+        "flair": 0.7669156193733215,
+        "t2": 0.49182063341140747
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0202",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9552031281093756,
+      "confidence": 0.9104062562187512,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 63558,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1007049560546875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4600938558578491,
+        "flair": 0.7833665013313293,
+        "t2": 0.47815707325935364
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0209",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9851817131042481,
+      "confidence": 0.9703634262084961,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 99302,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.14010009765625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4329417049884796,
+        "flair": 0.7520284056663513,
+        "t2": 0.6145643591880798
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0227",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9838151017824809,
+      "confidence": 0.9676302035649618,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 174309,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0995208740234375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5784580111503601,
+        "flair": 0.6519235372543335,
+        "t2": 0.3417849540710449
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0232",
+      "label": 0,
+      "prediction": 0,
+      "probability": 0.03329264744911408,
+      "confidence": 0.9334147051017718,
+      "outcome": "true_negative",
+      "original_who_grade": 2,
+      "tumour_voxels": 26009,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.2770751953125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5378879308700562,
+        "flair": 0.840358316898346,
+        "t2": 0.666240394115448
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0239",
+      "label": 0,
+      "prediction": 0,
+      "probability": 0.11771031924933291,
+      "confidence": 0.7645793615013342,
+      "outcome": "true_negative",
+      "original_who_grade": 2,
+      "tumour_voxels": 9337,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.201141357421875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5586735010147095,
+        "flair": 0.7625895142555237,
+        "t2": 0.40466704964637756
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0249",
+      "label": 0,
+      "prediction": 1,
+      "probability": 0.5654606523302694,
+      "confidence": 0.13092130466053886,
+      "outcome": "false_positive",
+      "original_who_grade": 3,
+      "tumour_voxels": 43872,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1424835205078125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4723832905292511,
+        "flair": 0.8242127299308777,
+        "t2": 0.38186633586883545
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0252",
+      "label": 0,
+      "prediction": 0,
+      "probability": 0.382568834603444,
+      "confidence": 0.23486233079311203,
+      "outcome": "true_negative",
+      "original_who_grade": 2,
+      "tumour_voxels": 15642,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.2235870361328125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.601293683052063,
+        "flair": 0.7956908345222473,
+        "t2": 0.7116317749023438
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0258",
+      "label": 0,
+      "prediction": 1,
+      "probability": 0.6708127021789551,
+      "confidence": 0.3416254043579101,
+      "outcome": "false_positive",
+      "original_who_grade": 2,
+      "tumour_voxels": 47570,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.201361083984375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5163390636444092,
+        "flair": 0.7413732409477234,
+        "t2": 0.5253162980079651
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0266",
+      "label": 0,
+      "prediction": 0,
+      "probability": 0.19280516682677748,
+      "confidence": 0.614389666346445,
+      "outcome": "true_negative",
+      "original_who_grade": 2,
+      "tumour_voxels": 76810,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.2323516845703125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.43065518140792847,
+        "flair": 0.842927873134613,
+        "t2": 0.5992264747619629
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0268",
+      "label": 0,
+      "prediction": 1,
+      "probability": 0.6939680467670163,
+      "confidence": 0.3879360935340326,
+      "outcome": "false_positive",
+      "original_who_grade": 3,
+      "tumour_voxels": 40973,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.107135009765625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.396952748298645,
+        "flair": 0.8346369862556458,
+        "t2": 0.46721312403678894
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0269",
+      "label": 0,
+      "prediction": 0,
+      "probability": 0.10931814493718169,
+      "confidence": 0.7813637101256367,
+      "outcome": "true_negative",
+      "original_who_grade": 2,
+      "tumour_voxels": 7008,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.2037200927734375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.6073015332221985,
+        "flair": 0.8571190237998962,
+        "t2": 0.7498823404312134
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0279",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.7551025526287655,
+      "confidence": 0.5102051052575309,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 35487,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.21119384765625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4513850212097168,
+        "flair": 0.8091267347335815,
+        "t2": 0.5210154056549072
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0282",
+      "label": 0,
+      "prediction": 1,
+      "probability": 0.7158037185203284,
+      "confidence": 0.43160743704065685,
+      "outcome": "false_positive",
+      "original_who_grade": 3,
+      "tumour_voxels": 69041,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.140911865234375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.44046851992607117,
+        "flair": 0.7701645493507385,
+        "t2": 0.639189600944519
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0297",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.994871818025907,
+      "confidence": 0.9897436360518139,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 168082,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0657958984375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5134214758872986,
+        "flair": 0.7869144082069397,
+        "t2": 0.5127789974212646
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0305",
+      "label": 0,
+      "prediction": 0,
+      "probability": 0.03256452243076637,
+      "confidence": 0.9348709551384673,
+      "outcome": "true_negative",
+      "original_who_grade": 2,
+      "tumour_voxels": 10056,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.2404083251953125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.3299644887447357,
+        "flair": 0.8137983083724976,
+        "t2": 0.6354553699493408
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0307",
+      "label": 0,
+      "prediction": 1,
+      "probability": 0.5555273112220069,
+      "confidence": 0.11105462244401387,
+      "outcome": "false_positive",
+      "original_who_grade": 2,
+      "tumour_voxels": 10406,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1010498046875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.415852814912796,
+        "flair": 0.7430286407470703,
+        "t2": 0.4806760549545288
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0309",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9406620653967064,
+      "confidence": 0.8813241307934128,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 98144,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.029388427734375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5596835613250732,
+        "flair": 0.6850775480270386,
+        "t2": 0.5390185713768005
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0310",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.8856569464008013,
+      "confidence": 0.7713138928016026,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 110073,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0855072021484375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4192163646221161,
+        "flair": 0.7218168377876282,
+        "t2": 0.45705875754356384
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0312",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.8939984103043873,
+      "confidence": 0.7879968206087746,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 14911,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1155975341796875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4619638919830322,
+        "flair": 0.7093414068222046,
+        "t2": 0.40631601214408875
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0324",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.6860746743157508,
+      "confidence": 0.3721493486315015,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 72702,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0982666015625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5378574728965759,
+        "flair": 0.8014767169952393,
+        "t2": 0.4839200973510742
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0331",
+      "label": 0,
+      "prediction": 1,
+      "probability": 0.7562095205221947,
+      "confidence": 0.5124190410443894,
+      "outcome": "false_positive",
+      "original_who_grade": 3,
+      "tumour_voxels": 135972,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.2027313232421875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.2684621810913086,
+        "flair": 0.746727466583252,
+        "t2": 0.5778558254241943
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0336",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9530098577340445,
+      "confidence": 0.9060197154680889,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 103154,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1748779296875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.3347197473049164,
+        "flair": 0.8005598187446594,
+        "t2": 0.6465793251991272
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0341",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.7047661015511646,
+      "confidence": 0.4095322031023292,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 12422,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.14732666015625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.42160066962242126,
+        "flair": 0.8318571448326111,
+        "t2": 0.3863179087638855
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0342",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9904588540395101,
+      "confidence": 0.9809177080790201,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 6046,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.03409423828125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5498372316360474,
+        "flair": 0.7894176244735718,
+        "t2": 0.40618276596069336
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0345",
+      "label": 1,
+      "prediction": 0,
+      "probability": 0.330781031078853,
+      "confidence": 0.33843793784229403,
+      "outcome": "false_negative",
+      "original_who_grade": 4,
+      "tumour_voxels": 11479,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1386749267578125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5771653652191162,
+        "flair": 0.7860044240951538,
+        "t2": 0.4899839758872986
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0348",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.8700542698303858,
+      "confidence": 0.7401085396607716,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 19434,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0215606689453125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.6271206736564636,
+        "flair": 0.8274790644645691,
+        "t2": 0.5703597664833069
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0350",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9642840870345633,
+      "confidence": 0.9285681740691265,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 66459,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.160516357421875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5275903344154358,
+        "flair": 0.691629946231842,
+        "t2": 0.4626905918121338
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0351",
+      "label": 0,
+      "prediction": 1,
+      "probability": 0.5562267739325761,
+      "confidence": 0.11245354786515227,
+      "outcome": "false_positive",
+      "original_who_grade": 2,
+      "tumour_voxels": 55305,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.098907470703125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.36672645807266235,
+        "flair": 0.8561094403266907,
+        "t2": 0.5665962100028992
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0358",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.988036639491717,
+      "confidence": 0.9760732789834341,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 160353,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1343505859375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.47387078404426575,
+        "flair": 0.6488781571388245,
+        "t2": 0.5658823251724243
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0368",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9935290356477102,
+      "confidence": 0.9870580712954204,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 16357,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0833404541015625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4860397279262543,
+        "flair": 0.7921616435050964,
+        "t2": 0.37670931220054626
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0370",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.8609108443061512,
+      "confidence": 0.7218216886123023,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 44711,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.09930419921875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.6021566390991211,
+        "flair": 0.7544719576835632,
+        "t2": 0.3999491035938263
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0387",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9943876812855402,
+      "confidence": 0.9887753625710805,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 24279,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.07213134765625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5710852742195129,
+        "flair": 0.6631612777709961,
+        "t2": 0.40252670645713806
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0397",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9747490505377452,
+      "confidence": 0.9494981010754904,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 50717,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.11512451171875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4983747601509094,
+        "flair": 0.7669490575790405,
+        "t2": 0.4592464566230774
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0399",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9007016149659952,
+      "confidence": 0.8014032299319904,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 135375,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0930023193359375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4846680164337158,
+        "flair": 0.749100387096405,
+        "t2": 0.5195220112800598
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0400",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9752853651841482,
+      "confidence": 0.9505707303682964,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 69487,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.15277099609375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5715054273605347,
+        "flair": 0.7512395977973938,
+        "t2": 0.5427262783050537
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0407",
+      "label": 1,
+      "prediction": 0,
+      "probability": 0.4343924840912223,
+      "confidence": 0.13121503181755545,
+      "outcome": "false_negative",
+      "original_who_grade": 4,
+      "tumour_voxels": 84284,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.160784912109375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4170204997062683,
+        "flair": 0.774865448474884,
+        "t2": 0.5610131621360779
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0410",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9658955280979474,
+      "confidence": 0.9317910561958949,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 112161,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.161895751953125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5051805973052979,
+        "flair": 0.7629419565200806,
+        "t2": 0.5781070590019226
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0420",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.575774870517974,
+      "confidence": 0.1515497410359481,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 23709,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1881072998046875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5214309096336365,
+        "flair": 0.792984127998352,
+        "t2": 0.5970025658607483
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0423",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9280491883556049,
+      "confidence": 0.8560983767112098,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 76003,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0661041259765625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5094496607780457,
+        "flair": 0.720162570476532,
+        "t2": 0.49648675322532654
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0424",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9656212697426477,
+      "confidence": 0.9312425394852955,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 20108,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1383209228515625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.49512216448783875,
+        "flair": 0.7727506160736084,
+        "t2": 0.5513083338737488
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0425",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9082414659361046,
+      "confidence": 0.8164829318722091,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 71561,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1559326171875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4162765443325043,
+        "flair": 0.6922916769981384,
+        "t2": 0.4757227897644043
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0426",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9262668093045553,
+      "confidence": 0.8525336186091106,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 107636,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1807830810546875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4133875370025635,
+        "flair": 0.7576932311058044,
+        "t2": 0.44650760293006897
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0427",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.7022614339676996,
+      "confidence": 0.40452286793539916,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 125543,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0500823974609375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5503091812133789,
+        "flair": 0.81289142370224,
+        "t2": 0.40518516302108765
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0429",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.7843858502417183,
+      "confidence": 0.5687717004834365,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 44969,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.23482666015625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.37070178985595703,
+        "flair": 0.8402402400970459,
+        "t2": 0.5533314943313599
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0431",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.997999531030655,
+      "confidence": 0.99599906206131,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 108617,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.131805419921875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5545652508735657,
+        "flair": 0.7750461101531982,
+        "t2": 0.5348885655403137
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0434",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9556474725405376,
+      "confidence": 0.9112949450810752,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 75870,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1558807373046875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5197417140007019,
+        "flair": 0.7580527663230896,
+        "t2": 0.3022286891937256
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0447",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.8214697136854131,
+      "confidence": 0.6429394273708262,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 141411,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0563446044921875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4990110993385315,
+        "flair": 0.8001051545143127,
+        "t2": 0.484861820936203
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0456",
+      "label": 0,
+      "prediction": 1,
+      "probability": 0.52136184310851,
+      "confidence": 0.04272368621701994,
+      "outcome": "false_positive",
+      "original_who_grade": 2,
+      "tumour_voxels": 24057,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0980926513671875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.49022969603538513,
+        "flair": 0.7433379888534546,
+        "t2": 0.4809812903404236
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0471",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.5564532274069885,
+      "confidence": 0.1129064548139771,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 154712,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.06968994140625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.7122361660003662,
+        "flair": 0.7706843614578247,
+        "t2": 0.29931706190109253
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0473",
+      "label": 0,
+      "prediction": 0,
+      "probability": 0.3320392485332074,
+      "confidence": 0.33592150293358525,
+      "outcome": "true_negative",
+      "original_who_grade": 3,
+      "tumour_voxels": 145196,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.17833251953125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.38185232877731323,
+        "flair": 0.8158867359161377,
+        "t2": 0.5652515292167664
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0474",
+      "label": 0,
+      "prediction": 0,
+      "probability": 0.49105419709036746,
+      "confidence": 0.017891605819265077,
+      "outcome": "true_negative",
+      "original_who_grade": 3,
+      "tumour_voxels": 84176,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.06119384765625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4729035496711731,
+        "flair": 0.7633900046348572,
+        "t2": 0.5668855905532837
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0485",
+      "label": 0,
+      "prediction": 1,
+      "probability": 0.843527990579605,
+      "confidence": 0.6870559811592101,
+      "outcome": "false_positive",
+      "original_who_grade": 2,
+      "tumour_voxels": 32122,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.09200439453125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.35877737402915955,
+        "flair": 0.8306313753128052,
+        "t2": 0.47859853506088257
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0488",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.980139125386874,
+      "confidence": 0.960278250773748,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 125195,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.12005615234375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5509549379348755,
+        "flair": 0.7525812983512878,
+        "t2": 0.5210590958595276
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0489",
+      "label": 0,
+      "prediction": 0,
+      "probability": 0.4903934265486896,
+      "confidence": 0.01921314690262077,
+      "outcome": "true_negative",
+      "original_who_grade": 3,
+      "tumour_voxels": 197152,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.152154541015625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5276708006858826,
+        "flair": 0.8171085715293884,
+        "t2": 0.6102330684661865
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0493",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9670239066084226,
+      "confidence": 0.9340478132168453,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 183583,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1424285888671875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.3860294222831726,
+        "flair": 0.805983304977417,
+        "t2": 0.5659224987030029
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0495",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.944616204748551,
+      "confidence": 0.889232409497102,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 11318,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.062530517578125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.6219077110290527,
+        "flair": 0.833034098148346,
+        "t2": 0.24645277857780457
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0498",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9663264085849126,
+      "confidence": 0.9326528171698252,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 109939,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1158416748046875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.46709540486335754,
+        "flair": 0.7372578382492065,
+        "t2": 0.5234404802322388
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0500",
+      "label": 0,
+      "prediction": 0,
+      "probability": 0.29354794141157375,
+      "confidence": 0.4129041171768525,
+      "outcome": "true_negative",
+      "original_who_grade": 3,
+      "tumour_voxels": 1605,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.05638427734375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.6543179154396057,
+        "flair": 0.8124611973762512,
+        "t2": 0.25225189328193665
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0502",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9905364871025085,
+      "confidence": 0.981072974205017,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 57774,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1947265625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.32901111245155334,
+        "flair": 0.7419924736022949,
+        "t2": 0.5564655661582947
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0506",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9754425843556721,
+      "confidence": 0.9508851687113442,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 48142,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0618743896484375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.4707767367362976,
+        "flair": 0.7342528700828552,
+        "t2": 0.2974707782268524
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0508",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9190988456209501,
+      "confidence": 0.8381976912419002,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 117018,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0863494873046875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.47573307156562805,
+        "flair": 0.7264549732208252,
+        "t2": 0.5428202748298645
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0519",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.919402663037181,
+      "confidence": 0.838805326074362,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 19189,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.1276702880859375,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5648720264434814,
+        "flair": 0.7189682126045227,
+        "t2": 0.5139644742012024
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0520",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.8867996615668138,
+      "confidence": 0.7735993231336276,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 145081,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.08814697265625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.48762333393096924,
+        "flair": 0.7549743056297302,
+        "t2": 0.49399682879447937
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0533",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.9061506789177657,
+      "confidence": 0.8123013578355314,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 181575,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.0997344970703125,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5457395911216736,
+        "flair": 0.7067064046859741,
+        "t2": 0.4905364513397217
+      },
+      "segmentation_exposure_status": "exposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0535",
+      "label": 0,
+      "prediction": 0,
+      "probability": 0.06298652941283459,
+      "confidence": 0.8740269411743309,
+      "outcome": "true_negative",
+      "original_who_grade": 3,
+      "tumour_voxels": 48362,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.2839752197265625,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5838655829429626,
+        "flair": 0.8036599159240723,
+        "t2": 0.7794092297554016
+      },
+      "segmentation_exposure_status": "unexposed"
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0538",
+      "label": 1,
+      "prediction": 1,
+      "probability": 0.8498057767748833,
+      "confidence": 0.6996115535497667,
+      "outcome": "true_positive",
+      "original_who_grade": 4,
+      "tumour_voxels": 43251,
+      "n_cached_slices": 20,
+      "roi_tumour_fraction": 0.137713623046875,
+      "mean_intensity_inside_mask": {
+        "t1c": 0.5077215433120728,
+        "flair": 0.7848300933837891,
+        "t2": 0.4105508625507355
+      },
+      "segmentation_exposure_status": "unexposed"
+    }
+  ],
+  "dropped_slices": [],
+  "note": "descriptive only. Any hypothesis suggested here is recorded as a Phase 25 proposal and is not acted on in this phase (pre-registration \u00a717)"
+}

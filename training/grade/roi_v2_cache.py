@@ -249,6 +249,22 @@ def build_one_factor(
             f"cf={context_factor}: {len(failures)} studies failed: {failures[:5]}"
         )
 
+    # Splits are built in separate passes (train first, val only once the Stage C
+    # conditions are known), so a later pass must not erase the earlier pass's
+    # provenance. Entries for studies this pass did not touch are carried over;
+    # entries it did rebuild are replaced by the fresh ones.
+    manifest_path = factor_dir / "cache_manifest.json"
+    carried: list[dict] = []
+    if manifest_path.is_file():
+        previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+        rebuilt = {entry["study_id"] for entry in written}
+        carried = [
+            entry
+            for entry in previous.get("studies", [])
+            if entry["study_id"] not in rebuilt
+        ]
+    written = sorted(written + carried, key=lambda e: e["study_id"])
+
     sides = [e["box_side"] for e in written if e["box_side"]]
     fractions = [e["roi_tumour_fraction_mean"] for e in written]
     manifest = {
@@ -298,7 +314,7 @@ def build_one_factor(
         "failures": failures,
         "studies": written,
     }
-    (factor_dir / "cache_manifest.json").write_text(
+    manifest_path.write_text(
         json.dumps(manifest, indent=2, sort_keys=False) + "\n", encoding="utf-8"
     )
     return manifest
@@ -377,25 +393,34 @@ def main() -> int:
         }
         print(f"  done: {built[factor_directory_name(context_factor)]}", flush=True)
 
+    index_path = args.out_dir / "roi_cache_index.json"
+    previous_index = (
+        json.loads(index_path.read_text(encoding="utf-8"))
+        if index_path.is_file()
+        else {}
+    )
     index = {
         "generated_utc": dt.datetime.now(dt.UTC).isoformat(),
         "phase": "24",
         "manifest_hash": manifest_hash,
-        "splits_written": sorted(by_split),
+        "splits_written": sorted(
+            set(by_split) | set(previous_index.get("splits_written", []))
+        ),
         "test_split_written": False,
         "context_factors_preregistered": list(CONTEXT_FACTORS),
-        "context_factors_built": list(args.context_factors),
+        "context_factors_built": sorted(
+            set(args.context_factors)
+            | set(previous_index.get("context_factors_built", []))
+        ),
         "software_versions": {
             "python": platform.python_version(),
             "platform": platform.platform(),
             "numpy": np.__version__,
         },
-        "factors": built,
+        "factors": {**previous_index.get("factors", {}), **built},
     }
-    (args.out_dir / "roi_cache_index.json").write_text(
-        json.dumps(index, indent=2) + "\n", encoding="utf-8"
-    )
-    print("wrote", args.out_dir / "roi_cache_index.json")
+    index_path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+    print("wrote", index_path)
     return 0
 
 

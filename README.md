@@ -314,6 +314,14 @@ Tumour-type classification:
 | [`docs/grade_resnet18_training_history.json`](docs/grade_resnet18_training_history.json) | Machine-readable training history — per-epoch loss and patient-level validation metrics for all three configurations |
 | [`docs/grade_resnet18_calibration.json`](docs/grade_resnet18_calibration.json) | Machine-readable calibration — ECE, Brier, reliability bins, fitted temperature |
 | [`docs/grade_resnet18_failure_analysis.json`](docs/grade_resnet18_failure_analysis.json) | Machine-readable failure analysis — the 10 misclassified validation patients and the patterns examined |
+| [`docs/grade_resnet18_roi_v2_preregistration.md`](docs/grade_resnet18_roi_v2_preregistration.md) | **Phase 24 pre-registration** — six fixed ROI context factors, train-only ROI selection, ROC-AUC checkpoint rule, three seeds, and the two validation conditions, all fixed before the first training step; plus Amendment 1 recording the computational-cost fallback |
+| [`docs/grade_resnet18_roi_v2_results.md`](docs/grade_resnet18_roi_v2_results.md) | **Phase 24 ROI report** — the tighter ROI improved train-only CV monotonically across all six candidates, but validation balanced accuracy fell to 0.7623 once checkpoints were no longer chosen on the split being reported. Escalation criterion **not** met; outcome STATE C; no test-set performance was calculated |
+| [`docs/grade_resnet18_roi_v2_cv_results.json`](docs/grade_resnet18_roi_v2_cv_results.json) | Machine-readable Phase 24 Stage A — per factor, seed and fold, the selected epochs, the H2 stability comparison, and the unbalanced recomputation that is recorded but does not govern the ROI choice |
+| [`docs/grade_resnet18_roi_v2_metrics.json`](docs/grade_resnet18_roi_v2_metrics.json) | Machine-readable Phase 24 metrics — both validation conditions with intervals, seed spread, escalation decision, Phase 23 comparison and exposure breakdown |
+| [`docs/grade_resnet18_roi_v2_config.json`](docs/grade_resnet18_roi_v2_config.json) | Machine-readable Phase 24 config — seeds, ROI geometry per candidate, checkpoint rule, per-condition epoch counts, channel statistics, versions |
+| [`docs/grade_resnet18_roi_v2_training_history.json`](docs/grade_resnet18_roi_v2_training_history.json) | Machine-readable Phase 24 training history — per-epoch loss and fold-internal held-out metrics for all 50 Stage A runs, plus the Stage C loss curves |
+| [`docs/grade_resnet18_roi_v2_calibration.json`](docs/grade_resnet18_roi_v2_calibration.json) | Machine-readable Phase 24 calibration — the train-only inner-split procedure, fitted temperature, and why it cannot move a prediction at a fixed threshold |
+| [`docs/grade_resnet18_roi_v2_failure_analysis.json`](docs/grade_resnet18_roi_v2_failure_analysis.json) | Machine-readable Phase 24 failure analysis — per-patient outcomes, tumour volume, ROI tumour share, confidence and exposure, with the Phase 25 proposals kept separate from the frozen result |
 
 Machine-readable artefacts sit beside them:
 `classification_v1_evaluation.json`, `classification_v1_leakage_audit.json`,
@@ -324,7 +332,11 @@ Machine-readable artefacts sit beside them:
 `grade_baseline_validation_metrics.json`, `grade_baseline_config.json`,
 `grade_resnet18_config.json`, `grade_resnet18_metrics.json`,
 `grade_resnet18_training_history.json`, `grade_resnet18_calibration.json`,
-`grade_resnet18_failure_analysis.json`.
+`grade_resnet18_failure_analysis.json`, `grade_resnet18_roi_v2_cv_results.json`,
+`grade_resnet18_roi_v2_metrics.json`, `grade_resnet18_roi_v2_config.json`,
+`grade_resnet18_roi_v2_calibration.json`,
+`grade_resnet18_roi_v2_failure_analysis.json`,
+`grade_resnet18_roi_v2_training_history.json`.
 
 The grade feature tables (`feature_table_train.parquet`, `feature_table_val.parquet`)
 and the fitted baseline estimators stay out of Git, in
@@ -339,3 +351,15 @@ prediction CSVs stay out of Git too, in
 refuses the test split in two places. The model is a research experiment: it is
 not wired into the API, `who_grade` is not implemented, and its checkpoint
 contract records `research_only: true`.
+
+The Phase 24 ROI caches (six context factors), its 10 cross-validation cells and
+its six checkpoints stay out of Git as well, in
+`/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_resnet18_roi_v2/`. Rebuild the
+caches with `training/grade/roi_v2_cache.py`, run the stages with
+`training/grade/roi_v2.py` and the analysis with
+`training/grade/roi_v2_report.py`. None of the three can reach the frozen test
+split: every route to the manifest goes through `features.load_rows`, which drops
+test rows before a caller sees them and raises if asked for them, and the Phase 24
+cache tree contains no test directory at all. Phase 24 changed no production file,
+`who_grade` remains `not_implemented`, and the research checkpoints are not
+reachable from the application.

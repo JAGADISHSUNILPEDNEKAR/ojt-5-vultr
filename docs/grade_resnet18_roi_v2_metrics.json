@@ -1,0 +1,551 @@
+{
+  "generated_utc": "2026-09-30T17:00:16.514015+00:00",
+  "phase": "24",
+  "manifest_hash": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+  "unit": "patient",
+  "split": "val (99 patients)",
+  "primary_metric": "balanced_accuracy",
+  "threshold": 0.5,
+  "aggregation": "mean",
+  "confidence_intervals": {
+    "bootstrap_samples": 2000,
+    "bootstrap_seed": 20240517,
+    "resampling_unit": "patient",
+    "proportions": "Wilson score, 95 %"
+  },
+  "selected_context_factor": 1.25,
+  "conditions": {
+    "1.25": {
+      "context_factor": 1.25,
+      "role": "selected",
+      "final_epochs": 2,
+      "aggregation": "mean",
+      "threshold": 0.5,
+      "primary_model": "mean of the three seeds' patient probabilities",
+      "report": {
+        "model": "resnet18_roi_v2_cf1.25",
+        "split": "val",
+        "threshold": 0.5,
+        "n_patients": 99,
+        "n_positive_grade_4": 79,
+        "n_negative_grade_2_3": 20,
+        "positive_prevalence": 0.797979797979798,
+        "confusion_matrix": {
+          "layout": "rows = true [grade 2/3, grade 4], cols = predicted",
+          "matrix": [
+            [
+              11,
+              9
+            ],
+            [
+              2,
+              77
+            ]
+          ],
+          "true_negative": 11,
+          "false_positive": 9,
+          "false_negative": 2,
+          "true_positive": 77
+        },
+        "counts_for_proportions": {
+          "accuracy": [
+            88,
+            99
+          ],
+          "sensitivity": [
+            77,
+            79
+          ],
+          "specificity": [
+            11,
+            20
+          ],
+          "precision": [
+            77,
+            86
+          ],
+          "npv": [
+            11,
+            13
+          ]
+        },
+        "metrics": {
+          "accuracy": {
+            "point": 0.8888888888888888,
+            "lower": 0.8119109140413756,
+            "upper": 0.9368143654614254,
+            "successes": 88,
+            "total": 99,
+            "method": "wilson",
+            "confidence": 0.95
+          },
+          "sensitivity": {
+            "point": 0.9746835443037974,
+            "lower": 0.9123141537110886,
+            "upper": 0.9930296326934152,
+            "successes": 77,
+            "total": 79,
+            "method": "wilson",
+            "confidence": 0.95
+          },
+          "specificity": {
+            "point": 0.55,
+            "lower": 0.34208534245034233,
+            "upper": 0.7418021417443759,
+            "successes": 11,
+            "total": 20,
+            "method": "wilson",
+            "confidence": 0.95
+          },
+          "precision": {
+            "point": 0.8953488372093024,
+            "lower": 0.8129297644077995,
+            "upper": 0.943959102854637,
+            "successes": 77,
+            "total": 86,
+            "method": "wilson",
+            "confidence": 0.95
+          },
+          "npv": {
+            "point": 0.8461538461538461,
+            "lower": 0.5776536898051745,
+            "upper": 0.9567418216419186,
+            "successes": 11,
+            "total": 13,
+            "method": "wilson",
+            "confidence": 0.95
+          },
+          "balanced_accuracy": {
+            "point": 0.7623417721518988,
+            "lower": 0.6481481481481481,
+            "upper": 0.8745421245421245,
+            "method": "patient-level percentile bootstrap",
+            "resampling_unit": "patient",
+            "samples": 2000,
+            "usable_samples": 2000,
+            "degenerate_samples": 0,
+            "seed": 20240517,
+            "confidence": 0.95
+          },
+          "f1": {
+            "point": 0.9333333333333333,
+            "lower": 0.8903206136900079,
+            "upper": 0.9707602339181286,
+            "method": "patient-level percentile bootstrap",
+            "resampling_unit": "patient",
+            "samples": 2000,
+            "usable_samples": 2000,
+            "degenerate_samples": 0,
+            "seed": 20240517,
+            "confidence": 0.95
+          },
+          "roc_auc": {
+            "point": 0.9531645569620253,
+            "lower": 0.909654715762274,
+            "upper": 0.985529477837348,
+            "method": "patient-level percentile bootstrap",
+            "resampling_unit": "patient",
+            "samples": 2000,
+            "usable_samples": 2000,
+            "degenerate_samples": 0,
+            "seed": 20240517,
+            "confidence": 0.95
+          },
+          "pr_auc": {
+            "point": 0.9884939652563653,
+            "lower": 0.9750088795979615,
+            "upper": 0.9966680416991809,
+            "method": "patient-level percentile bootstrap",
+            "resampling_unit": "patient",
+            "samples": 2000,
+            "usable_samples": 2000,
+            "degenerate_samples": 0,
+            "seed": 20240517,
+            "confidence": 0.95
+          }
+        },
+        "primary_metric": "balanced_accuracy",
+        "interval_methods": {
+          "proportions": "Wilson score, 95 %",
+          "non_proportions": "patient-level percentile bootstrap, 2000 samples, seed 20240517, 95 %",
+          "source": "docs/grade_task_definition.md \u00a76.1, fixed before any model existed"
+        }
+      },
+      "per_seed": [
+        {
+          "seed": 20240517,
+          "balanced_accuracy": 0.7623417721518988,
+          "roc_auc": 0.950632911392405
+        },
+        {
+          "seed": 20240518,
+          "balanced_accuracy": 0.6936708860759494,
+          "roc_auc": 0.9379746835443038
+        },
+        {
+          "seed": 20240519,
+          "balanced_accuracy": 0.8056962025316455,
+          "roc_auc": 0.9341772151898734
+        }
+      ],
+      "seed_spread": {
+        "balanced_accuracy_mean": 0.7539029535864978,
+        "balanced_accuracy_std": 0.04612178173657599,
+        "balanced_accuracy_range": [
+          0.6936708860759494,
+          0.8056962025316455
+        ],
+        "roc_auc_mean": 0.940928270042194,
+        "roc_auc_std": 0.0070351611816595085,
+        "roc_auc_range": [
+          0.9341772151898734,
+          0.950632911392405
+        ]
+      },
+      "evaluated_on": "validation (99 patients), once",
+      "test_split_used": false,
+      "escalation": {
+        "rule": "the CNN replaces the simpler model only if its validation balanced accuracy exceeds the simpler model's by more than the 95 % CI half-width of the simpler model's estimate; ties go to the simpler model (docs/grade_training_plan.md \u00a76, reused unchanged)",
+        "rule_origin": "Phase 22/23; not re-derived for Phase 24",
+        "reference_model": "logistic regression on the 13 compartment-free features",
+        "reference_is_non_circular": true,
+        "reference_balanced_accuracy": 0.9303797468354431,
+        "reference_roc_auc": 0.939873417721519,
+        "reference_ci_half_width": 0.03748336799711344,
+        "criterion": "CNN balanced accuracy > 0.9678631148325565",
+        "cnn_balanced_accuracy": 0.7623417721518988,
+        "cnn_roc_auc": 0.9531645569620253,
+        "difference": -0.1680379746835443,
+        "criterion_satisfied": false,
+        "conclusion": "the CNN does NOT clear the pre-committed bar; it is not declared superior to the compartment-free classical baseline",
+        "roc_auc_alone_is_not_sufficient": "balanced accuracy is the primary clinical-performance metric; a higher ROC-AUC does not establish superiority (pre-registration \u00a713)",
+        "evaluated_on": "validation",
+        "test_split_used": false
+      },
+      "phase23_comparison": {
+        "phase23": {
+          "balanced_accuracy": 0.9180379746835443,
+          "roc_auc": 0.9474683544303798,
+          "selected_epoch": 5,
+          "context_factor": 2.8,
+          "checkpoint_selected_on": "patient-level validation balanced accuracy",
+          "seeds": 1,
+          "source": "docs/grade_resnet18_metrics.json"
+        },
+        "phase24": {
+          "balanced_accuracy": 0.7623417721518988,
+          "roc_auc": 0.9531645569620253,
+          "context_factor": 1.25,
+          "final_epochs": 2,
+          "checkpoint_selected_on": "train-only cross-validated ROC-AUC",
+          "seeds": 3
+        },
+        "balanced_accuracy_difference": -0.1556962025316455,
+        "roc_auc_difference": 0.005696202531645489,
+        "both_metrics_reported": true,
+        "caveat": "Phase 23's checkpoint was chosen on the same 99 patients it is scored on, so its 0.9180 is optimistic for that split; Phase 24's checkpoint rule never saw them. The comparison favours Phase 23 and is reported that way rather than adjusted"
+      },
+      "exposure": {
+        "groups": {
+          "exposed": {
+            "patients": 54,
+            "positives": 54,
+            "negatives": 0,
+            "sensitivity": 0.9814814814814815,
+            "specificity": null,
+            "sensitivity_estimable": true,
+            "specificity_estimable": false
+          },
+          "unexposed": {
+            "patients": 45,
+            "positives": 25,
+            "negatives": 20,
+            "sensitivity": 0.96,
+            "specificity": 0.55,
+            "sensitivity_estimable": true,
+            "specificity_estimable": true
+          }
+        },
+        "confound": "segmentation exposure is perfectly correlated with grade 4 in the audited population: every exposed patient is grade 4 and no grade-2/3 patient is exposed",
+        "interpretation": "these numbers are descriptive only. Because exposure and the target coincide, a difference between the groups cannot be attributed to exposure rather than to grade, and this analysis neither proves nor disproves segmentation bias",
+        "causal_claim": null
+      }
+    },
+    "2.8": {
+      "context_factor": 2.8,
+      "role": "phase23_reference",
+      "final_epochs": 6,
+      "aggregation": "mean",
+      "threshold": 0.5,
+      "primary_model": "mean of the three seeds' patient probabilities",
+      "report": {
+        "model": "resnet18_roi_v2_cf2.8",
+        "split": "val",
+        "threshold": 0.5,
+        "n_patients": 99,
+        "n_positive_grade_4": 79,
+        "n_negative_grade_2_3": 20,
+        "positive_prevalence": 0.797979797979798,
+        "confusion_matrix": {
+          "layout": "rows = true [grade 2/3, grade 4], cols = predicted",
+          "matrix": [
+            [
+              11,
+              9
+            ],
+            [
+              3,
+              76
+            ]
+          ],
+          "true_negative": 11,
+          "false_positive": 9,
+          "false_negative": 3,
+          "true_positive": 76
+        },
+        "counts_for_proportions": {
+          "accuracy": [
+            87,
+            99
+          ],
+          "sensitivity": [
+            76,
+            79
+          ],
+          "specificity": [
+            11,
+            20
+          ],
+          "precision": [
+            76,
+            85
+          ],
+          "npv": [
+            11,
+            14
+          ]
+        },
+        "metrics": {
+          "accuracy": {
+            "point": 0.8787878787878788,
+            "lower": 0.7999933846227947,
+            "upper": 0.9292844850227906,
+            "successes": 87,
+            "total": 99,
+            "method": "wilson",
+            "confidence": 0.95
+          },
+          "sensitivity": {
+            "point": 0.9620253164556962,
+            "lower": 0.8941993723231529,
+            "upper": 0.9870019131105641,
+            "successes": 76,
+            "total": 79,
+            "method": "wilson",
+            "confidence": 0.95
+          },
+          "specificity": {
+            "point": 0.55,
+            "lower": 0.34208534245034233,
+            "upper": 0.7418021417443759,
+            "successes": 11,
+            "total": 20,
+            "method": "wilson",
+            "confidence": 0.95
+          },
+          "precision": {
+            "point": 0.8941176470588236,
+            "lower": 0.8108648139957895,
+            "upper": 0.9432875928801936,
+            "successes": 76,
+            "total": 85,
+            "method": "wilson",
+            "confidence": 0.95
+          },
+          "npv": {
+            "point": 0.7857142857142857,
+            "lower": 0.524107694133997,
+            "upper": 0.9242861328730683,
+            "successes": 11,
+            "total": 14,
+            "method": "wilson",
+            "confidence": 0.95
+          },
+          "balanced_accuracy": {
+            "point": 0.7560126582278481,
+            "lower": 0.640961262553802,
+            "upper": 0.8729938717787554,
+            "method": "patient-level percentile bootstrap",
+            "resampling_unit": "patient",
+            "samples": 2000,
+            "usable_samples": 2000,
+            "degenerate_samples": 0,
+            "seed": 20240517,
+            "confidence": 0.95
+          },
+          "f1": {
+            "point": 0.926829268292683,
+            "lower": 0.8830977845683728,
+            "upper": 0.9659186670071501,
+            "method": "patient-level percentile bootstrap",
+            "resampling_unit": "patient",
+            "samples": 2000,
+            "usable_samples": 2000,
+            "degenerate_samples": 0,
+            "seed": 20240517,
+            "confidence": 0.95
+          },
+          "roc_auc": {
+            "point": 0.9348101265822785,
+            "lower": 0.8775630584342705,
+            "upper": 0.9793394988849535,
+            "method": "patient-level percentile bootstrap",
+            "resampling_unit": "patient",
+            "samples": 2000,
+            "usable_samples": 2000,
+            "degenerate_samples": 0,
+            "seed": 20240517,
+            "confidence": 0.95
+          },
+          "pr_auc": {
+            "point": 0.9838181435672816,
+            "lower": 0.966598533457092,
+            "upper": 0.9957384452618132,
+            "method": "patient-level percentile bootstrap",
+            "resampling_unit": "patient",
+            "samples": 2000,
+            "usable_samples": 2000,
+            "degenerate_samples": 0,
+            "seed": 20240517,
+            "confidence": 0.95
+          }
+        },
+        "primary_metric": "balanced_accuracy",
+        "interval_methods": {
+          "proportions": "Wilson score, 95 %",
+          "non_proportions": "patient-level percentile bootstrap, 2000 samples, seed 20240517, 95 %",
+          "source": "docs/grade_task_definition.md \u00a76.1, fixed before any model existed"
+        }
+      },
+      "per_seed": [
+        {
+          "seed": 20240517,
+          "balanced_accuracy": 0.7246835443037974,
+          "roc_auc": 0.9284810126582278
+        },
+        {
+          "seed": 20240518,
+          "balanced_accuracy": 0.7746835443037974,
+          "roc_auc": 0.9468354430379747
+        },
+        {
+          "seed": 20240519,
+          "balanced_accuracy": 0.7496835443037975,
+          "roc_auc": 0.8968354430379746
+        }
+      ],
+      "seed_spread": {
+        "balanced_accuracy_mean": 0.7496835443037974,
+        "balanced_accuracy_std": 0.020412414523193124,
+        "balanced_accuracy_range": [
+          0.7246835443037974,
+          0.7746835443037974
+        ],
+        "roc_auc_mean": 0.9240506329113923,
+        "roc_auc_std": 0.020651411550236802,
+        "roc_auc_range": [
+          0.8968354430379746,
+          0.9468354430379747
+        ]
+      },
+      "evaluated_on": "validation (99 patients), once",
+      "test_split_used": false,
+      "escalation": {
+        "rule": "the CNN replaces the simpler model only if its validation balanced accuracy exceeds the simpler model's by more than the 95 % CI half-width of the simpler model's estimate; ties go to the simpler model (docs/grade_training_plan.md \u00a76, reused unchanged)",
+        "rule_origin": "Phase 22/23; not re-derived for Phase 24",
+        "reference_model": "logistic regression on the 13 compartment-free features",
+        "reference_is_non_circular": true,
+        "reference_balanced_accuracy": 0.9303797468354431,
+        "reference_roc_auc": 0.939873417721519,
+        "reference_ci_half_width": 0.03748336799711344,
+        "criterion": "CNN balanced accuracy > 0.9678631148325565",
+        "cnn_balanced_accuracy": 0.7560126582278481,
+        "cnn_roc_auc": 0.9348101265822785,
+        "difference": -0.17436708860759498,
+        "criterion_satisfied": false,
+        "conclusion": "the CNN does NOT clear the pre-committed bar; it is not declared superior to the compartment-free classical baseline",
+        "roc_auc_alone_is_not_sufficient": "balanced accuracy is the primary clinical-performance metric; a higher ROC-AUC does not establish superiority (pre-registration \u00a713)",
+        "evaluated_on": "validation",
+        "test_split_used": false
+      },
+      "phase23_comparison": {
+        "phase23": {
+          "balanced_accuracy": 0.9180379746835443,
+          "roc_auc": 0.9474683544303798,
+          "selected_epoch": 5,
+          "context_factor": 2.8,
+          "checkpoint_selected_on": "patient-level validation balanced accuracy",
+          "seeds": 1,
+          "source": "docs/grade_resnet18_metrics.json"
+        },
+        "phase24": {
+          "balanced_accuracy": 0.7560126582278481,
+          "roc_auc": 0.9348101265822785,
+          "context_factor": 2.8,
+          "final_epochs": 6,
+          "checkpoint_selected_on": "train-only cross-validated ROC-AUC",
+          "seeds": 3
+        },
+        "balanced_accuracy_difference": -0.16202531645569618,
+        "roc_auc_difference": -0.012658227848101333,
+        "both_metrics_reported": true,
+        "caveat": "Phase 23's checkpoint was chosen on the same 99 patients it is scored on, so its 0.9180 is optimistic for that split; Phase 24's checkpoint rule never saw them. The comparison favours Phase 23 and is reported that way rather than adjusted"
+      },
+      "exposure": {
+        "groups": {
+          "exposed": {
+            "patients": 54,
+            "positives": 54,
+            "negatives": 0,
+            "sensitivity": 0.9444444444444444,
+            "specificity": null,
+            "sensitivity_estimable": true,
+            "specificity_estimable": false
+          },
+          "unexposed": {
+            "patients": 45,
+            "positives": 25,
+            "negatives": 20,
+            "sensitivity": 1.0,
+            "specificity": 0.55,
+            "sensitivity_estimable": true,
+            "specificity_estimable": true
+          }
+        },
+        "confound": "segmentation exposure is perfectly correlated with grade 4 in the audited population: every exposed patient is grade 4 and no grade-2/3 patient is exposed",
+        "interpretation": "these numbers are descriptive only. Because exposure and the target coincide, a difference between the groups cannot be attributed to exposure rather than to grade, and this analysis neither proves nor disproves segmentation bias",
+        "causal_claim": null
+      }
+    }
+  },
+  "reference_baseline": {
+    "configuration": {
+      "model": "logistic_regression",
+      "feature_subset": "compartment_free",
+      "C": 1.0,
+      "class_weight": "balanced",
+      "threshold": 0.5,
+      "source": "docs/grade_baseline_results.json sanity_checks.compartment_annotation_circularity.subsets.compartment_free"
+    },
+    "n_features": 13,
+    "balanced_accuracy": 0.9303797468354431,
+    "roc_auc": 0.939873417721519,
+    "ci_half_width_balanced_accuracy": 0.03748336799711344,
+    "why_not_the_0987_result": "Phase 22 \u00a711.3: has_enhancing and has_necrosis alone reproduce 0.987 on this validation set, and they are the imaging expression of the WHO CNS 2021 grade-4 criteria, so a model given them is partly handed the answer. compartment_free is the non-circular subset and is the only legitimate comparison here."
+  },
+  "test_split": {
+    "opened": false,
+    "metrics_calculated": false,
+    "used_for_any_selection": false
+  }
+}
