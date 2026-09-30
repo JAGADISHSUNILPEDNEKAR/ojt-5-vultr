@@ -722,3 +722,46 @@ def test_stage_c_refuses_a_split_of_the_wrong_size(cache: dict):
             checkpoint_dir=None,
             progress=False,
         )
+
+
+def test_stage_b_keeps_the_stage_a_learning_rate_trajectory(cache: dict):
+    """The cosine T_max is the Stage A budget, not the shortened epoch count.
+
+    A checkpoint Stage A selected at epoch N was produced under ``T_max = 15``.
+    Refitting for N epochs under ``T_max = N`` would anneal the learning rate to
+    zero across those same N epochs — the same epoch number, a different
+    optimisation. This pins the distinction: a short run carrying the long
+    schedule must track the long run's learning rate, and must differ from a
+    short run carrying its own.
+    """
+    records = cnn_data.load_patient_index(
+        cache["manifest"], cache["factor_dir"], splits=("train",)
+    )
+    stacks = cnn_data.load_split(records)["stacks"]
+    statistics = cnn_data.channel_statistics(stacks, records)
+    table = cnn_data.build_slice_table(records, stacks)
+
+    def rates(epochs: int, schedule_epochs: int | None) -> list[float]:
+        run = roi_v2.train_run(
+            train_table=table,
+            train_stacks=stacks,
+            eval_table=None,
+            eval_stacks=None,
+            statistics=statistics,
+            device="cpu",
+            seed=roi_v2.SEEDS[0],
+            epochs=epochs,
+            schedule_epochs=schedule_epochs,
+            pretrained=False,
+            progress=False,
+        )
+        return [e["learning_rate"] for e in run["history"]]
+
+    long_budget = rates(2, roi_v2.EPOCH_BUDGET)
+    own_budget = rates(2, 2)
+
+    # Under its own 2-epoch schedule the rate is annealed to ~0 by the end;
+    # under the Stage A budget it has barely moved.
+    assert own_budget[-1] < long_budget[-1]
+    assert own_budget[-1] == pytest.approx(0.0, abs=1e-9)
+    assert long_budget[-1] > 0.9 * roi_v2.CONFIGURATION["learning_rate"]

@@ -235,6 +235,7 @@ def train_run(
     device,
     seed: int,
     epochs: int,
+    schedule_epochs: int | None = None,
     pretrained: bool = True,
     keep_state: bool = False,
     progress: bool = True,
@@ -251,6 +252,16 @@ def train_run(
     ``eval_table=None`` is Stage B, where the model is fitted on all 298 training
     patients and there is nothing held out to score. The epoch count is then
     fixed in advance from Stage A and no per-epoch selection happens.
+
+    ``schedule_epochs`` is the cosine schedule's ``T_max``, which defaults to
+    ``epochs`` but must be set explicitly in Stage B. The reason is subtle and
+    would otherwise invalidate the comparison: a Stage A checkpoint chosen at
+    epoch 4 was produced under ``T_max = 15``, where the learning rate has barely
+    decayed. Refitting for 4 epochs under ``T_max = 4`` would anneal the learning
+    rate to zero over those same 4 epochs — a different optimisation trajectory
+    wearing the same epoch number. Stage B therefore keeps ``T_max`` at the Stage
+    A budget and simply stops early, so its first N epochs are the schedule
+    Stage A actually selected on.
     """
     import torch
 
@@ -270,7 +281,8 @@ def train_run(
         weight_decay=TRAINING["weight_decay"],
     )
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer, T_max=epochs, eta_min=0.0
+        optimizer, T_max=(schedule_epochs if schedule_epochs is not None else epochs),
+        eta_min=0.0,
     )
     weight = positive_weight(train_table)
     criterion = torch.nn.BCEWithLogitsLoss(
@@ -645,6 +657,7 @@ def stage_c_condition(
             device=device,
             seed=seed,
             epochs=final_epochs,
+            schedule_epochs=EPOCH_BUDGET,
             progress=progress,
             tag=f"cf={context_factor} s={seed} ",
         )
@@ -711,6 +724,12 @@ def stage_c_condition(
         "context_factor": float(context_factor),
         "role": role,
         "final_epochs": final_epochs,
+        "schedule_epochs": EPOCH_BUDGET,
+        "schedule_note": (
+            "the cosine T_max stays at the Stage A budget so Stage B's first "
+            "final_epochs epochs follow the same learning-rate trajectory Stage A "
+            "selected on"
+        ),
         "seeds": list(SEEDS),
         "per_seed": per_seed,
         "ensemble": {

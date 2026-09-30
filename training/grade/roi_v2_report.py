@@ -374,6 +374,7 @@ def train_only_calibration(
         device=device,
         seed=seed,
         epochs=final_epochs,
+        schedule_epochs=roi_v2.EPOCH_BUDGET,
         progress=True,
         tag=f"calib cf={context_factor} ",
     )
