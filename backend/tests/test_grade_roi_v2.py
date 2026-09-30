@@ -644,3 +644,81 @@ def test_phase24_adds_no_production_surface():
         if "roi_v2" in text or "grade_resnet18_roi_v2" in text:
             offenders.append(str(path.relative_to(REPO_ROOT)))
     assert not offenders, f"Phase 24 leaked into production: {offenders}"
+
+
+# --------------------------------------------------------------------------
+# Stage C, exercised end to end on the synthetic cache
+# --------------------------------------------------------------------------
+
+
+def test_stage_c_runs_end_to_end_and_never_reads_the_test_split(
+    cache: dict, monkeypatch
+):
+    """The whole Stage C path on a toy cache: fit on train, score val once.
+
+    Run at one epoch with an untrained stem so it is fast, and instrumented so
+    that "the test split was not read" is checked rather than asserted. This
+    exists because a defect here would otherwise only surface after the many
+    hours of Stage A that precede it.
+    """
+    monkeypatch.setattr(roi_v2, "EXPECTED_TRAIN_PATIENTS", 10)
+    monkeypatch.setattr(roi_v2, "EXPECTED_VAL_PATIENTS", 6)
+    monkeypatch.setattr(roi_v2, "SEEDS", (roi_v2.SEEDS[0], roi_v2.SEEDS[1]))
+
+    opened: list[str] = []
+    original = np.load
+
+    def recording_load(path, *args, **kwargs):
+        opened.append(str(path))
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(np, "load", recording_load)
+
+    real_build = roi_v2.build_resnet18
+    monkeypatch.setattr(
+        roi_v2,
+        "build_resnet18",
+        lambda **kw: real_build(**{**kw, "pretrained": False}),
+    )
+
+    result = roi_v2.stage_c_condition(
+        context_factor=1.25,
+        role="smoke",
+        cache_root=cache["cache_root"],
+        manifest=cache["manifest"],
+        final_epochs=1,
+        device="cpu",
+        checkpoint_dir=None,
+        progress=False,
+    )
+
+    assert result["test_split_used"] is False
+    assert result["n_val_patients"] == 6
+    assert len(result["per_seed"]) == 2
+    ensemble = result["ensemble"]
+    assert len(ensemble["probability"]) == 6
+    assert len(ensemble["patient_ids"]) == 6
+    assert set(ensemble["prediction"].tolist()) <= {0, 1}
+    assert np.all((ensemble["probability"] >= 0.0) & (ensemble["probability"] <= 1.0))
+
+    # The ensemble really is the mean of the seeds, not one seed relabelled.
+    assert result["ensemble"]["rule"].startswith("arithmetic mean")
+
+    assert opened
+    assert not any("/test/" in p for p in opened)
+    assert not any("_FU" in p for p in opened)
+
+
+def test_stage_c_refuses_a_split_of_the_wrong_size(cache: dict):
+    """A regenerated manifest or a mis-pointed cache must fail, not proceed."""
+    with pytest.raises(roi_v2.ExperimentError, match="split integrity"):
+        roi_v2.stage_c_condition(
+            context_factor=1.25,
+            role="smoke",
+            cache_root=cache["cache_root"],
+            manifest=cache["manifest"],
+            final_epochs=1,
+            device="cpu",
+            checkpoint_dir=None,
+            progress=False,
+        )

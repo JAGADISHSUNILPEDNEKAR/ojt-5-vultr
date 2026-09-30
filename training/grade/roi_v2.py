@@ -88,6 +88,13 @@ SEEDS = (20240517, 20240518, 20240519)
 #: Pre-registration §10, Stage A.
 CV_FOLDS = 5
 
+#: The frozen split sizes. Stage C refuses to run against anything else, so a
+#: mis-pointed cache or a regenerated manifest fails loudly instead of quietly
+#: evaluating a different cohort. Tests patch these to exercise the code path on
+#: a synthetic cache; nothing in the experiment changes them.
+EXPECTED_TRAIN_PATIENTS = 298
+EXPECTED_VAL_PATIENTS = 99
+
 #: Pre-registration §7. A declared compute budget, not a tuned quantity; the
 #: distribution of selected epochs is reported so a reader can see whether it
 #: was binding.
@@ -596,10 +603,13 @@ def stage_c_condition(
     factor_dir = cache_root / factor_directory_name(context_factor)
     train_records = load_patient_index(manifest, factor_dir, splits=("train",))
     val_records = load_patient_index(manifest, factor_dir, splits=("val",))
-    if len(train_records) != 298 or len(val_records) != 99:
+    if (
+        len(train_records) != EXPECTED_TRAIN_PATIENTS
+        or len(val_records) != EXPECTED_VAL_PATIENTS
+    ):
         raise ExperimentError(
             f"split integrity: {len(train_records)} train / {len(val_records)} val "
-            "patients; expected 298 / 99"
+            f"patients; expected {EXPECTED_TRAIN_PATIENTS} / {EXPECTED_VAL_PATIENTS}"
         )
     overlap = {r["patient_id"] for r in train_records} & {
         r["patient_id"] for r in val_records
