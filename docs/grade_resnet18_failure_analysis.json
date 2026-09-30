@@ -1,0 +1,210 @@
+{
+  "split": "val",
+  "threshold": 0.5,
+  "n_patients": 99,
+  "n_misclassified": 10,
+  "false_negatives_grade_4_called_2_3": 9,
+  "false_positives_grade_2_3_called_4": 1,
+  "misclassified": [
+    {
+      "patient_id": "UCSF-PDGM-P0124",
+      "study_id": "UCSF-PDGM-124",
+      "true_binary_grade": 1,
+      "true_original_who_grade": 4,
+      "predicted_binary_grade": 0,
+      "probability": 0.06024666490266099,
+      "number_of_slices": 20,
+      "roi_tumour_voxels": 8224,
+      "roi_box_side_px": 78,
+      "mean_mask_fraction_of_roi": 0.04515380784869194,
+      "exposure_status": "exposed",
+      "correct": false
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0345",
+      "study_id": "UCSF-PDGM-345",
+      "true_binary_grade": 1,
+      "true_original_who_grade": 4,
+      "predicted_binary_grade": 0,
+      "probability": 0.06478885496908333,
+      "number_of_slices": 20,
+      "roi_tumour_voxels": 11479,
+      "roi_box_side_px": 129,
+      "mean_mask_fraction_of_roi": 0.02554016187787056,
+      "exposure_status": "exposed",
+      "correct": false
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0429",
+      "study_id": "UCSF-PDGM-429",
+      "true_binary_grade": 1,
+      "true_original_who_grade": 4,
+      "predicted_binary_grade": 0,
+      "probability": 0.1395309128540248,
+      "number_of_slices": 20,
+      "roi_tumour_voxels": 44969,
+      "roi_box_side_px": 148,
+      "mean_mask_fraction_of_roi": 0.0462799072265625,
+      "exposure_status": "exposed",
+      "correct": false
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0341",
+      "study_id": "UCSF-PDGM-341",
+      "true_binary_grade": 1,
+      "true_original_who_grade": 4,
+      "predicted_binary_grade": 0,
+      "probability": 0.30333521457323515,
+      "number_of_slices": 20,
+      "roi_tumour_voxels": 12422,
+      "roi_box_side_px": 118,
+      "mean_mask_fraction_of_roi": 0.02873535081744194,
+      "exposure_status": "unexposed",
+      "correct": false
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0538",
+      "study_id": "UCSF-PDGM-538",
+      "true_binary_grade": 1,
+      "true_original_who_grade": 4,
+      "predicted_binary_grade": 0,
+      "probability": 0.33922512410208583,
+      "number_of_slices": 20,
+      "roi_tumour_voxels": 43251,
+      "roi_box_side_px": 193,
+      "mean_mask_fraction_of_roi": 0.0276031494140625,
+      "exposure_status": "unexposed",
+      "correct": false
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0502",
+      "study_id": "UCSF-PDGM-502",
+      "true_binary_grade": 1,
+      "true_original_who_grade": 4,
+      "predicted_binary_grade": 0,
+      "probability": 0.3670006912667304,
+      "number_of_slices": 20,
+      "roi_tumour_voxels": 57774,
+      "roi_box_side_px": 185,
+      "mean_mask_fraction_of_roi": 0.03771362453699112,
+      "exposure_status": "unexposed",
+      "correct": false
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0162",
+      "study_id": "UCSF-PDGM-162",
+      "true_binary_grade": 1,
+      "true_original_who_grade": 4,
+      "predicted_binary_grade": 0,
+      "probability": 0.3674248056486249,
+      "number_of_slices": 20,
+      "roi_tumour_voxels": 120390,
+      "roi_box_side_px": 240,
+      "mean_mask_fraction_of_roi": 0.029632568359375,
+      "exposure_status": "exposed",
+      "correct": false
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0108",
+      "study_id": "UCSF-PDGM-108",
+      "true_binary_grade": 1,
+      "true_original_who_grade": 4,
+      "predicted_binary_grade": 0,
+      "probability": 0.3725517866900191,
+      "number_of_slices": 20,
+      "roi_tumour_voxels": 163810,
+      "roi_box_side_px": 240,
+      "mean_mask_fraction_of_roi": 0.04123535007238388,
+      "exposure_status": "exposed",
+      "correct": false
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0407",
+      "study_id": "UCSF-PDGM-407",
+      "true_binary_grade": 1,
+      "true_original_who_grade": 4,
+      "predicted_binary_grade": 0,
+      "probability": 0.47641890300437806,
+      "number_of_slices": 20,
+      "roi_tumour_voxels": 84284,
+      "roi_box_side_px": 202,
+      "mean_mask_fraction_of_roi": 0.03144531324505806,
+      "exposure_status": "unexposed",
+      "correct": false
+    },
+    {
+      "patient_id": "UCSF-PDGM-P0485",
+      "study_id": "UCSF-PDGM-485",
+      "true_binary_grade": 0,
+      "true_original_who_grade": 2,
+      "predicted_binary_grade": 1,
+      "probability": 0.7209733463823795,
+      "number_of_slices": 20,
+      "roi_tumour_voxels": 32122,
+      "roi_box_side_px": 218,
+      "mean_mask_fraction_of_roi": 0.01839904859662056,
+      "exposure_status": "unexposed",
+      "correct": false
+    }
+  ],
+  "patterns": {
+    "tumour_voxels": {
+      "misclassified": {
+        "n": 10,
+        "median": 44110.0,
+        "min": 8224.0,
+        "max": 163810.0
+      },
+      "correct": {
+        "n": 89,
+        "median": 72702.0,
+        "min": 1605.0,
+        "max": 205647.0
+      },
+      "question": "are the errors the small tumours?"
+    },
+    "mask_fraction_of_roi": {
+      "misclassified": {
+        "n": 10,
+        "median": 0.03053894080221653,
+        "min": 0.01839904859662056,
+        "max": 0.0462799072265625
+      },
+      "correct": {
+        "n": 89,
+        "median": 0.02962951734662056,
+        "min": 0.0067901611328125,
+        "max": 0.05436401441693306
+      },
+      "question": "are the errors the tumours that barely fill the ROI?"
+    },
+    "slices_per_patient": {
+      "misclassified": {
+        "n": 10,
+        "median": 20.0,
+        "min": 20.0,
+        "max": 20.0
+      },
+      "correct": {
+        "n": 89,
+        "median": 20.0,
+        "min": 20.0,
+        "max": 20.0
+      },
+      "question": "are the errors the patients with fewer slices to average?"
+    },
+    "borderline_probability": {
+      "definition": "|p - 0.5| < 0.10",
+      "n_misclassified_that_are_borderline": 1,
+      "patient_ids": [
+        "UCSF-PDGM-P0407"
+      ],
+      "reading": "a borderline error is a ranking that is nearly right and a threshold that is nearly wrong; a confident error is not"
+    },
+    "exposure": {
+      "exposed": 5,
+      "unexposed": 5
+    }
+  },
+  "protocol_note": "produced after the checkpoint was frozen and after the headline metrics were computed. No model change was made on the basis of this analysis; per pre-registration \u00a717 such a change would start a new experiment rather than revise this one."
+}
