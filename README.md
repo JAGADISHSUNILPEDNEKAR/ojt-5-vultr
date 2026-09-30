@@ -302,9 +302,22 @@ Tumour-type classification:
 | [`docs/grade_data_resolution.json`](docs/grade_data_resolution.json) | Machine-readable resolution audit — volume geometry, datatype, label set {0, 1, 2, 4}, full gzip integrity |
 | [`docs/grade_modality_verification.json`](docs/grade_modality_verification.json) | Machine-readable modality verification — contrast ratios across 501 studies, CSF suppression, enhancement |
 | [`docs/grade_cache_manifest.json`](docs/grade_cache_manifest.json) | Machine-readable ROI cache manifest — preprocessing config, slice indices, bounding boxes, cryptographic hashes |
+| [`docs/grade_baseline_results.md`](docs/grade_baseline_results.md) | **Phase 22 baseline report** — majority / logistic / gradient-boosted baselines on 22 segmentation-derived features, validation metrics with CIs, the compartment-annotation circularity finding, and the CNN gate. No test-set performance was calculated |
+| [`docs/grade_feature_definition.json`](docs/grade_feature_definition.json) | Machine-readable feature contract — definition, source, units, normalisation and clinical reading for every feature |
+| [`docs/grade_baseline_results.json`](docs/grade_baseline_results.json) | Machine-readable baseline results — hyperparameter grids, coefficients, importances, sanity checks, feature ablation, escalation decision |
+| [`docs/grade_baseline_validation_metrics.json`](docs/grade_baseline_validation_metrics.json) | Machine-readable validation metrics — full metric set per model with Wilson and patient-bootstrap intervals |
+| [`docs/grade_baseline_config.json`](docs/grade_baseline_config.json) | Machine-readable experiment config — seeds, grids, software versions, manifest hash, test-split status |
 
 Machine-readable artefacts sit beside them:
 `classification_v1_evaluation.json`, `classification_v1_leakage_audit.json`,
 `classification_v1_error_analysis.json`, `classification_v1_benchmark.json`,
 `grade_dataset_label_audit.json`, `grade_manifest.lock.json`, `grade_experiment_results.json`,
-`grade_data_resolution.json`, `grade_modality_verification.json`, `grade_cache_manifest.json`.
+`grade_data_resolution.json`, `grade_modality_verification.json`, `grade_cache_manifest.json`,
+`grade_feature_definition.json`, `grade_baseline_results.json`,
+`grade_baseline_validation_metrics.json`, `grade_baseline_config.json`.
+
+The grade feature tables (`feature_table_train.parquet`, `feature_table_val.parquet`)
+and the fitted baseline estimators stay out of Git, in
+`/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_baselines/`. Regenerate both
+with `training/grade/features.py` then `training/grade/baseline.py`; neither can
+read the frozen test split.
