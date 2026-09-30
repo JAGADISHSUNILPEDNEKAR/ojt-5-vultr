@@ -1,0 +1,231 @@
+{
+  "generated_utc": "2026-09-30T07:17:17.286542+00:00",
+  "phase": "23 \u2014 2-D ResNet-18, WHO CNS 2021 grade 4 vs grade 2/3",
+  "pre_registration": "docs/grade_resnet18_preregistration.md",
+  "research_only": true,
+  "production_integration": null,
+  "manifest": "docs/grade_manifest.csv",
+  "manifest_hash": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+  "seed": 20240517,
+  "device": "mps",
+  "counts": {
+    "train_patients": 298,
+    "val_patients": 99,
+    "train_slices": 5943,
+    "val_slices": 1980,
+    "train_grade_4": 238,
+    "train_grade_2_3": 60,
+    "val_grade_4": 79,
+    "val_grade_2_3": 20
+  },
+  "input": {
+    "cache_dir": "/Volumes/Extreme SSD/UCSF-PDGM/preprocessed",
+    "cache_channels_available": 5,
+    "model_input_channels": [
+      "t1c",
+      "flair",
+      "t2",
+      "mask"
+    ],
+    "model_input_slice": "array[:, :4]",
+    "mask_semantics": "binary whole tumour, segmentation > 0",
+    "compartment_channels_provided": null,
+    "compartment_presence_flags_provided": null,
+    "t1_provided_to_model": false,
+    "non_circularity": "a single binary ROI cannot express which compartments the segmentation contains, so the network cannot receive the grade-defining annotation that made Phase 22's 0.987 circular"
+  },
+  "roi_and_slices": {
+    "source": "Phase 21B cache, frozen; not regenerated for this phase",
+    "orientation": "canonical RAS",
+    "voxel_spacing": "native 1 mm iso UCSF-PDGM grid, not resampled",
+    "slice_plane": "axial (third RAS axis)",
+    "tumour_centring": "one box per study, centred on the whole-tumour projection",
+    "context_factor": 2.8,
+    "padding": "none; the box is slid inside the slice",
+    "resize": "128 x 128, bilinear images / nearest mask re-binarised at 0.5",
+    "min_tumour_voxels_per_slice": 32,
+    "max_slices_per_study": 20,
+    "slice_selection": "np.linspace over the qualifying indices, sorted",
+    "normalisation": "per-crop 0.5/99.5 percentile clip then min-max to [0,1]",
+    "slices_dropped_by_the_resample_guard": []
+  },
+  "channel_statistics": {
+    "fitted_on": "train",
+    "n_train_patients": 298,
+    "n_pixels_per_channel": 97370112,
+    "channels": [
+      "t1c",
+      "flair",
+      "t2"
+    ],
+    "mean": [
+      0.20031558577379746,
+      0.1869066053682852,
+      0.13525467418058829
+    ],
+    "std": [
+      0.2924258807258861,
+      0.28158915106703,
+      0.21604194848660288
+    ],
+    "mask_channel": {
+      "index": 3,
+      "standardised": false,
+      "reason": "the mask is a binary label, not an intensity; standardising it would map 'no tumour' to a nonzero value"
+    }
+  },
+  "augmentation": {
+    "applied_to": "train only; validation preprocessing is deterministic",
+    "rotation_degrees": [
+      -10.0,
+      10.0
+    ],
+    "translation_fraction_of_roi_side": [
+      -0.08,
+      0.08
+    ],
+    "scale": [
+      0.9,
+      1.1
+    ],
+    "intensity_gain": [
+      0.95,
+      1.05
+    ],
+    "intensity_offset": [
+      -0.05,
+      0.05
+    ],
+    "intensity_applied_to": "MRI channels only (0, 1, 2)",
+    "geometric_interpolation": {
+      "mri": "bilinear",
+      "mask": "nearest, re-binarised at 0.5"
+    },
+    "padding": "zeros",
+    "excluded": {
+      "left_right_flip": "a mirrored brain is not a physically realisable acquisition and laterality is genuine anatomy in this cohort",
+      "elastic_deformation": "would alter clinically meaningful anatomy",
+      "large_gamma_shifts": "would change how enhancing tissue looks, which is the cue this experiment is testing for",
+      "cutout_and_noise": "would create unrealistic MRI appearance"
+    },
+    "rng": "numpy default_rng seeded by (seed, epoch, sample_index)"
+  },
+  "architecture": {
+    "architecture": "torchvision resnet18",
+    "initialisation": "ImageNet IMAGENET1K_V1, conv1 adapted to 4 channels",
+    "imagenet_initialised": true,
+    "in_channels": 4,
+    "input_channel_order": [
+      "t1c",
+      "flair",
+      "t2",
+      "mask"
+    ],
+    "head": "Linear(512, 1) -> BCEWithLogitsLoss -> sigmoid",
+    "trainable_scope": "conv1_bn1_layer4_fc",
+    "parameters_total": 11180161,
+    "parameters_trainable": 8406913,
+    "parameters_frozen": 2773248,
+    "conv1_adaptation": {
+      "pretrained_stem_shape": [
+        64,
+        3,
+        7,
+        7
+      ],
+      "adapted_stem_shape": [
+        64,
+        4,
+        7,
+        7
+      ],
+      "channel_mapping": {
+        "0_t1c": "ImageNet R",
+        "1_flair": "ImageNet G",
+        "2_t2": "ImageNet B",
+        "3_mask": "mean of the three pretrained RGB kernels"
+      },
+      "rescale": "3/4",
+      "rescale_reason": "bn1's pretrained running statistics were estimated under three channels; the rescale keeps the magnitude entering bn1 unchanged",
+      "modality_discarded": null,
+      "modality_duplicated": null,
+      "note": "T1 is cached as channel 4 of the ROI cache and is not an input; that is the task specification, not a dropped modality"
+    }
+  },
+  "training": {
+    "optimizer": "AdamW",
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "weight_decay": 0.0001,
+    "batch_size": 32,
+    "max_epochs": 25,
+    "scheduler": "CosineAnnealingLR(T_max=max_epochs, eta_min=0)",
+    "grad_clip_norm": 1.0,
+    "loss": "BCEWithLogitsLoss(pos_weight = n_neg_train_slices / n_pos_train_slices)",
+    "early_stopping_patience": 6,
+    "early_stopping_metric": "patient-level validation balanced accuracy @ 0.5",
+    "dataloader_workers": 0,
+    "max_epochs_used": 25,
+    "patience_used": 6,
+    "seed": 20240517
+  },
+  "configurations_searched": [
+    {
+      "name": "frozen_trunk",
+      "trainable_scope": "conv1_bn1_layer4_fc",
+      "learning_rate": 0.0003
+    },
+    {
+      "name": "full_lr1e-4",
+      "trainable_scope": "all",
+      "learning_rate": 0.0001
+    },
+    {
+      "name": "full_lr3e-4",
+      "trainable_scope": "all",
+      "learning_rate": 0.0003
+    }
+  ],
+  "threshold": {
+    "value": 0.5,
+    "tuned": false,
+    "reason": "fixed in advance. Phase 22 tuned its threshold on the same 99 validation patients it reported on; this phase does not."
+  },
+  "aggregation": {
+    "primary": "mean",
+    "definition": "arithmetic mean of sigmoid outputs over the patient's cached slices",
+    "fixed_before_training": true,
+    "bootstrap_unit": "patient"
+  },
+  "determinism": {
+    "seed": 20240517,
+    "seeded": [
+      "weight init",
+      "shuffling",
+      "augmentation",
+      "bootstrap",
+      "CV folds"
+    ],
+    "caveat": "Apple MPS kernels are not guaranteed bit-reproducible, so a re-run may differ in the last decimals even with every seed fixed. Data selection, slice order and augmentation are exactly reproducible."
+  },
+  "software_versions": {
+    "python": "3.14.4",
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "torch": "2.14.0",
+    "torchvision": "0.29.0"
+  },
+  "test_split": {
+    "loaded": false,
+    "listed": false,
+    "inspected": false,
+    "predictions_calculated": false,
+    "metrics_calculated": false,
+    "used_for_any_selection": false,
+    "enforcement": "load_patient_index refuses the 'test' string and delegates to features.load_rows, which raises TestSplitAccessError; baseline.load_table refuses a feature table containing a test row"
+  }
+}
