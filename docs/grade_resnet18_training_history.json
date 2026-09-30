@@ -1,0 +1,373 @@
+{
+  "configurations": [
+    {
+      "configuration": {
+        "name": "frozen_trunk",
+        "trainable_scope": "conv1_bn1_layer4_fc",
+        "learning_rate": 0.0003
+      },
+      "pos_weight": 0.2485294117647059,
+      "epochs_run": 11,
+      "best_epoch": 5,
+      "best_patient_balanced_accuracy": 0.9180379746835443,
+      "per_epoch": [
+        {
+          "epoch": 1,
+          "train_loss": 0.18559073112327082,
+          "learning_rate": 0.0002988172051971717,
+          "eval_patient_balanced_accuracy": 0.8056962025316455,
+          "eval_patient_mean_probability": 0.7396212351056455,
+          "seconds": 43.2,
+          "eval_patient_roc_auc": 0.8987341772151899
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.11727561573001967,
+          "learning_rate": 0.0002952874741692947,
+          "eval_patient_balanced_accuracy": 0.8246835443037974,
+          "eval_patient_mean_probability": 0.7688704510911106,
+          "seconds": 39.0,
+          "eval_patient_roc_auc": 0.9468354430379747
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.09037618966274504,
+          "learning_rate": 0.0002894664728832377,
+          "eval_patient_balanced_accuracy": 0.7310126582278481,
+          "eval_patient_mean_probability": 0.8144923037162676,
+          "seconds": 38.5,
+          "eval_patient_roc_auc": 0.8987341772151899
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.08009408150967094,
+          "learning_rate": 0.00028144600200657956,
+          "eval_patient_balanced_accuracy": 0.7496835443037975,
+          "eval_patient_mean_probability": 0.7982393049390376,
+          "seconds": 37.4,
+          "eval_patient_roc_auc": 0.9164556962025316
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.06948062836943342,
+          "learning_rate": 0.00027135254915624217,
+          "eval_patient_balanced_accuracy": 0.9180379746835443,
+          "eval_patient_mean_probability": 0.6938728262345146,
+          "seconds": 40.4,
+          "eval_patient_roc_auc": 0.9474683544303798
+        },
+        {
+          "epoch": 6,
+          "train_loss": 0.057082717235922696,
+          "learning_rate": 0.0002593452941132118,
+          "eval_patient_balanced_accuracy": 0.6810126582278482,
+          "eval_patient_mean_probability": 0.8327950689678901,
+          "seconds": 41.4,
+          "eval_patient_roc_auc": 0.930379746835443
+        },
+        {
+          "epoch": 7,
+          "train_loss": 0.05583097891035519,
+          "learning_rate": 0.00024561359846230347,
+          "eval_patient_balanced_accuracy": 0.8370253164556962,
+          "eval_patient_mean_probability": 0.7790195137302377,
+          "seconds": 38.9,
+          "eval_patient_roc_auc": 0.9474683544303797
+        },
+        {
+          "epoch": 8,
+          "train_loss": 0.044374169903723816,
+          "learning_rate": 0.0002303740192468495,
+          "eval_patient_balanced_accuracy": 0.8370253164556962,
+          "eval_patient_mean_probability": 0.7882269760739525,
+          "seconds": 40.1,
+          "eval_patient_roc_auc": 0.9424050632911393
+        },
+        {
+          "epoch": 9,
+          "train_loss": 0.03516303849408577,
+          "learning_rate": 0.0002138668937347609,
+          "eval_patient_balanced_accuracy": 0.7683544303797468,
+          "eval_patient_mean_probability": 0.8117739951001924,
+          "seconds": 39.8,
+          "eval_patient_roc_auc": 0.9215189873417722
+        },
+        {
+          "epoch": 10,
+          "train_loss": 0.034421276389216104,
+          "learning_rate": 0.0001963525491562421,
+          "eval_patient_balanced_accuracy": 0.7246835443037974,
+          "eval_patient_mean_probability": 0.8141715880003352,
+          "seconds": 39.6,
+          "eval_patient_roc_auc": 0.9227848101265823
+        },
+        {
+          "epoch": 11,
+          "train_loss": 0.025932033086210005,
+          "learning_rate": 0.00017810719718785873,
+          "eval_patient_balanced_accuracy": 0.7560126582278481,
+          "eval_patient_mean_probability": 0.7897994059904858,
+          "seconds": 38.8,
+          "eval_patient_roc_auc": 0.9139240506329114
+        }
+      ]
+    },
+    {
+      "configuration": {
+        "name": "full_lr1e-4",
+        "trainable_scope": "all",
+        "learning_rate": 0.0001
+      },
+      "pos_weight": 0.2485294117647059,
+      "epochs_run": 11,
+      "best_epoch": 5,
+      "best_patient_balanced_accuracy": 0.8306962025316456,
+      "per_epoch": [
+        {
+          "epoch": 1,
+          "train_loss": 0.15961385616976545,
+          "learning_rate": 9.96057350657239e-05,
+          "eval_patient_balanced_accuracy": 0.7433544303797468,
+          "eval_patient_mean_probability": 0.7739205878214271,
+          "seconds": 48.1,
+          "eval_patient_roc_auc": 0.9221518987341772
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.0921809080246621,
+          "learning_rate": 9.842915805643155e-05,
+          "eval_patient_balanced_accuracy": 0.7060126582278481,
+          "eval_patient_mean_probability": 0.8407229396558561,
+          "seconds": 46.2,
+          "eval_patient_roc_auc": 0.8879746835443038
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.06609115430286952,
+          "learning_rate": 9.648882429441257e-05,
+          "eval_patient_balanced_accuracy": 0.7746835443037974,
+          "eval_patient_mean_probability": 0.7877524319432394,
+          "seconds": 46.3,
+          "eval_patient_roc_auc": 0.910759493670886
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.05425418956678824,
+          "learning_rate": 9.381533400219318e-05,
+          "eval_patient_balanced_accuracy": 0.8183544303797468,
+          "eval_patient_mean_probability": 0.8033892231629673,
+          "seconds": 46.4,
+          "eval_patient_roc_auc": 0.9177215189873418
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.038768855163389696,
+          "learning_rate": 9.045084971874738e-05,
+          "eval_patient_balanced_accuracy": 0.8306962025316456,
+          "eval_patient_mean_probability": 0.7407170464334428,
+          "seconds": 46.5,
+          "eval_patient_roc_auc": 0.939873417721519
+        },
+        {
+          "epoch": 6,
+          "train_loss": 0.026830968302700448,
+          "learning_rate": 8.644843137107059e-05,
+          "eval_patient_balanced_accuracy": 0.7183544303797469,
+          "eval_patient_mean_probability": 0.8146800908627446,
+          "seconds": 46.4,
+          "eval_patient_roc_auc": 0.9000000000000001
+        },
+        {
+          "epoch": 7,
+          "train_loss": 0.028646771197261965,
+          "learning_rate": 8.18711994874345e-05,
+          "eval_patient_balanced_accuracy": 0.7746835443037974,
+          "eval_patient_mean_probability": 0.8217633485230111,
+          "seconds": 46.5,
+          "eval_patient_roc_auc": 0.930379746835443
+        },
+        {
+          "epoch": 8,
+          "train_loss": 0.01909003895727017,
+          "learning_rate": 7.679133974894983e-05,
+          "eval_patient_balanced_accuracy": 0.781012658227848,
+          "eval_patient_mean_probability": 0.8334782899453167,
+          "seconds": 46.5,
+          "eval_patient_roc_auc": 0.9335443037974684
+        },
+        {
+          "epoch": 9,
+          "train_loss": 0.014135944925759456,
+          "learning_rate": 7.128896457825363e-05,
+          "eval_patient_balanced_accuracy": 0.7310126582278481,
+          "eval_patient_mean_probability": 0.8313157595338675,
+          "seconds": 46.4,
+          "eval_patient_roc_auc": 0.8981012658227848
+        },
+        {
+          "epoch": 10,
+          "train_loss": 0.009512323791973873,
+          "learning_rate": 6.545084971874737e-05,
+          "eval_patient_balanced_accuracy": 0.8060126582278482,
+          "eval_patient_mean_probability": 0.8114178451395583,
+          "seconds": 46.4,
+          "eval_patient_roc_auc": 0.9373417721518987
+        },
+        {
+          "epoch": 11,
+          "train_loss": 0.012110306182915406,
+          "learning_rate": 5.936906572928624e-05,
+          "eval_patient_balanced_accuracy": 0.7496835443037975,
+          "eval_patient_mean_probability": 0.8123670700527091,
+          "seconds": 46.7,
+          "eval_patient_roc_auc": 0.9044303797468355
+        }
+      ]
+    },
+    {
+      "configuration": {
+        "name": "full_lr3e-4",
+        "trainable_scope": "all",
+        "learning_rate": 0.0003
+      },
+      "pos_weight": 0.2485294117647059,
+      "epochs_run": 11,
+      "best_epoch": 5,
+      "best_patient_balanced_accuracy": 0.9056962025316455,
+      "per_epoch": [
+        {
+          "epoch": 1,
+          "train_loss": 0.17714326606692637,
+          "learning_rate": 0.0002988172051971717,
+          "eval_patient_balanced_accuracy": 0.8370253164556962,
+          "eval_patient_mean_probability": 0.7205119357786114,
+          "seconds": 46.5,
+          "eval_patient_roc_auc": 0.9424050632911393
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.11571456443179282,
+          "learning_rate": 0.0002952874741692947,
+          "eval_patient_balanced_accuracy": 0.8806962025316456,
+          "eval_patient_mean_probability": 0.7323516463648371,
+          "seconds": 46.6,
+          "eval_patient_roc_auc": 0.9253164556962026
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.08944757208328405,
+          "learning_rate": 0.0002894664728832377,
+          "eval_patient_balanced_accuracy": 0.8870253164556963,
+          "eval_patient_mean_probability": 0.7363352463095312,
+          "seconds": 46.7,
+          "eval_patient_roc_auc": 0.9341772151898734
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.07497900364230663,
+          "learning_rate": 0.00028144600200657956,
+          "eval_patient_balanced_accuracy": 0.6810126582278482,
+          "eval_patient_mean_probability": 0.86060741757118,
+          "seconds": 46.5,
+          "eval_patient_roc_auc": 0.889873417721519
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.0637049795938278,
+          "learning_rate": 0.00027135254915624217,
+          "eval_patient_balanced_accuracy": 0.9056962025316455,
+          "eval_patient_mean_probability": 0.7315188828192281,
+          "seconds": 46.3,
+          "eval_patient_roc_auc": 0.9417721518987341
+        },
+        {
+          "epoch": 6,
+          "train_loss": 0.05135922013695304,
+          "learning_rate": 0.0002593452941132118,
+          "eval_patient_balanced_accuracy": 0.625,
+          "eval_patient_mean_probability": 0.9286495793445965,
+          "seconds": 46.4,
+          "eval_patient_roc_auc": 0.9120253164556962
+        },
+        {
+          "epoch": 7,
+          "train_loss": 0.0451824380498271,
+          "learning_rate": 0.00024561359846230347,
+          "eval_patient_balanced_accuracy": 0.8617088607594936,
+          "eval_patient_mean_probability": 0.7024788380270636,
+          "seconds": 46.6,
+          "eval_patient_roc_auc": 0.9259493670886076
+        },
+        {
+          "epoch": 8,
+          "train_loss": 0.03223947040773032,
+          "learning_rate": 0.0002303740192468495,
+          "eval_patient_balanced_accuracy": 0.8246835443037974,
+          "eval_patient_mean_probability": 0.7994753472803644,
+          "seconds": 46.4,
+          "eval_patient_roc_auc": 0.9
+        },
+        {
+          "epoch": 9,
+          "train_loss": 0.026583729001461342,
+          "learning_rate": 0.0002138668937347609,
+          "eval_patient_balanced_accuracy": 0.7930379746835443,
+          "eval_patient_mean_probability": 0.7399401570073785,
+          "seconds": 46.5,
+          "eval_patient_roc_auc": 0.9392405063291139
+        },
+        {
+          "epoch": 10,
+          "train_loss": 0.02310949360555934,
+          "learning_rate": 0.0001963525491562421,
+          "eval_patient_balanced_accuracy": 0.7436708860759493,
+          "eval_patient_mean_probability": 0.8431116904481815,
+          "seconds": 46.5,
+          "eval_patient_roc_auc": 0.9569620253164557
+        },
+        {
+          "epoch": 11,
+          "train_loss": 0.018475328203377363,
+          "learning_rate": 0.00017810719718785873,
+          "eval_patient_balanced_accuracy": 0.6873417721518987,
+          "eval_patient_mean_probability": 0.897348126067165,
+          "seconds": 46.6,
+          "eval_patient_roc_auc": 0.9075949367088607
+        }
+      ]
+    }
+  ],
+  "selection": {
+    "rule": "highest patient-level validation balanced accuracy at a fixed 0.5 threshold; configurations within 0.01 of the leader are a tie and the tie goes to the earlier (simpler) configuration; within a configuration, ties go to the earlier epoch (docs/grade_resnet18_preregistration.md \u00a713)",
+    "candidates": [
+      {
+        "configuration": "frozen_trunk",
+        "order": 0,
+        "best_epoch": 5,
+        "best_balanced_accuracy": 0.9180379746835443
+      },
+      {
+        "configuration": "full_lr1e-4",
+        "order": 1,
+        "best_epoch": 5,
+        "best_balanced_accuracy": 0.8306962025316456
+      },
+      {
+        "configuration": "full_lr3e-4",
+        "order": 2,
+        "best_epoch": 5,
+        "best_balanced_accuracy": 0.9056962025316455
+      }
+    ],
+    "leader_by_raw_score": "frozen_trunk",
+    "tie_tolerance": 0.01,
+    "tied_with_leader": [
+      "frozen_trunk"
+    ],
+    "selected_configuration": "frozen_trunk",
+    "selected_epoch": 5,
+    "selected_balanced_accuracy": 0.9180379746835443,
+    "simpler_model_preferred_over_leader": false,
+    "decided_using": "validation only; the test split was not opened"
+  }
+}
