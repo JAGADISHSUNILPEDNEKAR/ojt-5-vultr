@@ -71,9 +71,47 @@ def load_cells(out_dir: pathlib.Path) -> list[dict]:
 
 
 def stage_a_summary(cells: list[dict]) -> dict:
-    """The ROI search table plus the decision the pre-registered rule makes."""
-    decision = roi_v2.select_roi(cells)
+    """The ROI search table plus the decision the pre-registered rule makes.
+
+    The decision is computed on :data:`roi_v2.SELECTION_SEED` alone. That is not
+    a convenience: under Amendment 1 only two candidates received all three
+    seeds, so a mean over every cell on disk would compare a three-seed estimate
+    against five one-seed estimates and could reorder the table purely on how
+    much compute each candidate received. What that unbalanced recomputation
+    would have given is reported anyway, under
+    ``unbalanced_recomputation_not_the_decision``, so the difference is on the
+    record rather than hidden.
+    """
+    selection_cells = [
+        c for c in cells if int(c["seed"]) == roi_v2.SELECTION_SEED
+    ]
+    decision = roi_v2.select_roi(selection_cells)
+    decision["selection_seed"] = roi_v2.SELECTION_SEED
+    decision["equal_footing"] = (
+        f"every candidate contributed {roi_v2.CV_FOLDS} folds at seed "
+        f"{roi_v2.SELECTION_SEED}; no candidate had more compute than another"
+    )
+    decision["frozen_by"] = (
+        "Amendment 1, recorded before the seed-extension cells existed"
+    )
     selected = decision["selected_context_factor"]
+
+    # Reported, and explicitly not used to decide anything.
+    all_cells_decision = roi_v2.select_roi(cells)
+    decision["unbalanced_recomputation_not_the_decision"] = {
+        "what_it_is": (
+            "select_roi re-run over every cell on disk, where 1.25 and 2.8 carry "
+            "three seeds and the other four carry one"
+        ),
+        "would_have_selected": all_cells_decision["selected_context_factor"],
+        "why_it_does_not_govern": (
+            "it is not an equal-footing comparison, and Amendment 1 froze the ROI "
+            "choice on the seed every candidate ran before these cells existed. "
+            "Re-selecting on it would be choosing the ROI after seeing which "
+            "candidates happened to receive more compute"
+        ),
+        "per_factor": all_cells_decision["per_factor"],
+    }
     coverage = {}
     for factor in CONTEXT_FACTORS:
         seeds = sorted(
@@ -92,9 +130,50 @@ def stage_a_summary(cells: list[dict]) -> dict:
         ),
         "coverage": coverage,
         "design_complete": complete,
+        "seed_extension": {
+            "clause": "Amendment 1 (§10 computational-cost fallback)",
+            "factors_with_all_three_seeds": sorted(
+                float(f)
+                for f, v in coverage.items()
+                if v["n_seeds"] == len(roi_v2.SEEDS)
+            ),
+            "factors_with_one_seed": sorted(
+                float(f) for f, v in coverage.items() if v["n_seeds"] == 1
+            ),
+            "role": (
+                "seed stability for the two Stage C conditions; explicitly barred "
+                "from re-opening the ROI choice"
+            ),
+            "per_factor_all_seeds": {
+                str(factor): {
+                    "seeds": sorted(
+                        int(c["seed"])
+                        for c in cells
+                        if float(c["context_factor"]) == factor
+                    ),
+                    "roc_auc_per_seed": [
+                        c["roc_auc_mean"]
+                        for c in sorted(
+                            (c for c in cells if float(c["context_factor"]) == factor),
+                            key=lambda c: c["seed"],
+                        )
+                    ],
+                    "balanced_accuracy_per_seed": [
+                        c["balanced_accuracy_mean"]
+                        for c in sorted(
+                            (c for c in cells if float(c["context_factor"]) == factor),
+                            key=lambda c: c["seed"],
+                        )
+                    ],
+                }
+                for factor in sorted(
+                    {float(c["context_factor"]) for c in cells}
+                )
+            },
+        },
         "decision": decision,
         "selected_context_factor": selected,
-        "stage_b_epoch": roi_v2.stage_b_epoch(cells, selected),
+        "stage_b_epoch": roi_v2.stage_b_epoch(selection_cells, selected),
         "stability": {
             str(factor): roi_v2.stability_report(cells, factor)
             for factor in CONTEXT_FACTORS

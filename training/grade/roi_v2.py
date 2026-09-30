@@ -85,6 +85,15 @@ PHASE = "24"
 #: Pre-registration §9. Exactly three, fixed before any result was seen.
 SEEDS = (20240517, 20240518, 20240519)
 
+#: Amendment 1. Under the §10 cost clause only two of the six ROI candidates
+#: received all three seeds, so a mean taken over "every cell on disk" would
+#: compare a three-seed estimate against five one-seed estimates and move the
+#: ranking by nothing but how much compute each candidate happened to get. The
+#: ROI decision is therefore made on the one seed every candidate ran, which is
+#: the only equal-footing comparison available, and the amendment froze it there
+#: before the extension cells existed.
+SELECTION_SEED = 20240517
+
 #: Pre-registration §10, Stage A.
 CV_FOLDS = 5
 

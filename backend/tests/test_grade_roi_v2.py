@@ -530,6 +530,18 @@ def _cell(factor: float, seed: int, auc: float, ba: float) -> dict:
                 "selected_roc_auc": auc,
                 "selected_balanced_accuracy": ba,
                 "budget_was_binding": False,
+                # A two-epoch history is enough for stability_report to run; the
+                # selection tests do not depend on its values.
+                "history": [
+                    {
+                        "eval_patient_balanced_accuracy": ba,
+                        "eval_patient_roc_auc": auc,
+                    },
+                    {
+                        "eval_patient_balanced_accuracy": ba - 0.02,
+                        "eval_patient_roc_auc": auc - 0.01,
+                    },
+                ],
             }
         ]
         * 5,
@@ -765,3 +777,42 @@ def test_stage_b_keeps_the_stage_a_learning_rate_trajectory(cache: dict):
     assert own_budget[-1] < long_budget[-1]
     assert own_budget[-1] == pytest.approx(0.0, abs=1e-9)
     assert long_budget[-1] > 0.9 * roi_v2.CONFIGURATION["learning_rate"]
+
+
+def test_the_roi_decision_uses_only_the_equal_footing_selection_seed():
+    """Amendment 1: extra compute on one candidate must not reorder the table.
+
+    Under the §10 cost fallback only two candidates received all three seeds. A
+    mean taken over every cell on disk would then compare a three-seed estimate
+    against one-seed estimates, so a candidate could win or lose on how much
+    compute it happened to get. The decision is computed on the one seed every
+    candidate ran; this test builds exactly that trap and checks the rule does
+    not fall into it.
+    """
+    from training.grade import roi_v2_report
+
+    cells = []
+    # On the shared seed, 1.25 leads outright and beyond the tie tolerance.
+    cells.append(_cell(1.25, roi_v2.SELECTION_SEED, 0.9374, 0.781))
+    cells.append(_cell(1.5, roi_v2.SELECTION_SEED, 0.9304, 0.748))
+    cells.append(_cell(2.8, roi_v2.SELECTION_SEED, 0.9000, 0.700))
+    # The extension seeds drag 1.25's mean down into a tie with 1.5, which under
+    # an all-cells mean would hand the tie-break to the larger factor.
+    for seed in roi_v2.SEEDS[1:]:
+        cells.append(_cell(1.25, seed, 0.9271, 0.760))
+        cells.append(_cell(2.8, seed, 0.9032, 0.762))
+
+    summary = roi_v2_report.stage_a_summary(cells)
+    assert summary["selected_context_factor"] == 1.25
+    assert summary["decision"]["selection_seed"] == roi_v2.SELECTION_SEED
+    assert all(s["n_runs"] == 5 for s in summary["decision"]["per_factor"])
+
+    # The alternative is recorded rather than hidden, and marked as not deciding.
+    alternative = summary["decision"]["unbalanced_recomputation_not_the_decision"]
+    assert alternative["would_have_selected"] != 1.25
+    assert "equal-footing" in alternative["why_it_does_not_govern"]
+
+    # And the extension is reported as stability data for the two conditions.
+    extension = summary["seed_extension"]
+    assert extension["factors_with_all_three_seeds"] == [1.25, 2.8]
+    assert "barred from re-opening" in extension["role"]
