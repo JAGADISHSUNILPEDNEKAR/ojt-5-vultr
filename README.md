@@ -307,6 +307,13 @@ Tumour-type classification:
 | [`docs/grade_baseline_results.json`](docs/grade_baseline_results.json) | Machine-readable baseline results — hyperparameter grids, coefficients, importances, sanity checks, feature ablation, escalation decision |
 | [`docs/grade_baseline_validation_metrics.json`](docs/grade_baseline_validation_metrics.json) | Machine-readable validation metrics — full metric set per model with Wilson and patient-bootstrap intervals |
 | [`docs/grade_baseline_config.json`](docs/grade_baseline_config.json) | Machine-readable experiment config — seeds, grids, software versions, manifest hash, test-split status |
+| [`docs/grade_resnet18_preregistration.md`](docs/grade_resnet18_preregistration.md) | **Phase 23 pre-registration** — input representation, ROI, slice selection, aggregation, architecture, search space, checkpoint rule and escalation bar, all fixed before the first validation forward pass |
+| [`docs/grade_resnet18_results.md`](docs/grade_resnet18_results.md) | **Phase 23 ResNet-18 report** — 4-channel `[T1c, FLAIR, T2, binary ROI]` CNN, patient-level validation metrics with CIs, calibration, exposure and failure analysis, train-only CV. Escalation criterion **not** met; no test-set performance was calculated |
+| [`docs/grade_resnet18_metrics.json`](docs/grade_resnet18_metrics.json) | Machine-readable Phase 23 metrics — full patient-level metric set with intervals, the recomputed non-circular reference baseline, checkpoint selection and escalation decision |
+| [`docs/grade_resnet18_config.json`](docs/grade_resnet18_config.json) | Machine-readable Phase 23 config — seeds, three-configuration search space, train-only channel statistics, ROI contract, conv1 adaptation rule, versions |
+| [`docs/grade_resnet18_training_history.json`](docs/grade_resnet18_training_history.json) | Machine-readable training history — per-epoch loss and patient-level validation metrics for all three configurations |
+| [`docs/grade_resnet18_calibration.json`](docs/grade_resnet18_calibration.json) | Machine-readable calibration — ECE, Brier, reliability bins, fitted temperature |
+| [`docs/grade_resnet18_failure_analysis.json`](docs/grade_resnet18_failure_analysis.json) | Machine-readable failure analysis — the 10 misclassified validation patients and the patterns examined |
 
 Machine-readable artefacts sit beside them:
 `classification_v1_evaluation.json`, `classification_v1_leakage_audit.json`,
@@ -314,10 +321,21 @@ Machine-readable artefacts sit beside them:
 `grade_dataset_label_audit.json`, `grade_manifest.lock.json`, `grade_experiment_results.json`,
 `grade_data_resolution.json`, `grade_modality_verification.json`, `grade_cache_manifest.json`,
 `grade_feature_definition.json`, `grade_baseline_results.json`,
-`grade_baseline_validation_metrics.json`, `grade_baseline_config.json`.
+`grade_baseline_validation_metrics.json`, `grade_baseline_config.json`,
+`grade_resnet18_config.json`, `grade_resnet18_metrics.json`,
+`grade_resnet18_training_history.json`, `grade_resnet18_calibration.json`,
+`grade_resnet18_failure_analysis.json`.
 
 The grade feature tables (`feature_table_train.parquet`, `feature_table_val.parquet`)
 and the fitted baseline estimators stay out of Git, in
 `/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_baselines/`. Regenerate both
 with `training/grade/features.py` then `training/grade/baseline.py`; neither can
 read the frozen test split.
+
+The Phase 23 ResNet-18 checkpoint (45 MB) and its slice- and patient-level
+prediction CSVs stay out of Git too, in
+`/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_resnet18/`. Regenerate with
+`training/grade/resnet18.py`, which reads the frozen Phase 21B ROI cache and
+refuses the test split in two places. The model is a research experiment: it is
+not wired into the API, `who_grade` is not implemented, and its checkpoint
+contract records `research_only: true`.
