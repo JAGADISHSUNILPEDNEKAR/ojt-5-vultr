@@ -1,0 +1,163 @@
+{
+  "split": "val",
+  "unit": "patient",
+  "aggregation": "mean",
+  "headline_probabilities_are": "uncalibrated",
+  "uncalibrated": {
+    "ece": 0.12882768778710682,
+    "brier": 0.08904251055462517,
+    "bins": 10,
+    "binning": "equal width on the predicted probability of grade 4",
+    "reliability": [
+      {
+        "lower": 0.0,
+        "upper": 0.1,
+        "count": 10,
+        "mean_predicted": 0.02756471033988476,
+        "observed_positive_rate": 0.2
+      },
+      {
+        "lower": 0.1,
+        "upper": 0.2,
+        "count": 2,
+        "mean_predicted": 0.12778002076538542,
+        "observed_positive_rate": 0.5
+      },
+      {
+        "lower": 0.2,
+        "upper": 0.30000000000000004,
+        "count": 2,
+        "mean_predicted": 0.21946072252467275,
+        "observed_positive_rate": 0.0
+      },
+      {
+        "lower": 0.30000000000000004,
+        "upper": 0.4,
+        "count": 10,
+        "mean_predicted": 0.34930492884723213,
+        "observed_positive_rate": 0.5
+      },
+      {
+        "lower": 0.4,
+        "upper": 0.5,
+        "count": 4,
+        "mean_predicted": 0.44618849975522606,
+        "observed_positive_rate": 0.25
+      },
+      {
+        "lower": 0.5,
+        "upper": 0.6000000000000001,
+        "count": 4,
+        "mean_predicted": 0.5665725112467044,
+        "observed_positive_rate": 1.0
+      },
+      {
+        "lower": 0.6000000000000001,
+        "upper": 0.7000000000000001,
+        "count": 5,
+        "mean_predicted": 0.6512292155623436,
+        "observed_positive_rate": 1.0
+      },
+      {
+        "lower": 0.7000000000000001,
+        "upper": 0.8,
+        "count": 7,
+        "mean_predicted": 0.7501339495556231,
+        "observed_positive_rate": 0.8571428571428571
+      },
+      {
+        "lower": 0.8,
+        "upper": 0.9,
+        "count": 13,
+        "mean_predicted": 0.8551774982936108,
+        "observed_positive_rate": 1.0
+      },
+      {
+        "lower": 0.9,
+        "upper": 1.0,
+        "count": 42,
+        "mean_predicted": 0.9655903969580928,
+        "observed_positive_rate": 1.0
+      }
+    ]
+  },
+  "temperature_scaling": {
+    "temperature": 0.14744291152859523,
+    "fitted_on": "train patient-level aggregated probabilities",
+    "fitted_with": "NLL minimisation, bounded Brent on [0.05, 20]",
+    "train_nll_before": 0.059221456072238506,
+    "train_nll_after": 0.003938272158598715,
+    "n_train_patients": 298,
+    "validation_used_to_fit": false,
+    "test_used_to_fit": false
+  },
+  "calibrated_secondary": {
+    "ece": 0.09661103080692753,
+    "brier": 0.09665573082267213,
+    "reliability": [
+      {
+        "lower": 0.0,
+        "upper": 0.1,
+        "count": 25,
+        "mean_predicted": 0.010448745736556783,
+        "observed_positive_rate": 0.32
+      },
+      {
+        "lower": 0.1,
+        "upper": 0.2,
+        "count": 1,
+        "mean_predicted": 0.11746912765811246,
+        "observed_positive_rate": 0.0
+      },
+      {
+        "lower": 0.2,
+        "upper": 0.30000000000000004,
+        "count": 0
+      },
+      {
+        "lower": 0.30000000000000004,
+        "upper": 0.4,
+        "count": 2,
+        "mean_predicted": 0.3628584621424473,
+        "observed_positive_rate": 0.5
+      },
+      {
+        "lower": 0.4,
+        "upper": 0.5,
+        "count": 0
+      },
+      {
+        "lower": 0.5,
+        "upper": 0.6000000000000001,
+        "count": 0
+      },
+      {
+        "lower": 0.6000000000000001,
+        "upper": 0.7000000000000001,
+        "count": 1,
+        "mean_predicted": 0.6542765296399907,
+        "observed_positive_rate": 1.0
+      },
+      {
+        "lower": 0.7000000000000001,
+        "upper": 0.8,
+        "count": 0
+      },
+      {
+        "lower": 0.8,
+        "upper": 0.9,
+        "count": 2,
+        "mean_predicted": 0.8753196344447118,
+        "observed_positive_rate": 1.0
+      },
+      {
+        "lower": 0.9,
+        "upper": 1.0,
+        "count": 68,
+        "mean_predicted": 0.9976305042419992,
+        "observed_positive_rate": 0.9852941176470589
+      }
+    ],
+    "status": "secondary; the headline metrics in metrics.json are computed on the uncalibrated probabilities"
+  }
+}
