@@ -1,0 +1,79 @@
+{
+  "generated_utc": "2026-09-29T23:33:02.204680+00:00",
+  "resolution_timestamp": "2026-09-29T23:33:02.205377+00:00",
+  "dataset_root": "/Volumes/Extreme SSD/UCSF-PDGM/raw",
+  "dataset_root_is_configurable": true,
+  "dataset_root_note": "Paths in grade_manifest_resolved.csv and in this report are relative to dataset_root. Point --dataset-root at any copy of the package.",
+  "dataset": {
+    "collection": "UCSF-PDGM",
+    "version": "v5 (2025-05-30)",
+    "doi": "10.7937/tcia.bdgf-8v37",
+    "faspex_package_id": 1065,
+    "package_declared_size_gb": 142,
+    "package_declared_folders": 501,
+    "package_declared_people": 495,
+    "package_declared_files": 12030,
+    "acquisition": "IBM Aspera Faspex 5 public delivery, per-file selection"
+  },
+  "manifest": "docs/grade_manifest.csv",
+  "manifest_hash": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+  "manifest_changed": false,
+  "studies_expected": 501,
+  "studies_resolved": 501,
+  "patients_expected": 495,
+  "patients_resolved": 495,
+  "patients_missing": [],
+  "missing_modalities": {},
+  "duplicate_files": [],
+  "invalid_files": [],
+  "segmentation_label_values": [
+    0,
+    1,
+    2,
+    4
+  ],
+  "segmentation_label_value_study_counts": {
+    "0": 501,
+    "1": 401,
+    "2": 501,
+    "4": 426
+  },
+  "segmentation_label_sets_observed": [
+    "[0, 1, 2, 4]",
+    "[0, 1, 2]",
+    "[0, 2, 4]",
+    "[0, 2]"
+  ],
+  "geometry": {
+    "shapes": {
+      "(240, 240, 155)": 2505
+    },
+    "voxel_sizes_mm": {
+      "(1.0, 1.0, 1.0)": 2505
+    },
+    "datatype_by_column": {
+      "t1_path:4": 501,
+      "t1c_path:4": 501,
+      "t2_path:4": 501,
+      "flair_path:4": 501,
+      "segmentation_path:2": 501
+    }
+  },
+  "integrity_check": {
+    "method": "full gzip decompression of every resolved file",
+    "performed": true,
+    "why": "the Aspera transfer reported success while delivering one file corrupted at the correct length with a valid NIfTI header; only full decompression detected it"
+  },
+  "modality_selection": {
+    "columns": {
+      "t1_path": "T1",
+      "t1c_path": "T1c",
+      "t2_path": "T2",
+      "flair_path": "FLAIR",
+      "segmentation_path": "tumor_segmentation"
+    },
+    "bias_corrected_variants_used": false,
+    "bias_corrected_variants_note": "*_bias.nii.gz exist for every structural sequence and are not used; intensity normalisation belongs to preprocessing.",
+    "substitution_policy": "none - a study missing a required modality is reported, never backfilled from another sequence"
+  }
+}
