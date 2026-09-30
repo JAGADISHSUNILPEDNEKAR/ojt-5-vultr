@@ -1,0 +1,494 @@
+{
+  "schema_version": "1.0.0",
+  "task": {
+    "positive_class": "WHO CNS 2021 Grade 4",
+    "negative_class": "WHO CNS 2021 Grade 2 or 3",
+    "label_mapping": {
+      "2": 0,
+      "3": 0,
+      "4": 1
+    },
+    "original_label_retained_as": "original_who_grade"
+  },
+  "unit_of_observation": "patient (one baseline study each; follow-up studies excluded)",
+  "compartment_semantics": {
+    "source": "docs/grade_data_acquisition.md \u00a75 \u2014 measured label set {0,1,2,4} corroborated against TCIA's description of the BraTS 2021 segmentation of this collection; not inferred from the numerals",
+    "labels": {
+      "1": "necrotic / non-enhancing tumour core (NCR/NET)",
+      "2": "peritumoral oedema / FLAIR abnormality (ED)",
+      "4": "enhancing tumour (ET)",
+      "3": "never present in any of the 501 delivered studies"
+    }
+  },
+  "intensity_reference": {
+    "region": "skull-stripped brain minus the whole tumour dilated by 5 voxels (6-connected, 1 mm isotropic grid)",
+    "statistic": "median, per contrast, per subject",
+    "why": "MR intensity has no absolute units; a within-subject reference makes every intensity feature computable from one patient alone, so extraction cannot leak information between splits",
+    "minimum_voxels": 50000
+  },
+  "population_statistics_used_during_extraction": "none",
+  "train_only_fitting": "No feature requires a population statistic, so extraction is split-independent. The only train-fitted object in this phase is the standardiser used by the linear model, fitted in training/grade/baseline.py on the training split alone.",
+  "model_features": [
+    "log_wt_volume_ml",
+    "log_ncr_volume_ml",
+    "log_ed_volume_ml",
+    "log_et_volume_ml",
+    "et_fraction_wt",
+    "ncr_fraction_wt",
+    "et_fraction_tc",
+    "wt_fraction_brain",
+    "has_enhancing",
+    "has_necrosis",
+    "bbox_dim_lr_mm",
+    "bbox_dim_ap_mm",
+    "bbox_dim_si_mm",
+    "wt_sphericity",
+    "wt_bilateral_fraction",
+    "centroid_lateral_offset_mm",
+    "centroid_ap_offset_mm",
+    "centroid_si_offset_mm",
+    "enhancement_ratio_wt",
+    "enhancement_p95_wt",
+    "flair_ed_ratio",
+    "t1c_heterogeneity_wt"
+  ],
+  "context_features": [
+    "brain_volume_ml",
+    "t2_wt_ratio",
+    "wt_surface_area_mm2",
+    "tc_volume_ml",
+    "nab_voxels"
+  ],
+  "identity_columns": [
+    "patient_id",
+    "study_id",
+    "original_who_grade",
+    "binary_grade",
+    "dataset_split",
+    "segmentation_exposure_status"
+  ],
+  "features": [
+    {
+      "name": "log_wt_volume_ml",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "volume",
+      "definition": "log1p of the whole-tumour volume in millilitres; whole tumour = labels {1,2,4}",
+      "source": "segmentation",
+      "units": "log1p(mL)",
+      "normalisation": "none (absolute physical volume); log1p for skew",
+      "train_only_fit": false,
+      "interpretation": "Overall tumour burden. Log because glioma volumes span three orders of magnitude, and because it removes the exact linear dependency WT = NCR + ED + ET between the four volume features."
+    },
+    {
+      "name": "log_ncr_volume_ml",
+      "compartment_dependent": true,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "volume",
+      "definition": "log1p of the label-1 (necrotic / non-enhancing core) volume in millilitres",
+      "source": "segmentation",
+      "units": "log1p(mL)",
+      "normalisation": "none; log1p for skew",
+      "train_only_fit": false,
+      "interpretation": "Necrosis is one of the two histological features that define glioblastoma under WHO CNS 2021."
+    },
+    {
+      "name": "log_ed_volume_ml",
+      "compartment_dependent": true,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "volume",
+      "definition": "log1p of the label-2 (peritumoral oedema / FLAIR abnormality) volume in millilitres",
+      "source": "segmentation",
+      "units": "log1p(mL)",
+      "normalisation": "none; log1p for skew",
+      "train_only_fit": false,
+      "interpretation": "The non-enhancing T2/FLAIR abnormality, which includes both vasogenic oedema and infiltrating tumour."
+    },
+    {
+      "name": "log_et_volume_ml",
+      "compartment_dependent": true,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "volume",
+      "definition": "log1p of the label-4 (enhancing tumour) volume in millilitres",
+      "source": "segmentation",
+      "units": "log1p(mL)",
+      "normalisation": "none; log1p for skew",
+      "train_only_fit": false,
+      "interpretation": "Contrast enhancement reflects blood-brain-barrier breakdown and microvascular proliferation \u2014 the other WHO CNS 2021 grade-4 defining feature."
+    },
+    {
+      "name": "et_fraction_wt",
+      "compartment_dependent": true,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "ratio",
+      "definition": "label-4 voxels / whole-tumour voxels",
+      "source": "segmentation",
+      "units": "dimensionless, [0, 1]",
+      "normalisation": "self-normalising (ratio within the same mask)",
+      "train_only_fit": false,
+      "interpretation": "What share of the lesion enhances, independent of how big the lesion is."
+    },
+    {
+      "name": "ncr_fraction_wt",
+      "compartment_dependent": true,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "ratio",
+      "definition": "label-1 voxels / whole-tumour voxels",
+      "source": "segmentation",
+      "units": "dimensionless, [0, 1]",
+      "normalisation": "self-normalising",
+      "train_only_fit": false,
+      "interpretation": "What share of the lesion is necrotic core. The oedema fraction is deliberately absent: the three fractions sum to exactly 1, so including all three would be perfectly collinear."
+    },
+    {
+      "name": "et_fraction_tc",
+      "compartment_dependent": true,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "ratio",
+      "definition": "label-4 voxels / (label-1 + label-4) voxels; 0.0 when the tumour core is empty",
+      "source": "segmentation",
+      "units": "dimensionless, [0, 1]",
+      "normalisation": "self-normalising",
+      "train_only_fit": false,
+      "interpretation": "Within the solid core, the balance between enhancing and necrotic tissue. Read together with has_enhancing and has_necrosis, which disambiguate the 0.0 fallback from a genuinely non-enhancing core."
+    },
+    {
+      "name": "wt_fraction_brain",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "ratio",
+      "definition": "whole-tumour voxels / skull-stripped brain voxels",
+      "source": "segmentation + T1 brain mask",
+      "units": "dimensionless, [0, 1]",
+      "normalisation": "self-normalising against the same subject's brain",
+      "train_only_fit": false,
+      "interpretation": "Tumour burden relative to head size, so a large tumour in a large brain is not counted as more advanced than the same tumour in a small one."
+    },
+    {
+      "name": "has_enhancing",
+      "compartment_dependent": true,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "presence",
+      "definition": "1.0 if any label-4 voxel is present, else 0.0",
+      "source": "segmentation",
+      "units": "indicator",
+      "normalisation": "none",
+      "train_only_fit": false,
+      "interpretation": "Presence, not amount, of enhancement. 75 of the 501 delivered studies have no enhancing compartment at all; a purely continuous encoding cannot express that as a distinct state."
+    },
+    {
+      "name": "has_necrosis",
+      "compartment_dependent": true,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "presence",
+      "definition": "1.0 if any label-1 voxel is present, else 0.0",
+      "source": "segmentation",
+      "units": "indicator",
+      "normalisation": "none",
+      "train_only_fit": false,
+      "interpretation": "Presence, not amount, of a necrotic core. 100 of the 501 delivered studies have none."
+    },
+    {
+      "name": "bbox_dim_lr_mm",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "shape",
+      "definition": "whole-tumour bounding-box extent along the left-right axis",
+      "source": "segmentation",
+      "units": "mm",
+      "normalisation": "none (all volumes share one 1 mm isotropic grid)",
+      "train_only_fit": false,
+      "interpretation": "Maximum lateral spread, the axis a radiologist measures first on an axial slice."
+    },
+    {
+      "name": "bbox_dim_ap_mm",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "shape",
+      "definition": "whole-tumour bounding-box extent along the anterior-posterior axis",
+      "source": "segmentation",
+      "units": "mm",
+      "normalisation": "none",
+      "train_only_fit": false,
+      "interpretation": "Maximum anterior-posterior spread."
+    },
+    {
+      "name": "bbox_dim_si_mm",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "shape",
+      "definition": "whole-tumour bounding-box extent along the inferior-superior axis",
+      "source": "segmentation",
+      "units": "mm",
+      "normalisation": "none",
+      "train_only_fit": false,
+      "interpretation": "Craniocaudal spread, i.e. how many axial slices the lesion touches."
+    },
+    {
+      "name": "wt_sphericity",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "shape",
+      "definition": "pi^(1/3) * (6V)^(2/3) / A, with V the whole-tumour volume in mm^3 and A its surface area in mm^2 from 6-connected face counting",
+      "source": "segmentation",
+      "units": "dimensionless, (0, 1]; 1 = perfect sphere",
+      "normalisation": "scale-invariant by construction",
+      "train_only_fit": false,
+      "interpretation": "How compact the lesion is. A rounded, sharply bounded mass and a diffuse infiltrative one can have the same volume and very different sphericity. Voxelised surface area overestimates true area, so the absolute value is biased low; the comparison between patients is what is used."
+    },
+    {
+      "name": "wt_bilateral_fraction",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "spatial",
+      "definition": "min(voxels left of the brain centroid, voxels right of it) / whole-tumour voxels",
+      "source": "segmentation + T1 brain mask",
+      "units": "dimensionless, [0, 0.5]",
+      "normalisation": "midline taken as the same subject's brain-mask centroid, not an atlas constant",
+      "train_only_fit": false,
+      "interpretation": "Midline crossing. 0 is a strictly unilateral lesion; values approaching 0.5 describe the butterfly pattern associated with high-grade infiltration across the corpus callosum."
+    },
+    {
+      "name": "centroid_lateral_offset_mm",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "spatial",
+      "definition": "|tumour centroid x - brain centroid x|",
+      "source": "segmentation + T1 brain mask",
+      "units": "mm",
+      "normalisation": "relative to the same subject's brain centroid; absolute value because left and right are not clinically distinct here",
+      "train_only_fit": false,
+      "interpretation": "How far off midline the lesion sits."
+    },
+    {
+      "name": "centroid_ap_offset_mm",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "spatial",
+      "definition": "tumour centroid y - brain centroid y (positive = anterior)",
+      "source": "segmentation + T1 brain mask",
+      "units": "mm",
+      "normalisation": "relative to the same subject's brain centroid",
+      "train_only_fit": false,
+      "interpretation": "Frontal versus occipital position."
+    },
+    {
+      "name": "centroid_si_offset_mm",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "model",
+      "group": "spatial",
+      "definition": "tumour centroid z - brain centroid z (positive = superior)",
+      "source": "segmentation + T1 brain mask",
+      "units": "mm",
+      "normalisation": "relative to the same subject's brain centroid",
+      "train_only_fit": false,
+      "interpretation": "Supratentorial versus infratentorial tendency."
+    },
+    {
+      "name": "enhancement_ratio_wt",
+      "compartment_dependent": false,
+      "needs_mr_intensity": true,
+      "role": "model",
+      "group": "intensity",
+      "definition": "median(T1c / median T1c in normal-appearing brain) over the whole tumour, divided by the same quantity computed on T1",
+      "source": "T1c and T1",
+      "units": "dimensionless",
+      "normalisation": "each contrast divided by its own normal-appearing-brain median for that subject, then the two compared",
+      "train_only_fit": false,
+      "interpretation": "How much brighter the lesion becomes after gadolinium, in units of that subject's own normal brain. Defined for every patient, including the 75 with no enhancing compartment, because it is measured over the whole tumour rather than over label 4."
+    },
+    {
+      "name": "enhancement_p95_wt",
+      "compartment_dependent": false,
+      "needs_mr_intensity": true,
+      "role": "model",
+      "group": "intensity",
+      "definition": "as enhancement_ratio_wt but with the 95th percentile in place of the median",
+      "source": "T1c and T1",
+      "units": "dimensionless",
+      "normalisation": "as above",
+      "train_only_fit": false,
+      "interpretation": "Focal enhancement. A small nodule of avid enhancement in an otherwise non-enhancing tumour moves the 95th percentile and barely moves the median."
+    },
+    {
+      "name": "flair_ed_ratio",
+      "compartment_dependent": true,
+      "needs_mr_intensity": true,
+      "role": "model",
+      "group": "intensity",
+      "definition": "median FLAIR in label 2 / median FLAIR in normal-appearing brain",
+      "source": "FLAIR",
+      "units": "dimensionless",
+      "normalisation": "within-subject normal-appearing-brain median",
+      "train_only_fit": false,
+      "interpretation": "How conspicuous the FLAIR abnormality is. Label 2 is present in all 501 delivered studies, so this is always defined."
+    },
+    {
+      "name": "t1c_heterogeneity_wt",
+      "compartment_dependent": false,
+      "needs_mr_intensity": true,
+      "role": "model",
+      "group": "intensity",
+      "definition": "(p90 - p10) / median of normalised T1c within the whole tumour",
+      "source": "T1c",
+      "units": "dimensionless",
+      "normalisation": "within-subject normal-appearing-brain median, then a self-normalising spread",
+      "train_only_fit": false,
+      "interpretation": "Internal signal heterogeneity. A tumour containing both necrosis and avid enhancement has a wide spread; a uniform low-grade lesion has a narrow one."
+    },
+    {
+      "name": "brain_volume_ml",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "context",
+      "group": "context",
+      "definition": "skull-stripped brain volume (T1 > 0) in millilitres",
+      "source": "T1 brain mask",
+      "units": "mL",
+      "normalisation": "none",
+      "train_only_fit": false,
+      "interpretation": "Not tumour information. It is retained because it is the obvious confounder to check: grade-4 patients are older on average, older brains are smaller, so a model given brain volume could learn age rather than morphology. Kept out of the feature set and examined in the sanity check instead.",
+      "excluded_because": "a patient-level covariate, not a property of the tumour; including it would let the model learn an age proxy"
+    },
+    {
+      "name": "t2_wt_ratio",
+      "compartment_dependent": false,
+      "needs_mr_intensity": true,
+      "role": "context",
+      "group": "context",
+      "definition": "median T2 in the whole tumour / median T2 in normal-appearing brain",
+      "source": "T2",
+      "units": "dimensionless",
+      "normalisation": "within-subject normal-appearing-brain median",
+      "train_only_fit": false,
+      "interpretation": "T2 conspicuity of the lesion.",
+      "excluded_because": "near-duplicate of flair_ed_ratio \u2014 FLAIR is the sequence that defines the label-2 compartment, so T2 adds little beyond it and costs a degree of freedom the 60 training negatives cannot spare"
+    },
+    {
+      "name": "wt_surface_area_mm2",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "context",
+      "group": "context",
+      "definition": "whole-tumour surface area by 6-connected face counting",
+      "source": "segmentation",
+      "units": "mm^2",
+      "normalisation": "none",
+      "train_only_fit": false,
+      "interpretation": "Raw input to wt_sphericity, kept so that value can be recomputed from the table.",
+      "excluded_because": "exactly determined by wt_sphericity together with log_wt_volume_ml"
+    },
+    {
+      "name": "tc_volume_ml",
+      "compartment_dependent": true,
+      "needs_mr_intensity": false,
+      "role": "context",
+      "group": "context",
+      "definition": "tumour-core volume (labels 1 + 4) in millilitres",
+      "source": "segmentation",
+      "units": "mL",
+      "normalisation": "none",
+      "train_only_fit": false,
+      "interpretation": "The BraTS tumour-core compartment, reported because it is the standard summary.",
+      "excluded_because": "the exact sum of the label-1 and label-4 volumes, both already present"
+    },
+    {
+      "name": "nab_voxels",
+      "compartment_dependent": false,
+      "needs_mr_intensity": false,
+      "role": "context",
+      "group": "qc",
+      "definition": "number of normal-appearing-brain voxels used as the intensity reference",
+      "source": "T1 brain mask + dilated segmentation",
+      "units": "voxels",
+      "normalisation": "none",
+      "train_only_fit": false,
+      "interpretation": "Quality control for the intensity features: a tumour large enough to shrink this reference makes every intensity ratio less stable.",
+      "excluded_because": "a measurement-quality diagnostic, not a clinical feature"
+    }
+  ],
+  "generated_utc": "2026-09-30T03:55:35.906783+00:00",
+  "manifest_hash": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+  "dataset_root": "/Volumes/Extreme SSD/UCSF-PDGM/raw",
+  "software_versions": {
+    "python": "3.14.4",
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "nibabel": "5.4.2",
+    "pyarrow": "25.0.1",
+    "scikit-learn": "1.9.1"
+  },
+  "splits_extracted": [
+    "train",
+    "val"
+  ],
+  "test_split_touched": false,
+  "counts": {
+    "train": {
+      "patients": 298,
+      "positive_grade_4": 238,
+      "negative_grade_2_3": 60,
+      "by_original_grade": {
+        "2": 34,
+        "3": 26,
+        "4": 238
+      },
+      "exposed": 158,
+      "failures": 0
+    },
+    "val": {
+      "patients": 99,
+      "positive_grade_4": 79,
+      "negative_grade_2_3": 20,
+      "by_original_grade": {
+        "2": 11,
+        "3": 9,
+        "4": 79
+      },
+      "exposed": 54,
+      "failures": 0
+    }
+  },
+  "excluded_followup_studies": [
+    "UCSF-PDGM-0396_FU175d",
+    "UCSF-PDGM-0409_FU001d",
+    "UCSF-PDGM-0429_FU003d",
+    "UCSF-PDGM-0431_FU001d",
+    "UCSF-PDGM-0433_FU007d"
+  ],
+  "failures": {
+    "train": [],
+    "val": []
+  },
+  "tables": {
+    "train": {
+      "parquet": "/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_baselines/feature_table_train.parquet",
+      "csv": "/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_baselines/feature_table_train.csv",
+      "rows": 298
+    },
+    "val": {
+      "parquet": "/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_baselines/feature_table_val.parquet",
+      "csv": "/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_baselines/feature_table_val.csv",
+      "rows": 99
+    }
+  }
+}
