@@ -1,0 +1,2471 @@
+{
+  "generated_utc": "2026-09-30T03:56:47.750344+00:00",
+  "manifest_hash": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+  "seed": 20240517,
+  "counts": {
+    "train_patients": 298,
+    "val_patients": 99,
+    "train_grade_4": 238,
+    "train_grade_2_3": 60,
+    "val_grade_4": 79,
+    "val_grade_2_3": 20
+  },
+  "class_weights": {
+    "formula": "w_c = n_train / (n_classes * n_train_of_class_c)",
+    "fitted_on": "train",
+    "n_train": 298,
+    "class_counts": {
+      "0_grade_2_3": 60,
+      "1_grade_4": 238
+    },
+    "weights": {
+      "0": 2.4833333333333334,
+      "1": 0.6260504201680672
+    }
+  },
+  "comparison": [
+    {
+      "model": "majority",
+      "threshold": 0.5,
+      "balanced_accuracy": {
+        "point": 0.5,
+        "lower": 0.5,
+        "upper": 0.5,
+        "method": "patient-level percentile bootstrap"
+      },
+      "sensitivity": {
+        "point": 1.0,
+        "lower": 0.9536287883460772,
+        "upper": 1.0,
+        "method": "wilson"
+      },
+      "specificity": {
+        "point": 0.0,
+        "lower": 0.0,
+        "upper": 0.16112515805281938,
+        "method": "wilson"
+      },
+      "f1": {
+        "point": 0.8876404494382022,
+        "lower": 0.8352941176470589,
+        "upper": 0.9354838709677419,
+        "method": "patient-level percentile bootstrap"
+      },
+      "roc_auc": {
+        "point": 0.5,
+        "lower": 0.5,
+        "upper": 0.5,
+        "method": "patient-level percentile bootstrap"
+      },
+      "pr_auc": {
+        "point": 0.797979797979798,
+        "lower": 0.7171717171717171,
+        "upper": 0.8787878787878788,
+        "method": "patient-level percentile bootstrap"
+      }
+    },
+    {
+      "model": "logistic_regression",
+      "threshold": 0.5,
+      "balanced_accuracy": {
+        "point": 0.9873417721518987,
+        "lower": 0.9675324675324675,
+        "upper": 1.0,
+        "method": "patient-level percentile bootstrap"
+      },
+      "sensitivity": {
+        "point": 0.9746835443037974,
+        "lower": 0.9123141537110886,
+        "upper": 0.9930296326934152,
+        "method": "wilson"
+      },
+      "specificity": {
+        "point": 1.0,
+        "lower": 0.8388748419471806,
+        "upper": 1.0,
+        "method": "wilson"
+      },
+      "f1": {
+        "point": 0.9871794871794872,
+        "lower": 0.9664429530201343,
+        "upper": 1.0,
+        "method": "patient-level percentile bootstrap"
+      },
+      "roc_auc": {
+        "point": 0.9987341772151899,
+        "lower": 0.9938932980599647,
+        "upper": 1.0,
+        "method": "patient-level percentile bootstrap"
+      },
+      "pr_auc": {
+        "point": 0.9996815414196442,
+        "lower": 0.9984602412783573,
+        "upper": 1.0000000000000002,
+        "method": "patient-level percentile bootstrap"
+      }
+    },
+    {
+      "model": "gradient_boosting",
+      "threshold": 0.87,
+      "balanced_accuracy": {
+        "point": 0.9493670886075949,
+        "lower": 0.9135740740740741,
+        "upper": 0.9807692307692308,
+        "method": "patient-level percentile bootstrap"
+      },
+      "sensitivity": {
+        "point": 0.8987341772151899,
+        "lower": 0.8127005885203687,
+        "upper": 0.9477881920594146,
+        "method": "wilson"
+      },
+      "specificity": {
+        "point": 1.0,
+        "lower": 0.8388748419471806,
+        "upper": 1.0,
+        "method": "wilson"
+      },
+      "f1": {
+        "point": 0.9466666666666667,
+        "lower": 0.9053980074965476,
+        "upper": 0.9803921568627451,
+        "method": "patient-level percentile bootstrap"
+      },
+      "roc_auc": {
+        "point": 0.990506329113924,
+        "lower": 0.9725577514956599,
+        "upper": 1.0,
+        "method": "patient-level percentile bootstrap"
+      },
+      "pr_auc": {
+        "point": 0.9975955242862938,
+        "lower": 0.9927047455206057,
+        "upper": 1.0,
+        "method": "patient-level percentile bootstrap"
+      }
+    }
+  ],
+  "models": {
+    "majority": {
+      "rule": "predict the training-majority class for every patient",
+      "majority_class_from_train": 1,
+      "predicted_label": "grade 4",
+      "constant_probability": 0.7986577181208053,
+      "probability_source": "training positive prevalence; it carries no per-patient information",
+      "what_this_is_not": "not a model capable of grading tumours. It is the floor every other number must clear, and it is why balanced accuracy rather than accuracy is the primary metric: this rule scores 0.798 accuracy and 0.500 balanced accuracy."
+    },
+    "logistic_regression": {
+      "selected_config": {
+        "C": 0.01,
+        "class_weight": "balanced"
+      },
+      "selection_metric": "validation balanced accuracy at the validation-selected threshold",
+      "grid": [
+        {
+          "config": {
+            "C": 0.01,
+            "class_weight": null
+          },
+          "val_balanced_accuracy": 0.9873417721518987,
+          "val_balanced_accuracy_at_default_threshold": 0.875,
+          "val_roc_auc": 0.9987341772151899,
+          "selected_threshold": 0.74
+        },
+        {
+          "config": {
+            "C": 0.01,
+            "class_weight": "balanced"
+          },
+          "val_balanced_accuracy": 0.9873417721518987,
+          "val_balanced_accuracy_at_default_threshold": 0.9873417721518987,
+          "val_roc_auc": 0.9987341772151899,
+          "selected_threshold": 0.5
+        },
+        {
+          "config": {
+            "C": 0.1,
+            "class_weight": null
+          },
+          "val_balanced_accuracy": 0.9746835443037974,
+          "val_balanced_accuracy_at_default_threshold": 0.9,
+          "val_roc_auc": 0.9974683544303797,
+          "selected_threshold": 0.79
+        },
+        {
+          "config": {
+            "C": 0.1,
+            "class_weight": "balanced"
+          },
+          "val_balanced_accuracy": 0.9686708860759494,
+          "val_balanced_accuracy_at_default_threshold": 0.9560126582278481,
+          "val_roc_auc": 0.9955696202531645,
+          "selected_threshold": 0.47
+        },
+        {
+          "config": {
+            "C": 1.0,
+            "class_weight": null
+          },
+          "val_balanced_accuracy": 0.9373417721518987,
+          "val_balanced_accuracy_at_default_threshold": 0.925,
+          "val_roc_auc": 0.9860759493670885,
+          "selected_threshold": 0.59
+        },
+        {
+          "config": {
+            "C": 1.0,
+            "class_weight": "balanced"
+          },
+          "val_balanced_accuracy": 0.9310126582278482,
+          "val_balanced_accuracy_at_default_threshold": 0.9183544303797468,
+          "val_roc_auc": 0.9829113924050632,
+          "selected_threshold": 0.43
+        },
+        {
+          "config": {
+            "C": 10.0,
+            "class_weight": null
+          },
+          "val_balanced_accuracy": 0.9310126582278482,
+          "val_balanced_accuracy_at_default_threshold": 0.9123417721518987,
+          "val_roc_auc": 0.9772151898734177,
+          "selected_threshold": 0.57
+        },
+        {
+          "config": {
+            "C": 10.0,
+            "class_weight": "balanced"
+          },
+          "val_balanced_accuracy": 0.925,
+          "val_balanced_accuracy_at_default_threshold": 0.9246835443037975,
+          "val_roc_auc": 0.9721518987341772,
+          "selected_threshold": 0.07
+        }
+      ],
+      "grid_size": 8,
+      "selection_optimism": {
+        "best_val_balanced_accuracy": 0.9873417721518987,
+        "worst_val_balanced_accuracy": 0.925,
+        "range": 0.06234177215189862,
+        "reading": "the most the hyperparameter choice could have bought on this validation set. A small range means the reported number is not mostly a product of the selection."
+      },
+      "train_internal_cross_check": {
+        "folds": 5,
+        "seed": 20240517,
+        "scoring": "balanced_accuracy at a fixed 0.5 threshold",
+        "note": "diagnostic only; the reported model is selected on validation as the phase brief specifies. Standardisation and class weights are refitted inside every fold, so no fold sees another fold's statistics.",
+        "grid": [
+          {
+            "config": {
+              "C": 0.01,
+              "class_weight": null
+            },
+            "cv_balanced_accuracy_mean": 0.875,
+            "cv_balanced_accuracy_std": 0.04564354645876384,
+            "per_fold": [
+              0.8333333333333333,
+              0.8333333333333333,
+              0.875,
+              0.875,
+              0.9583333333333333
+            ]
+          },
+          {
+            "config": {
+              "C": 0.01,
+              "class_weight": "balanced"
+            },
+            "cv_balanced_accuracy_mean": 0.9081560283687944,
+            "cv_balanced_accuracy_std": 0.03680242061427842,
+            "per_fold": [
+              0.8541666666666667,
+              0.875,
+              0.9375,
+              0.926418439716312,
+              0.9476950354609929
+            ]
+          },
+          {
+            "config": {
+              "C": 0.1,
+              "class_weight": null
+            },
+            "cv_balanced_accuracy_mean": 0.8895390070921986,
+            "cv_balanced_accuracy_std": 0.03464304891296399,
+            "per_fold": [
+              0.875,
+              0.875,
+              0.875,
+              0.8643617021276595,
+              0.9583333333333333
+            ]
+          },
+          {
+            "config": {
+              "C": 0.1,
+              "class_weight": "balanced"
+            },
+            "cv_balanced_accuracy_mean": 0.8977836879432625,
+            "cv_balanced_accuracy_std": 0.044344721324988304,
+            "per_fold": [
+              0.8541666666666667,
+              0.84375,
+              0.9479166666666666,
+              0.8953900709219859,
+              0.9476950354609929
+            ]
+          },
+          {
+            "config": {
+              "C": 1.0,
+              "class_weight": null
+            },
+            "cv_balanced_accuracy_mean": 0.8957446808510638,
+            "cv_balanced_accuracy_std": 0.03558229474699171,
+            "per_fold": [
+              0.875,
+              0.8854166666666667,
+              0.90625,
+              0.8537234042553192,
+              0.9583333333333333
+            ]
+          },
+          {
+            "config": {
+              "C": 1.0,
+              "class_weight": "balanced"
+            },
+            "cv_balanced_accuracy_mean": 0.918572695035461,
+            "cv_balanced_accuracy_std": 0.05579150826737659,
+            "per_fold": [
+              0.9583333333333333,
+              0.8645833333333334,
+              0.9375,
+              0.8430851063829787,
+              0.9893617021276595
+            ]
+          },
+          {
+            "config": {
+              "C": 10.0,
+              "class_weight": null
+            },
+            "cv_balanced_accuracy_mean": 0.8977393617021278,
+            "cv_balanced_accuracy_std": 0.03932554565827228,
+            "per_fold": [
+              0.875,
+              0.8854166666666667,
+              0.9375,
+              0.8430851063829787,
+              0.9476950354609929
+            ]
+          },
+          {
+            "config": {
+              "C": 10.0,
+              "class_weight": "balanced"
+            },
+            "cv_balanced_accuracy_mean": 0.9039450354609929,
+            "cv_balanced_accuracy_std": 0.05344347817450096,
+            "per_fold": [
+              0.9166666666666667,
+              0.8645833333333334,
+              0.9166666666666666,
+              0.8324468085106382,
+              0.9893617021276595
+            ]
+          }
+        ],
+        "best_config": {
+          "C": 1.0,
+          "class_weight": "balanced"
+        }
+      },
+      "cross_check_agrees": false,
+      "threshold": {
+        "value": 0.5,
+        "selected_on": "validation",
+        "criterion": "maximise balanced accuracy; ties resolved towards 0.5",
+        "grid": [
+          0.05,
+          0.95
+        ],
+        "grid_step": 0.01
+      },
+      "class_weighting": {
+        "used": "balanced",
+        "formula": "w_c = n_train / (n_classes * n_train_of_class_c)",
+        "fitted_on": "train",
+        "n_train": 298,
+        "class_counts": {
+          "0_grade_2_3": 60,
+          "1_grade_4": 238
+        },
+        "weights": {
+          "0": 2.4833333333333334,
+          "1": 0.6260504201680672
+        },
+        "materially_changes_validation_performance": {
+          "best_with_balanced_weights": 0.9873417721518987,
+          "best_without": 0.9873417721518987,
+          "difference": 0.0,
+          "compared_on": "validation, across the predefined grid"
+        }
+      },
+      "fitted_on": "train only (298 patients)",
+      "seed": 20240517,
+      "coefficients": [
+        {
+          "feature": "has_enhancing",
+          "standardised_coefficient": 0.3026499285037819,
+          "raw_scale_coefficient": 0.8303688520946194,
+          "odds_ratio_per_train_sd": 1.3534405805314342,
+          "direction": "towards grade 4",
+          "train_mean": 0.8422818791946308,
+          "train_sd": 0.36447649468105936
+        },
+        {
+          "feature": "log_et_volume_ml",
+          "standardised_coefficient": 0.2882537480461303,
+          "raw_scale_coefficient": 0.215643904140849,
+          "odds_ratio_per_train_sd": 1.3340957853759798,
+          "direction": "towards grade 4",
+          "train_mean": 2.3087466709470075,
+          "train_sd": 1.3367117850818346
+        },
+        {
+          "feature": "has_necrosis",
+          "standardised_coefficient": 0.26575678390707436,
+          "raw_scale_coefficient": 0.6669229572583815,
+          "odds_ratio_per_train_sd": 1.3044177647107156,
+          "direction": "towards grade 4",
+          "train_mean": 0.802013422818792,
+          "train_sd": 0.3984819850849939
+        },
+        {
+          "feature": "et_fraction_tc",
+          "standardised_coefficient": 0.22632127339469912,
+          "raw_scale_coefficient": 0.7167438926024727,
+          "odds_ratio_per_train_sd": 1.2539784704895172,
+          "direction": "towards grade 4",
+          "train_mean": 0.6248421237745216,
+          "train_sd": 0.31576309994485513
+        },
+        {
+          "feature": "enhancement_p95_wt",
+          "standardised_coefficient": 0.2249233041495654,
+          "raw_scale_coefficient": 0.563044841630354,
+          "odds_ratio_per_train_sd": 1.2522266719192732,
+          "direction": "towards grade 4",
+          "train_mean": 1.4497893838633782,
+          "train_sd": 0.3994767157412844
+        },
+        {
+          "feature": "log_ncr_volume_ml",
+          "standardised_coefficient": 0.2003192401719315,
+          "raw_scale_coefficient": 0.15406528457542484,
+          "odds_ratio_per_train_sd": 1.221792741232502,
+          "direction": "towards grade 4",
+          "train_mean": 1.5861843198447176,
+          "train_sd": 1.3002230886988846
+        },
+        {
+          "feature": "et_fraction_wt",
+          "standardised_coefficient": 0.15609733008057264,
+          "raw_scale_coefficient": 0.967911840379112,
+          "odds_ratio_per_train_sd": 1.1689399705748007,
+          "direction": "towards grade 4",
+          "train_mean": 0.19766777201675959,
+          "train_sd": 0.1612722601052513
+        },
+        {
+          "feature": "t1c_heterogeneity_wt",
+          "standardised_coefficient": 0.15314529110841385,
+          "raw_scale_coefficient": 0.4083629857311589,
+          "odds_ratio_per_train_sd": 1.165494302600904,
+          "direction": "towards grade 4",
+          "train_mean": 0.8563836003992454,
+          "train_sd": 0.3750224590855433
+        },
+        {
+          "feature": "ncr_fraction_wt",
+          "standardised_coefficient": 0.12095983463381822,
+          "raw_scale_coefficient": 1.077089870733611,
+          "odds_ratio_per_train_sd": 1.1285795816448254,
+          "direction": "towards grade 4",
+          "train_mean": 0.09411095582871773,
+          "train_sd": 0.11230245304547513
+        },
+        {
+          "feature": "centroid_ap_offset_mm",
+          "standardised_coefficient": -0.10419860786323253,
+          "raw_scale_coefficient": -0.004157818549436259,
+          "odds_ratio_per_train_sd": 0.9010463247638697,
+          "direction": "towards grade 2/3",
+          "train_mean": 6.372995067185164,
+          "train_sd": 25.060883880408962
+        },
+        {
+          "feature": "wt_sphericity",
+          "standardised_coefficient": -0.10394305743350665,
+          "raw_scale_coefficient": -1.1800363319838474,
+          "odds_ratio_per_train_sd": 0.9012766169637481,
+          "direction": "towards grade 2/3",
+          "train_mean": 0.4303032516875885,
+          "train_sd": 0.08808462469859737
+        },
+        {
+          "feature": "log_wt_volume_ml",
+          "standardised_coefficient": 0.09194190674759306,
+          "raw_scale_coefficient": 0.11190841833708692,
+          "odds_ratio_per_train_sd": 1.096301132532462,
+          "direction": "towards grade 4",
+          "train_mean": 4.280226320948655,
+          "train_sd": 0.821581683610688
+        },
+        {
+          "feature": "bbox_dim_ap_mm",
+          "standardised_coefficient": 0.05651571356004315,
+          "raw_scale_coefficient": 0.002113326876292642,
+          "odds_ratio_per_train_sd": 1.0581432418669559,
+          "direction": "towards grade 4",
+          "train_mean": 82.03691275167785,
+          "train_sd": 26.742532920031422
+        },
+        {
+          "feature": "bbox_dim_lr_mm",
+          "standardised_coefficient": 0.03493664283966869,
+          "raw_scale_coefficient": 0.0018202990549603987,
+          "odds_ratio_per_train_sd": 1.0355540969542025,
+          "direction": "towards grade 4",
+          "train_mean": 60.38255033557047,
+          "train_sd": 19.19280392112754
+        },
+        {
+          "feature": "enhancement_ratio_wt",
+          "standardised_coefficient": -0.02988133188284123,
+          "raw_scale_coefficient": -0.213957849940177,
+          "odds_ratio_per_train_sd": 0.970560701326016,
+          "direction": "towards grade 2/3",
+          "train_mean": 1.006271675744251,
+          "train_sd": 0.13965989979426371
+        },
+        {
+          "feature": "wt_fraction_brain",
+          "standardised_coefficient": -0.027625614289566437,
+          "raw_scale_coefficient": -0.7406028580862191,
+          "odds_ratio_per_train_sd": 0.9727524832665169,
+          "direction": "towards grade 2/3",
+          "train_mean": 0.059818710017822005,
+          "train_sd": 0.03730152265541262
+        },
+        {
+          "feature": "wt_bilateral_fraction",
+          "standardised_coefficient": -0.023651712263843508,
+          "raw_scale_coefficient": -0.2868107953709905,
+          "odds_ratio_per_train_sd": 0.9766257973183282,
+          "direction": "towards grade 2/3",
+          "train_mean": 0.04327153799213087,
+          "train_sd": 0.0824645119555209
+        },
+        {
+          "feature": "bbox_dim_si_mm",
+          "standardised_coefficient": -0.01885260836359109,
+          "raw_scale_coefficient": -0.0010981126090825004,
+          "odds_ratio_per_train_sd": 0.981323990532856,
+          "direction": "towards grade 2/3",
+          "train_mean": 63.90939597315436,
+          "train_sd": 17.168192230615492
+        },
+        {
+          "feature": "centroid_lateral_offset_mm",
+          "standardised_coefficient": 0.01756931562107317,
+          "raw_scale_coefficient": 0.0017404113863769867,
+          "odds_ratio_per_train_sd": 1.0177245639161396,
+          "direction": "towards grade 4",
+          "train_mean": 27.24075971338305,
+          "train_sd": 10.094921096584644
+        },
+        {
+          "feature": "log_ed_volume_ml",
+          "standardised_coefficient": 0.00970362754452719,
+          "raw_scale_coefficient": 0.010599751892452118,
+          "odds_ratio_per_train_sd": 1.0097508603913192,
+          "direction": "towards grade 4",
+          "train_mean": 3.869385313619242,
+          "train_sd": 0.915457988355082
+        },
+        {
+          "feature": "flair_ed_ratio",
+          "standardised_coefficient": 0.004026952321596093,
+          "raw_scale_coefficient": 0.01332221602945285,
+          "odds_ratio_per_train_sd": 1.0040350713888035,
+          "direction": "towards grade 4",
+          "train_mean": 1.6741647424313846,
+          "train_sd": 0.3022734590621619
+        },
+        {
+          "feature": "centroid_si_offset_mm",
+          "standardised_coefficient": -0.0002254825962892012,
+          "raw_scale_coefficient": -1.3156708267347038e-05,
+          "odds_ratio_per_train_sd": 0.9997745428230008,
+          "direction": "towards grade 2/3",
+          "train_mean": 6.849545118549975,
+          "train_sd": 17.138222700340247
+        }
+      ],
+      "predictions_val": {
+        "patient_id": [
+          "UCSF-PDGM-P0008",
+          "UCSF-PDGM-P0020",
+          "UCSF-PDGM-P0025",
+          "UCSF-PDGM-P0026",
+          "UCSF-PDGM-P0034",
+          "UCSF-PDGM-P0043",
+          "UCSF-PDGM-P0047",
+          "UCSF-PDGM-P0048",
+          "UCSF-PDGM-P0072",
+          "UCSF-PDGM-P0076",
+          "UCSF-PDGM-P0078",
+          "UCSF-PDGM-P0086",
+          "UCSF-PDGM-P0088",
+          "UCSF-PDGM-P0106",
+          "UCSF-PDGM-P0108",
+          "UCSF-PDGM-P0118",
+          "UCSF-PDGM-P0123",
+          "UCSF-PDGM-P0124",
+          "UCSF-PDGM-P0137",
+          "UCSF-PDGM-P0142",
+          "UCSF-PDGM-P0149",
+          "UCSF-PDGM-P0150",
+          "UCSF-PDGM-P0161",
+          "UCSF-PDGM-P0162",
+          "UCSF-PDGM-P0163",
+          "UCSF-PDGM-P0168",
+          "UCSF-PDGM-P0184",
+          "UCSF-PDGM-P0186",
+          "UCSF-PDGM-P0187",
+          "UCSF-PDGM-P0189",
+          "UCSF-PDGM-P0193",
+          "UCSF-PDGM-P0195",
+          "UCSF-PDGM-P0197",
+          "UCSF-PDGM-P0202",
+          "UCSF-PDGM-P0209",
+          "UCSF-PDGM-P0227",
+          "UCSF-PDGM-P0232",
+          "UCSF-PDGM-P0239",
+          "UCSF-PDGM-P0249",
+          "UCSF-PDGM-P0252",
+          "UCSF-PDGM-P0258",
+          "UCSF-PDGM-P0266",
+          "UCSF-PDGM-P0268",
+          "UCSF-PDGM-P0269",
+          "UCSF-PDGM-P0279",
+          "UCSF-PDGM-P0282",
+          "UCSF-PDGM-P0297",
+          "UCSF-PDGM-P0305",
+          "UCSF-PDGM-P0307",
+          "UCSF-PDGM-P0309",
+          "UCSF-PDGM-P0310",
+          "UCSF-PDGM-P0312",
+          "UCSF-PDGM-P0324",
+          "UCSF-PDGM-P0331",
+          "UCSF-PDGM-P0336",
+          "UCSF-PDGM-P0341",
+          "UCSF-PDGM-P0342",
+          "UCSF-PDGM-P0345",
+          "UCSF-PDGM-P0348",
+          "UCSF-PDGM-P0350",
+          "UCSF-PDGM-P0351",
+          "UCSF-PDGM-P0358",
+          "UCSF-PDGM-P0368",
+          "UCSF-PDGM-P0370",
+          "UCSF-PDGM-P0387",
+          "UCSF-PDGM-P0397",
+          "UCSF-PDGM-P0399",
+          "UCSF-PDGM-P0400",
+          "UCSF-PDGM-P0407",
+          "UCSF-PDGM-P0410",
+          "UCSF-PDGM-P0420",
+          "UCSF-PDGM-P0423",
+          "UCSF-PDGM-P0424",
+          "UCSF-PDGM-P0425",
+          "UCSF-PDGM-P0426",
+          "UCSF-PDGM-P0427",
+          "UCSF-PDGM-P0429",
+          "UCSF-PDGM-P0431",
+          "UCSF-PDGM-P0434",
+          "UCSF-PDGM-P0447",
+          "UCSF-PDGM-P0456",
+          "UCSF-PDGM-P0471",
+          "UCSF-PDGM-P0473",
+          "UCSF-PDGM-P0474",
+          "UCSF-PDGM-P0485",
+          "UCSF-PDGM-P0488",
+          "UCSF-PDGM-P0489",
+          "UCSF-PDGM-P0493",
+          "UCSF-PDGM-P0495",
+          "UCSF-PDGM-P0498",
+          "UCSF-PDGM-P0500",
+          "UCSF-PDGM-P0502",
+          "UCSF-PDGM-P0506",
+          "UCSF-PDGM-P0508",
+          "UCSF-PDGM-P0519",
+          "UCSF-PDGM-P0520",
+          "UCSF-PDGM-P0533",
+          "UCSF-PDGM-P0535",
+          "UCSF-PDGM-P0538"
+        ],
+        "probability_grade_4": [
+          0.9423272996020157,
+          0.7491113495312056,
+          0.8907876319823641,
+          0.8838166157031325,
+          0.9181854277699905,
+          0.8245101162017646,
+          0.842997030446454,
+          0.8807335311846503,
+          0.9108830916609837,
+          0.893615007757661,
+          0.6930773492102491,
+          0.9005567941744801,
+          0.47929268648194323,
+          0.540785588023346,
+          0.4773201546969378,
+          0.7723070191073563,
+          0.9265363011737906,
+          0.5629641836108734,
+          0.8520605475587801,
+          0.8850194005784736,
+          0.6949951005904539,
+          0.8892867533595236,
+          0.78979880617864,
+          0.656499483654954,
+          0.7642081566372417,
+          0.8755054853418692,
+          0.7456915412881453,
+          0.9127180078412555,
+          0.6388628376123193,
+          0.7434033659538857,
+          0.8144267738791492,
+          0.9288700635543923,
+          0.8950415389738071,
+          0.8235414837475067,
+          0.9110868887392031,
+          0.8966542247189613,
+          0.07930910039721402,
+          0.04536704948166204,
+          0.07740849287581886,
+          0.08287687080174397,
+          0.24528578522970892,
+          0.08116477258044835,
+          0.08852702722948087,
+          0.0616940644138772,
+          0.7932492161178161,
+          0.43705282580508525,
+          0.9345951828307197,
+          0.06395766847172545,
+          0.08244664819954398,
+          0.8802360243121982,
+          0.8216996394459328,
+          0.7979662465264349,
+          0.7595496383833739,
+          0.4795466746639663,
+          0.8743262528300842,
+          0.8222398898375124,
+          0.7568823178697898,
+          0.5269686353141415,
+          0.762545439644093,
+          0.9069869889254177,
+          0.09584282435451813,
+          0.8508344074398366,
+          0.8061014354028697,
+          0.7634767028287998,
+          0.8569099168656612,
+          0.7473314368129262,
+          0.871643233794211,
+          0.9059619532600139,
+          0.6058876477287202,
+          0.8685050652398305,
+          0.7107745108269945,
+          0.8925010568810414,
+          0.8752438163260151,
+          0.8950706240864698,
+          0.9314735391701883,
+          0.6379864121420613,
+          0.7392313835677976,
+          0.9217533441010767,
+          0.8099364645159614,
+          0.7721827881728992,
+          0.47557485409949973,
+          0.6863152441093731,
+          0.10780672337730135,
+          0.46158650204464413,
+          0.09442086142941376,
+          0.9234706365098506,
+          0.10763268563347575,
+          0.890541094120151,
+          0.7259821355198641,
+          0.9397967881954344,
+          0.06253431599030239,
+          0.8581006658412285,
+          0.7431644535336209,
+          0.9116059866467559,
+          0.7872656576522179,
+          0.8626407802981271,
+          0.8431792298171096,
+          0.08316292811200554,
+          0.7667139330428249
+        ],
+        "predicted": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          0,
+          0,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1
+        ],
+        "true_binary": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          0,
+          0,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1
+        ],
+        "true_who_grade": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          2,
+          2,
+          3,
+          2,
+          2,
+          2,
+          3,
+          2,
+          4,
+          3,
+          4,
+          2,
+          2,
+          4,
+          4,
+          4,
+          4,
+          3,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          2,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          2,
+          4,
+          3,
+          3,
+          2,
+          4,
+          3,
+          4,
+          4,
+          4,
+          3,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          3,
+          4
+        ]
+      },
+      "exposure_breakdown": {
+        "split": "val",
+        "strata": {
+          "exposed": {
+            "n": 54,
+            "grade_4": 54,
+            "grade_2_3": 0,
+            "accuracy": 0.9629629629629629,
+            "sensitivity": 0.9629629629629629,
+            "specificity": null,
+            "balanced_accuracy": null,
+            "roc_auc": null,
+            "estimable": false,
+            "reason": "the exposed validation stratum holds only grade 4 patients, so a balance-aware metric has no second class to average over"
+          },
+          "unexposed": {
+            "n": 45,
+            "grade_4": 25,
+            "grade_2_3": 20,
+            "accuracy": 1.0,
+            "sensitivity": 1.0,
+            "specificity": 1.0,
+            "balanced_accuracy": 1.0,
+            "roc_auc": 1.0,
+            "estimable": true
+          }
+        },
+        "interpretation_limit": "Exposure is perfectly confounded with the label in this cohort: all 260 U-Net-exposed patients are grade 4 and no grade-2/3 patient is exposed. A difference between the strata therefore cannot be attributed to segmentation-model exposure rather than to grade, and this comparison neither demonstrates nor rules out segmentation bias."
+      }
+    },
+    "gradient_boosting": {
+      "selected_config": {
+        "max_depth": 1,
+        "class_weight": "balanced"
+      },
+      "selection_metric": "validation balanced accuracy at the validation-selected threshold",
+      "grid": [
+        {
+          "config": {
+            "max_depth": 1,
+            "class_weight": null
+          },
+          "val_balanced_accuracy": 0.9310126582278482,
+          "val_balanced_accuracy_at_default_threshold": 0.8936708860759495,
+          "val_roc_auc": 0.9854430379746837,
+          "selected_threshold": 0.93
+        },
+        {
+          "config": {
+            "max_depth": 1,
+            "class_weight": "balanced"
+          },
+          "val_balanced_accuracy": 0.9493670886075949,
+          "val_balanced_accuracy_at_default_threshold": 0.8936708860759495,
+          "val_roc_auc": 0.990506329113924,
+          "selected_threshold": 0.87
+        },
+        {
+          "config": {
+            "max_depth": 2,
+            "class_weight": null
+          },
+          "val_balanced_accuracy": 0.9,
+          "val_balanced_accuracy_at_default_threshold": 0.8936708860759495,
+          "val_roc_auc": 0.9746835443037976,
+          "selected_threshold": 0.28
+        },
+        {
+          "config": {
+            "max_depth": 2,
+            "class_weight": "balanced"
+          },
+          "val_balanced_accuracy": 0.906012658227848,
+          "val_balanced_accuracy_at_default_threshold": 0.8936708860759495,
+          "val_roc_auc": 0.9753164556962026,
+          "selected_threshold": 0.69
+        }
+      ],
+      "grid_size": 4,
+      "selection_optimism": {
+        "best_val_balanced_accuracy": 0.9493670886075949,
+        "worst_val_balanced_accuracy": 0.9,
+        "range": 0.04936708860759487,
+        "reading": "the most the hyperparameter choice could have bought on this validation set. A small range means the reported number is not mostly a product of the selection."
+      },
+      "train_internal_cross_check": {
+        "folds": 5,
+        "seed": 20240517,
+        "scoring": "balanced_accuracy at a fixed 0.5 threshold",
+        "note": "diagnostic only; the reported model is selected on validation as the phase brief specifies. Standardisation and class weights are refitted inside every fold, so no fold sees another fold's statistics.",
+        "grid": [
+          {
+            "config": {
+              "max_depth": 1,
+              "class_weight": null
+            },
+            "cv_balanced_accuracy_mean": 0.9207890070921986,
+            "cv_balanced_accuracy_std": 0.029923200533776406,
+            "per_fold": [
+              0.9166666666666667,
+              0.875,
+              0.9479166666666666,
+              0.9060283687943262,
+              0.9583333333333333
+            ]
+          },
+          {
+            "config": {
+              "max_depth": 1,
+              "class_weight": "balanced"
+            },
+            "cv_balanced_accuracy_mean": 0.9353280141843971,
+            "cv_balanced_accuracy_std": 0.031175058523279172,
+            "per_fold": [
+              0.9583333333333333,
+              0.875,
+              0.9479166666666666,
+              0.9370567375886525,
+              0.9583333333333333
+            ]
+          },
+          {
+            "config": {
+              "max_depth": 2,
+              "class_weight": null
+            },
+            "cv_balanced_accuracy_mean": 0.929122340425532,
+            "cv_balanced_accuracy_std": 0.020249088615517122,
+            "per_fold": [
+              0.9166666666666667,
+              0.9166666666666666,
+              0.9479166666666666,
+              0.9060283687943262,
+              0.9583333333333333
+            ]
+          },
+          {
+            "config": {
+              "max_depth": 2,
+              "class_weight": "balanced"
+            },
+            "cv_balanced_accuracy_mean": 0.9374556737588652,
+            "cv_balanced_accuracy_std": 0.01740413285257504,
+            "per_fold": [
+              0.9166666666666667,
+              0.9166666666666666,
+              0.9479166666666666,
+              0.9476950354609929,
+              0.9583333333333333
+            ]
+          }
+        ],
+        "best_config": {
+          "max_depth": 2,
+          "class_weight": "balanced"
+        }
+      },
+      "cross_check_agrees": false,
+      "threshold": {
+        "value": 0.87,
+        "selected_on": "validation",
+        "criterion": "maximise balanced accuracy; ties resolved towards 0.5",
+        "grid": [
+          0.05,
+          0.95
+        ],
+        "grid_step": 0.01
+      },
+      "class_weighting": {
+        "used": "balanced",
+        "formula": "w_c = n_train / (n_classes * n_train_of_class_c)",
+        "fitted_on": "train",
+        "n_train": 298,
+        "class_counts": {
+          "0_grade_2_3": 60,
+          "1_grade_4": 238
+        },
+        "weights": {
+          "0": 2.4833333333333334,
+          "1": 0.6260504201680672
+        },
+        "materially_changes_validation_performance": {
+          "best_with_balanced_weights": 0.9493670886075949,
+          "best_without": 0.9310126582278482,
+          "difference": 0.01835443037974671,
+          "compared_on": "validation, across the predefined grid"
+        }
+      },
+      "fitted_on": "train only (298 patients)",
+      "seed": 20240517,
+      "impurity_importance": [
+        {
+          "feature": "log_et_volume_ml",
+          "importance": 0.7193126066065254
+        },
+        {
+          "feature": "ncr_fraction_wt",
+          "importance": 0.09541776900240972
+        },
+        {
+          "feature": "enhancement_p95_wt",
+          "importance": 0.09099625087499487
+        },
+        {
+          "feature": "log_ncr_volume_ml",
+          "importance": 0.022608474286889915
+        },
+        {
+          "feature": "bbox_dim_si_mm",
+          "importance": 0.01753416629141153
+        },
+        {
+          "feature": "log_wt_volume_ml",
+          "importance": 0.012714533572794968
+        },
+        {
+          "feature": "et_fraction_tc",
+          "importance": 0.012689773208592537
+        },
+        {
+          "feature": "flair_ed_ratio",
+          "importance": 0.005679284371194357
+        },
+        {
+          "feature": "bbox_dim_ap_mm",
+          "importance": 0.00450592442975168
+        },
+        {
+          "feature": "wt_fraction_brain",
+          "importance": 0.004116175563569804
+        },
+        {
+          "feature": "et_fraction_wt",
+          "importance": 0.004034471996926549
+        },
+        {
+          "feature": "log_ed_volume_ml",
+          "importance": 0.003030981288240383
+        },
+        {
+          "feature": "t1c_heterogeneity_wt",
+          "importance": 0.002658551134111611
+        },
+        {
+          "feature": "enhancement_ratio_wt",
+          "importance": 0.001772089387350683
+        },
+        {
+          "feature": "centroid_si_offset_mm",
+          "importance": 0.0012407282802586236
+        },
+        {
+          "feature": "centroid_ap_offset_mm",
+          "importance": 0.0005890052541218922
+        },
+        {
+          "feature": "centroid_lateral_offset_mm",
+          "importance": 0.0004906083557233497
+        },
+        {
+          "feature": "bbox_dim_lr_mm",
+          "importance": 0.0003813442316736218
+        },
+        {
+          "feature": "wt_sphericity",
+          "importance": 0.00022726186345867823
+        },
+        {
+          "feature": "has_enhancing",
+          "importance": 0.0
+        },
+        {
+          "feature": "has_necrosis",
+          "importance": 0.0
+        },
+        {
+          "feature": "wt_bilateral_fraction",
+          "importance": 0.0
+        }
+      ],
+      "permutation_importance_val": {
+        "roc_auc": [
+          {
+            "feature": "log_et_volume_ml",
+            "mean_decrease": 0.06746835443037971,
+            "std": 0.01685304114972226
+          },
+          {
+            "feature": "ncr_fraction_wt",
+            "mean_decrease": 0.031379746835442986,
+            "std": 0.010067939377089693
+          },
+          {
+            "feature": "enhancement_p95_wt",
+            "mean_decrease": 0.02674683544303792,
+            "std": 0.011370450011859693
+          },
+          {
+            "feature": "log_ncr_volume_ml",
+            "mean_decrease": 0.009911392405063202,
+            "std": 0.004132111694977033
+          },
+          {
+            "feature": "bbox_dim_ap_mm",
+            "mean_decrease": 0.006683544303797382,
+            "std": 0.004007203895936854
+          },
+          {
+            "feature": "bbox_dim_si_mm",
+            "mean_decrease": 0.0013037974683543507,
+            "std": 0.002171946819860733
+          },
+          {
+            "feature": "flair_ed_ratio",
+            "mean_decrease": 0.0005316455696201916,
+            "std": 0.000889324965582283
+          },
+          {
+            "feature": "centroid_ap_offset_mm",
+            "mean_decrease": 0.0005316455696201517,
+            "std": 0.0003192283598207119
+          },
+          {
+            "feature": "et_fraction_wt",
+            "mean_decrease": 0.000455696202531588,
+            "std": 0.0012077833358862132
+          },
+          {
+            "feature": "wt_sphericity",
+            "mean_decrease": 0.00013924050632903694,
+            "std": 0.0005263448831972492
+          },
+          {
+            "feature": "bbox_dim_lr_mm",
+            "mean_decrease": 0.0001012658227847374,
+            "std": 0.0004960991884117751
+          },
+          {
+            "feature": "has_enhancing",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "has_necrosis",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "wt_bilateral_fraction",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "enhancement_ratio_wt",
+            "mean_decrease": -5.063291139247861e-05,
+            "std": 0.001793899112714626
+          },
+          {
+            "feature": "wt_fraction_brain",
+            "mean_decrease": -0.00010126582278487506,
+            "std": 0.0006247576040128018
+          },
+          {
+            "feature": "centroid_si_offset_mm",
+            "mean_decrease": -0.0003417721518988115,
+            "std": 0.001267151201681074
+          },
+          {
+            "feature": "centroid_lateral_offset_mm",
+            "mean_decrease": -0.0006075949367089217,
+            "std": 0.0007156098240558146
+          },
+          {
+            "feature": "log_wt_volume_ml",
+            "mean_decrease": -0.0006962025316456644,
+            "std": 0.0015721192846043393
+          },
+          {
+            "feature": "log_ed_volume_ml",
+            "mean_decrease": -0.0010506329113924794,
+            "std": 0.0009935700988957256
+          },
+          {
+            "feature": "t1c_heterogeneity_wt",
+            "mean_decrease": -0.0013544303797468937,
+            "std": 0.00182563946649516
+          },
+          {
+            "feature": "et_fraction_tc",
+            "mean_decrease": -0.00284810126582286,
+            "std": 0.0027507992167216146
+          }
+        ],
+        "balanced_accuracy": [
+          {
+            "feature": "log_et_volume_ml",
+            "mean_decrease": 0.08521518987341782,
+            "std": 0.030818823335997343
+          },
+          {
+            "feature": "log_ncr_volume_ml",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "ncr_fraction_wt",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "has_enhancing",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "has_necrosis",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "bbox_dim_lr_mm",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "wt_sphericity",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "wt_bilateral_fraction",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "centroid_ap_offset_mm",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "enhancement_ratio_wt",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "enhancement_p95_wt",
+            "mean_decrease": 0.0,
+            "std": 0.0
+          },
+          {
+            "feature": "flair_ed_ratio",
+            "mean_decrease": -0.0004999999999999983,
+            "std": 0.003499999999999988
+          },
+          {
+            "feature": "bbox_dim_si_mm",
+            "mean_decrease": -0.0009936708860759412,
+            "std": 0.006302160963927671
+          },
+          {
+            "feature": "log_ed_volume_ml",
+            "mean_decrease": -0.0009999999999999966,
+            "std": 0.004898979485566339
+          },
+          {
+            "feature": "wt_fraction_brain",
+            "mean_decrease": -0.0009999999999999966,
+            "std": 0.004898979485566338
+          },
+          {
+            "feature": "log_wt_volume_ml",
+            "mean_decrease": -0.0014999999999999946,
+            "std": 0.005937171043518938
+          },
+          {
+            "feature": "t1c_heterogeneity_wt",
+            "mean_decrease": -0.0014999999999999946,
+            "std": 0.005937171043518937
+          },
+          {
+            "feature": "centroid_si_offset_mm",
+            "mean_decrease": -0.002499999999999991,
+            "std": 0.007499999999999973
+          },
+          {
+            "feature": "et_fraction_wt",
+            "mean_decrease": -0.004999999999999982,
+            "std": 0.009999999999999964
+          },
+          {
+            "feature": "centroid_lateral_offset_mm",
+            "mean_decrease": -0.0059999999999999784,
+            "std": 0.010677078252031274
+          },
+          {
+            "feature": "bbox_dim_ap_mm",
+            "mean_decrease": -0.02249999999999992,
+            "std": 0.007499999999999973
+          },
+          {
+            "feature": "et_fraction_tc",
+            "mean_decrease": -0.03799999999999993,
+            "std": 0.014352700094407323
+          }
+        ],
+        "n_repeats": 50,
+        "seed": 20240517,
+        "caveat": "computed on the same validation patients that chose the depth and the threshold, so it describes this fitted model rather than estimating importance out of sample"
+      },
+      "predictions_val": {
+        "patient_id": [
+          "UCSF-PDGM-P0008",
+          "UCSF-PDGM-P0020",
+          "UCSF-PDGM-P0025",
+          "UCSF-PDGM-P0026",
+          "UCSF-PDGM-P0034",
+          "UCSF-PDGM-P0043",
+          "UCSF-PDGM-P0047",
+          "UCSF-PDGM-P0048",
+          "UCSF-PDGM-P0072",
+          "UCSF-PDGM-P0076",
+          "UCSF-PDGM-P0078",
+          "UCSF-PDGM-P0086",
+          "UCSF-PDGM-P0088",
+          "UCSF-PDGM-P0106",
+          "UCSF-PDGM-P0108",
+          "UCSF-PDGM-P0118",
+          "UCSF-PDGM-P0123",
+          "UCSF-PDGM-P0124",
+          "UCSF-PDGM-P0137",
+          "UCSF-PDGM-P0142",
+          "UCSF-PDGM-P0149",
+          "UCSF-PDGM-P0150",
+          "UCSF-PDGM-P0161",
+          "UCSF-PDGM-P0162",
+          "UCSF-PDGM-P0163",
+          "UCSF-PDGM-P0168",
+          "UCSF-PDGM-P0184",
+          "UCSF-PDGM-P0186",
+          "UCSF-PDGM-P0187",
+          "UCSF-PDGM-P0189",
+          "UCSF-PDGM-P0193",
+          "UCSF-PDGM-P0195",
+          "UCSF-PDGM-P0197",
+          "UCSF-PDGM-P0202",
+          "UCSF-PDGM-P0209",
+          "UCSF-PDGM-P0227",
+          "UCSF-PDGM-P0232",
+          "UCSF-PDGM-P0239",
+          "UCSF-PDGM-P0249",
+          "UCSF-PDGM-P0252",
+          "UCSF-PDGM-P0258",
+          "UCSF-PDGM-P0266",
+          "UCSF-PDGM-P0268",
+          "UCSF-PDGM-P0269",
+          "UCSF-PDGM-P0279",
+          "UCSF-PDGM-P0282",
+          "UCSF-PDGM-P0297",
+          "UCSF-PDGM-P0305",
+          "UCSF-PDGM-P0307",
+          "UCSF-PDGM-P0309",
+          "UCSF-PDGM-P0310",
+          "UCSF-PDGM-P0312",
+          "UCSF-PDGM-P0324",
+          "UCSF-PDGM-P0331",
+          "UCSF-PDGM-P0336",
+          "UCSF-PDGM-P0341",
+          "UCSF-PDGM-P0342",
+          "UCSF-PDGM-P0345",
+          "UCSF-PDGM-P0348",
+          "UCSF-PDGM-P0350",
+          "UCSF-PDGM-P0351",
+          "UCSF-PDGM-P0358",
+          "UCSF-PDGM-P0368",
+          "UCSF-PDGM-P0370",
+          "UCSF-PDGM-P0387",
+          "UCSF-PDGM-P0397",
+          "UCSF-PDGM-P0399",
+          "UCSF-PDGM-P0400",
+          "UCSF-PDGM-P0407",
+          "UCSF-PDGM-P0410",
+          "UCSF-PDGM-P0420",
+          "UCSF-PDGM-P0423",
+          "UCSF-PDGM-P0424",
+          "UCSF-PDGM-P0425",
+          "UCSF-PDGM-P0426",
+          "UCSF-PDGM-P0427",
+          "UCSF-PDGM-P0429",
+          "UCSF-PDGM-P0431",
+          "UCSF-PDGM-P0434",
+          "UCSF-PDGM-P0447",
+          "UCSF-PDGM-P0456",
+          "UCSF-PDGM-P0471",
+          "UCSF-PDGM-P0473",
+          "UCSF-PDGM-P0474",
+          "UCSF-PDGM-P0485",
+          "UCSF-PDGM-P0488",
+          "UCSF-PDGM-P0489",
+          "UCSF-PDGM-P0493",
+          "UCSF-PDGM-P0495",
+          "UCSF-PDGM-P0498",
+          "UCSF-PDGM-P0500",
+          "UCSF-PDGM-P0502",
+          "UCSF-PDGM-P0506",
+          "UCSF-PDGM-P0508",
+          "UCSF-PDGM-P0519",
+          "UCSF-PDGM-P0520",
+          "UCSF-PDGM-P0533",
+          "UCSF-PDGM-P0535",
+          "UCSF-PDGM-P0538"
+        ],
+        "probability_grade_4": [
+          0.986046689634342,
+          0.9848161003740491,
+          0.9882946085006314,
+          0.9818884660295463,
+          0.9809672823687858,
+          0.9818884660295463,
+          0.9562614750414534,
+          0.9817198910915614,
+          0.9761612197507457,
+          0.9574384200749952,
+          0.9771045095733795,
+          0.9818884660295463,
+          0.14614901618954837,
+          0.8428926573400112,
+          0.8513488098633873,
+          0.9621975711506738,
+          0.9530228864873304,
+          0.8030637254813425,
+          0.9785773787343682,
+          0.9921765559113517,
+          0.9659596778090186,
+          0.9736686998709546,
+          0.75956730730005,
+          0.8841724495085909,
+          0.9726878177576482,
+          0.9703899897284859,
+          0.9621307618093868,
+          0.9772284653223481,
+          0.8092173780980036,
+          0.9774717700642277,
+          0.9818884660295463,
+          0.9806575289957855,
+          0.9806575289957855,
+          0.9818884660295463,
+          0.9736686998709546,
+          0.9940186829963423,
+          0.02225831020741317,
+          0.008710170266865897,
+          0.016231507277954214,
+          0.017958517055508636,
+          0.04928164501084467,
+          0.017882035560838738,
+          0.016231507277954214,
+          0.01034736320439006,
+          0.9730943643680939,
+          0.7304318099713762,
+          0.9577499705890029,
+          0.015827786262710596,
+          0.030030473453667793,
+          0.9882284287892806,
+          0.9864534039438958,
+          0.9765554766211274,
+          0.9841783392352179,
+          0.8632081551289505,
+          0.982781136647552,
+          0.9678560026141123,
+          0.9684862908772411,
+          0.9305654076793973,
+          0.9879212725449364,
+          0.9730943643680939,
+          0.020551200044828497,
+          0.9905246142971049,
+          0.9818884660295463,
+          0.9318681704245215,
+          0.9858229293303888,
+          0.9697463614464373,
+          0.8810060487179268,
+          0.9736686998709546,
+          0.917510781356866,
+          0.9761612197507457,
+          0.9818884660295463,
+          0.9157368170327495,
+          0.8556300715811958,
+          0.9761612197507457,
+          0.982781136647552,
+          0.8643757573462383,
+          0.9869392331371613,
+          0.9791598299692408,
+          0.9703899897284859,
+          0.8896702355962739,
+          0.8555031249332292,
+          0.9679758179322252,
+          0.016301384569363548,
+          0.5254520989968822,
+          0.017958517055508636,
+          0.9837227282666046,
+          0.006925113384434771,
+          0.9042178956716944,
+          0.9612838519619217,
+          0.9806575289957855,
+          0.035522503000956315,
+          0.9536189294238219,
+          0.946377373195722,
+          0.9948318035736622,
+          0.9818884660295463,
+          0.9404705584781665,
+          0.9455676832168133,
+          0.017958517055508636,
+          0.9734198981582547
+        ],
+        "predicted": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          0,
+          0,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1
+        ],
+        "true_binary": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          0,
+          0,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1
+        ],
+        "true_who_grade": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          2,
+          2,
+          3,
+          2,
+          2,
+          2,
+          3,
+          2,
+          4,
+          3,
+          4,
+          2,
+          2,
+          4,
+          4,
+          4,
+          4,
+          3,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          2,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          2,
+          4,
+          3,
+          3,
+          2,
+          4,
+          3,
+          4,
+          4,
+          4,
+          3,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          3,
+          4
+        ]
+      },
+      "exposure_breakdown": {
+        "split": "val",
+        "strata": {
+          "exposed": {
+            "n": 54,
+            "grade_4": 54,
+            "grade_2_3": 0,
+            "accuracy": 0.8703703703703703,
+            "sensitivity": 0.8703703703703703,
+            "specificity": null,
+            "balanced_accuracy": null,
+            "roc_auc": null,
+            "estimable": false,
+            "reason": "the exposed validation stratum holds only grade 4 patients, so a balance-aware metric has no second class to average over"
+          },
+          "unexposed": {
+            "n": 45,
+            "grade_4": 25,
+            "grade_2_3": 20,
+            "accuracy": 0.9777777777777777,
+            "sensitivity": 0.96,
+            "specificity": 1.0,
+            "balanced_accuracy": 0.98,
+            "roc_auc": 0.9959999999999999,
+            "estimable": true
+          }
+        },
+        "interpretation_limit": "Exposure is perfectly confounded with the label in this cohort: all 260 U-Net-exposed patients are grade 4 and no grade-2/3 patient is exposed. A difference between the strata therefore cannot be attributed to segmentation-model exposure rather than to grade, and this comparison neither demonstrates nor rules out segmentation bias."
+      }
+    }
+  },
+  "sanity_checks": {
+    "dominant_single_feature": {
+      "question": "is the result carried by one feature?",
+      "strongest_on_train": "log_et_volume_ml",
+      "train_univariate_auc": [
+        {
+          "feature": "log_et_volume_ml",
+          "auc": 0.963375350140056,
+          "signed_auc": 0.963375350140056,
+          "direction": "higher -> grade 4"
+        },
+        {
+          "feature": "et_fraction_wt",
+          "auc": 0.9605042016806723,
+          "signed_auc": 0.9605042016806723,
+          "direction": "higher -> grade 4"
+        },
+        {
+          "feature": "enhancement_p95_wt",
+          "auc": 0.9436274509803921,
+          "signed_auc": 0.9436274509803921,
+          "direction": "higher -> grade 4"
+        },
+        {
+          "feature": "log_ncr_volume_ml",
+          "auc": 0.9434523809523809,
+          "signed_auc": 0.9434523809523809,
+          "direction": "higher -> grade 4"
+        },
+        {
+          "feature": "ncr_fraction_wt",
+          "auc": 0.9303221288515406,
+          "signed_auc": 0.9303221288515406,
+          "direction": "higher -> grade 4"
+        }
+      ],
+      "val_univariate_auc": [
+        {
+          "feature": "log_et_volume_ml",
+          "auc": 0.9917721518987341,
+          "signed_auc": 0.9917721518987341,
+          "direction": "higher -> grade 4"
+        },
+        {
+          "feature": "log_ncr_volume_ml",
+          "auc": 0.9873417721518987,
+          "signed_auc": 0.9873417721518987,
+          "direction": "higher -> grade 4"
+        },
+        {
+          "feature": "ncr_fraction_wt",
+          "auc": 0.9873417721518987,
+          "signed_auc": 0.9873417721518987,
+          "direction": "higher -> grade 4"
+        },
+        {
+          "feature": "has_necrosis",
+          "auc": 0.9873417721518987,
+          "signed_auc": 0.9873417721518987,
+          "direction": "higher -> grade 4"
+        },
+        {
+          "feature": "et_fraction_wt",
+          "auc": 0.9829113924050633,
+          "signed_auc": 0.9829113924050633,
+          "direction": "higher -> grade 4"
+        }
+      ],
+      "logistic_on_that_feature_alone": {
+        "feature": "log_et_volume_ml",
+        "val_balanced_accuracy": 0.9556962025316456,
+        "val_roc_auc": 0.9917721518987341,
+        "selected_threshold": 0.65
+      },
+      "full_model_val_balanced_accuracy": 0.9873417721518987
+    },
+    "segmentation_size_alone": {
+      "question": "is the result just 'bigger tumours are grade 4'?",
+      "logistic_on_log_wt_volume_only": {
+        "feature": "log_wt_volume_ml",
+        "val_balanced_accuracy": 0.6667721518987342,
+        "val_roc_auc": 0.6860759493670886,
+        "selected_threshold": 0.46
+      }
+    },
+    "brain_volume_confounder": {
+      "question": "would a non-tumour patient covariate have worked as well?",
+      "train_univariate_auc_of_brain_volume": 0.5304621848739496,
+      "status": "brain_volume_ml is a context column, not a model input",
+      "reading": "an AUC meaningfully above 0.5 here indicates an age/atrophy association with grade in this cohort, which is a property of the population rather than of the tumour"
+    },
+    "duplicate_or_repeated_patients": {
+      "question": "are any two rows the same scan?",
+      "identical_feature_vectors": {},
+      "n_collisions": 0
+    },
+    "follow_up_leakage": {
+      "question": "can two scans of one patient sit in one split?",
+      "control": "one baseline (non-follow-up) study per patient; the six _FU studies are never measured",
+      "train_patients": 298,
+      "val_patients": 99,
+      "unique_train_patients": 298,
+      "unique_val_patients": 99
+    },
+    "class_imbalance": {
+      "question": "is the result explained by predicting the majority?",
+      "train_positive_prevalence": 0.7986577181208053,
+      "val_positive_prevalence": 0.797979797979798,
+      "majority_balanced_accuracy": 0.5,
+      "reading": "balanced accuracy is the primary metric precisely so that the majority strategy scores 0.500 rather than 0.798"
+    },
+    "segmentation_unet_exposure": {
+      "question": "does exposure to the deployed U-Net explain the signal?",
+      "train_exposed": 158,
+      "train_unexposed": 140,
+      "exposed_that_are_grade_4": 158,
+      "confound": "every exposed patient in the audited population is grade 4, so exposure and label are collinear and no independent effect of exposure is estimable from this data"
+    },
+    "compartment_annotation_circularity": {
+      "question": "how much of the result depends on the expert having separated necrosis and enhancing tumour into their own compartments?",
+      "model": "L2 logistic regression, C=1.0, balanced class weights, fitted on train",
+      "subsets": {
+        "all": {
+          "n_features": 22,
+          "features": [
+            "log_wt_volume_ml",
+            "log_ncr_volume_ml",
+            "log_ed_volume_ml",
+            "log_et_volume_ml",
+            "et_fraction_wt",
+            "ncr_fraction_wt",
+            "et_fraction_tc",
+            "wt_fraction_brain",
+            "has_enhancing",
+            "has_necrosis",
+            "bbox_dim_lr_mm",
+            "bbox_dim_ap_mm",
+            "bbox_dim_si_mm",
+            "wt_sphericity",
+            "wt_bilateral_fraction",
+            "centroid_lateral_offset_mm",
+            "centroid_ap_offset_mm",
+            "centroid_si_offset_mm",
+            "enhancement_ratio_wt",
+            "enhancement_p95_wt",
+            "flair_ed_ratio",
+            "t1c_heterogeneity_wt"
+          ],
+          "val_balanced_accuracy": 0.9310126582278482,
+          "val_roc_auc": 0.9829113924050632,
+          "selected_threshold": 0.43
+        },
+        "compartment_free": {
+          "n_features": 13,
+          "features": [
+            "log_wt_volume_ml",
+            "wt_fraction_brain",
+            "bbox_dim_lr_mm",
+            "bbox_dim_ap_mm",
+            "bbox_dim_si_mm",
+            "wt_sphericity",
+            "wt_bilateral_fraction",
+            "centroid_lateral_offset_mm",
+            "centroid_ap_offset_mm",
+            "centroid_si_offset_mm",
+            "enhancement_ratio_wt",
+            "enhancement_p95_wt",
+            "t1c_heterogeneity_wt"
+          ],
+          "val_balanced_accuracy": 0.9303797468354431,
+          "val_roc_auc": 0.939873417721519,
+          "selected_threshold": 0.5
+        },
+        "compartment_only": {
+          "n_features": 9,
+          "features": [
+            "log_ncr_volume_ml",
+            "log_ed_volume_ml",
+            "log_et_volume_ml",
+            "et_fraction_wt",
+            "ncr_fraction_wt",
+            "et_fraction_tc",
+            "has_enhancing",
+            "has_necrosis",
+            "flair_ed_ratio"
+          ],
+          "val_balanced_accuracy": 0.9810126582278481,
+          "val_roc_auc": 0.9981012658227848,
+          "selected_threshold": 0.61
+        },
+        "shape_only": {
+          "n_features": 10,
+          "features": [
+            "log_wt_volume_ml",
+            "wt_fraction_brain",
+            "bbox_dim_lr_mm",
+            "bbox_dim_ap_mm",
+            "bbox_dim_si_mm",
+            "wt_sphericity",
+            "wt_bilateral_fraction",
+            "centroid_lateral_offset_mm",
+            "centroid_ap_offset_mm",
+            "centroid_si_offset_mm"
+          ],
+          "val_balanced_accuracy": 0.7344936708860759,
+          "val_roc_auc": 0.760759493670886,
+          "selected_threshold": 0.64
+        },
+        "presence_flags_only": {
+          "n_features": 2,
+          "features": [
+            "has_enhancing",
+            "has_necrosis"
+          ],
+          "val_balanced_accuracy": 0.9873417721518987,
+          "val_roc_auc": 0.9968354430379747,
+          "selected_threshold": 0.5
+        }
+      },
+      "circularity_gap": {
+        "definition": "best compartment-aware subset minus compartment_free, on the same fixed configuration. Comparing against the *best* compartment-aware subset rather than against 'all' is deliberate: at a fixed C = 1.0 the 22-feature set is diluted by 13 weak columns, so 'all' understates what the compartment annotation is worth.",
+        "best_compartment_aware_subset": "presence_flags_only",
+        "balanced_accuracy": 0.056962025316455556,
+        "roc_auc": 0.0582278481012658
+      },
+      "headline_reproduced_by_two_flags": {
+        "presence_flags_only_balanced_accuracy": 0.9873417721518987,
+        "reading": "two binary indicators \u2014 does the segmentation contain an enhancing compartment, does it contain a necrotic one \u2014 are on their own worth as much on this validation set as the whole 22-feature model. Every other feature is, at this sample size, decoration on top of that."
+      },
+      "why_this_matters": "WHO CNS 2021 assigns grade 4 to an adult-type diffuse glioma showing necrosis or microvascular proliferation. The segmentation's necrotic and enhancing compartments are the imaging expression of those two criteria, so a model given them is partly being handed the answer. compartment_free is the subset that is not."
+    },
+    "acquisition_and_site": {
+      "question": "could scanner or site effects carry the signal?",
+      "status": "not estimable",
+      "reason": "UCSF-PDGM is single-institution and the delivered metadata carries no scanner, field-strength or site column, so there is no variable to stratify on. Every intensity feature is nevertheless a ratio against the same subject's own normal brain, which removes between-scan gain differences by construction."
+    },
+    "preprocessing_artefacts": {
+      "question": "could the measurement pipeline itself create the signal?",
+      "controls": [
+        "all 397 studies pass the same code path; no per-split branch exists",
+        "geometry re-verified per study (RAS, 1 mm isotropic, shared affine)",
+        "feature extraction re-run end to end and compared byte for byte",
+        "no population statistic is used during extraction"
+      ]
+    }
+  },
+  "escalation": {
+    "rule": "a more complex model replaces a simpler one only if its validation balanced accuracy exceeds the simpler model's by more than the 95 % CI half-width of the simpler model's estimate; ties go to the simpler model (docs/grade_training_plan.md \u00a76, fixed before any number existed)",
+    "evaluated_on": "validation",
+    "steps": [
+      {
+        "incumbent": "majority",
+        "challenger": "logistic_regression",
+        "incumbent_balanced_accuracy": 0.5,
+        "challenger_balanced_accuracy": 0.9873417721518987,
+        "margin": 0.48734177215189867,
+        "bar_ci_half_width_of_incumbent": 0.0,
+        "challenger_replaces_incumbent": true
+      },
+      {
+        "incumbent": "logistic_regression",
+        "challenger": "gradient_boosting",
+        "incumbent_balanced_accuracy": 0.9873417721518987,
+        "challenger_balanced_accuracy": 0.9493670886075949,
+        "margin": -0.03797468354430378,
+        "bar_ci_half_width_of_incumbent": 0.016233766233766267,
+        "challenger_replaces_incumbent": false
+      }
+    ],
+    "surviving_model": "logistic_regression",
+    "cnn_gate": {
+      "question": "do steps 0-2 justify building the ROI 2-D CNN?",
+      "signal_over_majority": true,
+      "decided_using": "validation only; the test split was not opened",
+      "note": "this records the evidence. Whether to spend the next phase on the CNN is a decision written into docs/grade_baseline_results.md, not an automatic consequence of this flag."
+    }
+  },
+  "artefacts": {
+    "scaler": {
+      "path": "/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_baselines/scaler.joblib",
+      "sha256": "9e2d9cc4794f7e0fed5e7de5efd573ce9c399b196a7d0a2d58ac156f9421f742",
+      "bytes": 2128
+    },
+    "logistic_regression": {
+      "path": "/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_baselines/logistic_model.joblib",
+      "sha256": "440e571157a0584a0abda1ff10c4df9742c112a01ddea92e2f46993ef0591e2a",
+      "bytes": 3014
+    },
+    "gradient_boosting": {
+      "path": "/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_baselines/gbm_model.joblib",
+      "sha256": "55eccccc080c434c28111b739dd292ef8fec54125a6690cd46778d1ddd6ec098",
+      "bytes": 104777
+    }
+  },
+  "test_split": {
+    "loaded": false,
+    "inspected": false,
+    "metrics_calculated": false,
+    "note": "frozen; opened once, later, after model selection is finalised"
+  }
+}
