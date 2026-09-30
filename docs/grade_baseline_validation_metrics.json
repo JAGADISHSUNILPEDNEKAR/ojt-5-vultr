@@ -1,0 +1,660 @@
+{
+  "generated_utc": "2026-09-30T03:56:47.750344+00:00",
+  "split": "val",
+  "manifest_hash": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+  "primary_metric": "balanced_accuracy",
+  "models": {
+    "majority": {
+      "model": "majority",
+      "split": "val",
+      "threshold": 0.5,
+      "n_patients": 99,
+      "n_positive_grade_4": 79,
+      "n_negative_grade_2_3": 20,
+      "positive_prevalence": 0.797979797979798,
+      "confusion_matrix": {
+        "layout": "rows = true [grade 2/3, grade 4], cols = predicted",
+        "matrix": [
+          [
+            0,
+            20
+          ],
+          [
+            0,
+            79
+          ]
+        ],
+        "true_negative": 0,
+        "false_positive": 20,
+        "false_negative": 0,
+        "true_positive": 79
+      },
+      "counts_for_proportions": {
+        "accuracy": [
+          79,
+          99
+        ],
+        "sensitivity": [
+          79,
+          79
+        ],
+        "specificity": [
+          0,
+          20
+        ],
+        "precision": [
+          79,
+          99
+        ],
+        "npv": [
+          0,
+          0
+        ]
+      },
+      "metrics": {
+        "accuracy": {
+          "point": 0.797979797979798,
+          "lower": 0.7084558888292174,
+          "upper": 0.8652427019586431,
+          "successes": 79,
+          "total": 99,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "sensitivity": {
+          "point": 1.0,
+          "lower": 0.9536287883460772,
+          "upper": 1.0,
+          "successes": 79,
+          "total": 79,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "specificity": {
+          "point": 0.0,
+          "lower": 0.0,
+          "upper": 0.16112515805281938,
+          "successes": 0,
+          "total": 20,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "precision": {
+          "point": 0.797979797979798,
+          "lower": 0.7084558888292174,
+          "upper": 0.8652427019586431,
+          "successes": 79,
+          "total": 99,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "npv": {
+          "point": null,
+          "lower": null,
+          "upper": null,
+          "successes": 0,
+          "total": 0,
+          "method": "wilson",
+          "note": "undefined: empty denominator"
+        },
+        "balanced_accuracy": {
+          "point": 0.5,
+          "lower": 0.5,
+          "upper": 0.5,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        },
+        "f1": {
+          "point": 0.8876404494382022,
+          "lower": 0.8352941176470589,
+          "upper": 0.9354838709677419,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        },
+        "roc_auc": {
+          "point": 0.5,
+          "lower": 0.5,
+          "upper": 0.5,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        },
+        "pr_auc": {
+          "point": 0.797979797979798,
+          "lower": 0.7171717171717171,
+          "upper": 0.8787878787878788,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        }
+      },
+      "primary_metric": "balanced_accuracy",
+      "interval_methods": {
+        "proportions": "Wilson score, 95 %",
+        "non_proportions": "patient-level percentile bootstrap, 2000 samples, seed 20240517, 95 %",
+        "source": "docs/grade_task_definition.md \u00a76.1, fixed before any model existed"
+      }
+    },
+    "logistic_regression": {
+      "model": "logistic_regression",
+      "split": "val",
+      "threshold": 0.5,
+      "n_patients": 99,
+      "n_positive_grade_4": 79,
+      "n_negative_grade_2_3": 20,
+      "positive_prevalence": 0.797979797979798,
+      "confusion_matrix": {
+        "layout": "rows = true [grade 2/3, grade 4], cols = predicted",
+        "matrix": [
+          [
+            20,
+            0
+          ],
+          [
+            2,
+            77
+          ]
+        ],
+        "true_negative": 20,
+        "false_positive": 0,
+        "false_negative": 2,
+        "true_positive": 77
+      },
+      "counts_for_proportions": {
+        "accuracy": [
+          97,
+          99
+        ],
+        "sensitivity": [
+          77,
+          79
+        ],
+        "specificity": [
+          20,
+          20
+        ],
+        "precision": [
+          77,
+          77
+        ],
+        "npv": [
+          20,
+          22
+        ]
+      },
+      "metrics": {
+        "accuracy": {
+          "point": 0.9797979797979798,
+          "lower": 0.9293096883284993,
+          "upper": 0.9944422798892423,
+          "successes": 97,
+          "total": 99,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "sensitivity": {
+          "point": 0.9746835443037974,
+          "lower": 0.9123141537110886,
+          "upper": 0.9930296326934152,
+          "successes": 77,
+          "total": 79,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "specificity": {
+          "point": 1.0,
+          "lower": 0.8388748419471806,
+          "upper": 1.0,
+          "successes": 20,
+          "total": 20,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "precision": {
+          "point": 1.0,
+          "lower": 0.9524815747175658,
+          "upper": 0.9999999999999999,
+          "successes": 77,
+          "total": 77,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "npv": {
+          "point": 0.9090909090909091,
+          "lower": 0.7218505315839417,
+          "upper": 0.9747045710090046,
+          "successes": 20,
+          "total": 22,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "balanced_accuracy": {
+          "point": 0.9873417721518987,
+          "lower": 0.9675324675324675,
+          "upper": 1.0,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        },
+        "f1": {
+          "point": 0.9871794871794872,
+          "lower": 0.9664429530201343,
+          "upper": 1.0,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        },
+        "roc_auc": {
+          "point": 0.9987341772151899,
+          "lower": 0.9938932980599647,
+          "upper": 1.0,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        },
+        "pr_auc": {
+          "point": 0.9996815414196442,
+          "lower": 0.9984602412783573,
+          "upper": 1.0000000000000002,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        }
+      },
+      "primary_metric": "balanced_accuracy",
+      "interval_methods": {
+        "proportions": "Wilson score, 95 %",
+        "non_proportions": "patient-level percentile bootstrap, 2000 samples, seed 20240517, 95 %",
+        "source": "docs/grade_task_definition.md \u00a76.1, fixed before any model existed"
+      },
+      "at_default_threshold_0.5": {
+        "accuracy": {
+          "point": 0.9797979797979798
+        },
+        "sensitivity": {
+          "point": 0.9746835443037974
+        },
+        "specificity": {
+          "point": 1.0
+        },
+        "precision": {
+          "point": 1.0
+        },
+        "npv": {
+          "point": 0.9090909090909091
+        },
+        "balanced_accuracy": {
+          "point": 0.9873417721518987
+        },
+        "f1": {
+          "point": 0.9871794871794872
+        },
+        "roc_auc": {
+          "point": 0.9987341772151899
+        },
+        "pr_auc": {
+          "point": 0.9996815414196442
+        }
+      },
+      "calibration_preliminary": {
+        "ece": 0.16545574649024233,
+        "bins": 10,
+        "binning": "equal width on the predicted probability of grade 4",
+        "status": "preliminary measurement; no calibration claim, no temperature scaling fitted",
+        "bin_detail": [
+          {
+            "lower": 0.0,
+            "upper": 0.1,
+            "count": 13,
+            "mean_predicted": 0.07682404802598111,
+            "observed_positive_rate": 0.0
+          },
+          {
+            "lower": 0.1,
+            "upper": 0.2,
+            "count": 2,
+            "mean_predicted": 0.10771970450538855,
+            "observed_positive_rate": 0.0
+          },
+          {
+            "lower": 0.2,
+            "upper": 0.30000000000000004,
+            "count": 1,
+            "mean_predicted": 0.24528578522970892,
+            "observed_positive_rate": 0.0
+          },
+          {
+            "lower": 0.30000000000000004,
+            "upper": 0.4,
+            "count": 0
+          },
+          {
+            "lower": 0.4,
+            "upper": 0.5,
+            "count": 6,
+            "mean_predicted": 0.4683956162986794,
+            "observed_positive_rate": 0.3333333333333333
+          },
+          {
+            "lower": 0.5,
+            "upper": 0.6000000000000001,
+            "count": 3,
+            "mean_predicted": 0.5435728023161203,
+            "observed_positive_rate": 1.0
+          },
+          {
+            "lower": 0.6000000000000001,
+            "upper": 0.7000000000000001,
+            "count": 7,
+            "mean_predicted": 0.6590891535783044,
+            "observed_positive_rate": 1.0
+          },
+          {
+            "lower": 0.7000000000000001,
+            "upper": 0.8,
+            "count": 20,
+            "mean_predicted": 0.7595418049597964,
+            "observed_positive_rate": 1.0
+          },
+          {
+            "lower": 0.8,
+            "upper": 0.9,
+            "count": 31,
+            "mean_predicted": 0.8621840560802689,
+            "observed_positive_rate": 1.0
+          },
+          {
+            "lower": 0.9,
+            "upper": 1.0,
+            "count": 16,
+            "mean_predicted": 0.920425518384723,
+            "observed_positive_rate": 1.0
+          }
+        ]
+      }
+    },
+    "gradient_boosting": {
+      "model": "gradient_boosting",
+      "split": "val",
+      "threshold": 0.87,
+      "n_patients": 99,
+      "n_positive_grade_4": 79,
+      "n_negative_grade_2_3": 20,
+      "positive_prevalence": 0.797979797979798,
+      "confusion_matrix": {
+        "layout": "rows = true [grade 2/3, grade 4], cols = predicted",
+        "matrix": [
+          [
+            20,
+            0
+          ],
+          [
+            8,
+            71
+          ]
+        ],
+        "true_negative": 20,
+        "false_positive": 0,
+        "false_negative": 8,
+        "true_positive": 71
+      },
+      "counts_for_proportions": {
+        "accuracy": [
+          91,
+          99
+        ],
+        "sensitivity": [
+          71,
+          79
+        ],
+        "specificity": [
+          20,
+          20
+        ],
+        "precision": [
+          71,
+          71
+        ],
+        "npv": [
+          20,
+          28
+        ]
+      },
+      "metrics": {
+        "accuracy": {
+          "point": 0.9191919191919192,
+          "lower": 0.8485819115773596,
+          "upper": 0.9584855974970883,
+          "successes": 91,
+          "total": 99,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "sensitivity": {
+          "point": 0.8987341772151899,
+          "lower": 0.8127005885203687,
+          "upper": 0.9477881920594146,
+          "successes": 71,
+          "total": 79,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "specificity": {
+          "point": 1.0,
+          "lower": 0.8388748419471806,
+          "upper": 1.0,
+          "successes": 20,
+          "total": 20,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "precision": {
+          "point": 1.0,
+          "lower": 0.9486720478031097,
+          "upper": 1.0,
+          "successes": 71,
+          "total": 71,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "npv": {
+          "point": 0.7142857142857143,
+          "lower": 0.5294071156670428,
+          "upper": 0.8474600394333092,
+          "successes": 20,
+          "total": 28,
+          "method": "wilson",
+          "confidence": 0.95
+        },
+        "balanced_accuracy": {
+          "point": 0.9493670886075949,
+          "lower": 0.9135740740740741,
+          "upper": 0.9807692307692308,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        },
+        "f1": {
+          "point": 0.9466666666666667,
+          "lower": 0.9053980074965476,
+          "upper": 0.9803921568627451,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        },
+        "roc_auc": {
+          "point": 0.990506329113924,
+          "lower": 0.9725577514956599,
+          "upper": 1.0,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        },
+        "pr_auc": {
+          "point": 0.9975955242862938,
+          "lower": 0.9927047455206057,
+          "upper": 1.0,
+          "method": "patient-level percentile bootstrap",
+          "resampling_unit": "patient",
+          "samples": 2000,
+          "usable_samples": 2000,
+          "degenerate_samples": 0,
+          "seed": 20240517,
+          "confidence": 0.95
+        }
+      },
+      "primary_metric": "balanced_accuracy",
+      "interval_methods": {
+        "proportions": "Wilson score, 95 %",
+        "non_proportions": "patient-level percentile bootstrap, 2000 samples, seed 20240517, 95 %",
+        "source": "docs/grade_task_definition.md \u00a76.1, fixed before any model existed"
+      },
+      "at_default_threshold_0.5": {
+        "accuracy": {
+          "point": 0.9494949494949495
+        },
+        "sensitivity": {
+          "point": 0.9873417721518988
+        },
+        "specificity": {
+          "point": 0.8
+        },
+        "precision": {
+          "point": 0.9512195121951219
+        },
+        "npv": {
+          "point": 0.9411764705882353
+        },
+        "balanced_accuracy": {
+          "point": 0.8936708860759495
+        },
+        "f1": {
+          "point": 0.968944099378882
+        },
+        "roc_auc": {
+          "point": 0.990506329113924
+        },
+        "pr_auc": {
+          "point": 0.9975955242862938
+        }
+      },
+      "calibration_preliminary": {
+        "ece": 0.0459126837809707,
+        "bins": 10,
+        "binning": "equal width on the predicted probability of grade 4",
+        "status": "preliminary measurement; no calibration claim, no temperature scaling fitted",
+        "bin_detail": [
+          {
+            "lower": 0.0,
+            "upper": 0.1,
+            "count": 16,
+            "mean_predicted": 0.019998534418046776,
+            "observed_positive_rate": 0.0
+          },
+          {
+            "lower": 0.1,
+            "upper": 0.2,
+            "count": 1,
+            "mean_predicted": 0.14614901618954837,
+            "observed_positive_rate": 1.0
+          },
+          {
+            "lower": 0.2,
+            "upper": 0.30000000000000004,
+            "count": 0
+          },
+          {
+            "lower": 0.30000000000000004,
+            "upper": 0.4,
+            "count": 0
+          },
+          {
+            "lower": 0.4,
+            "upper": 0.5,
+            "count": 0
+          },
+          {
+            "lower": 0.5,
+            "upper": 0.6000000000000001,
+            "count": 1,
+            "mean_predicted": 0.5254520989968822,
+            "observed_positive_rate": 0.0
+          },
+          {
+            "lower": 0.6000000000000001,
+            "upper": 0.7000000000000001,
+            "count": 0
+          },
+          {
+            "lower": 0.7000000000000001,
+            "upper": 0.8,
+            "count": 2,
+            "mean_predicted": 0.7449995586357131,
+            "observed_positive_rate": 0.5
+          },
+          {
+            "lower": 0.8,
+            "upper": 0.9,
+            "count": 11,
+            "mean_predicted": 0.8545534921450136,
+            "observed_positive_rate": 0.8181818181818182
+          },
+          {
+            "lower": 0.9,
+            "upper": 1.0,
+            "count": 68,
+            "mean_predicted": 0.9712354627948023,
+            "observed_positive_rate": 1.0
+          }
+        ]
+      }
+    }
+  },
+  "test_metrics_calculated": false
+}
