@@ -15,11 +15,15 @@ from app.core.constants import ErrorCode
 from app.core.errors import AppError
 from app.db.models import JobRecord, ResultRecord
 from app.inference.base import InferenceResult
-from app.inference.grade.malignancy import malignancy_for_group
+from app.inference.grade.malignancy import malignancy_for_group, premise_for_type
 from app.services.provenance import assess_provenance, sha256_file
 from app.storage.filesystem import CaseStorage
 from app.schemas.classification import ClassificationInfo, UnsupportedTask
-from app.schemas.grade import WhoGradeInfo, WhoGradeMalignancy
+from app.schemas.grade import (
+    WhoGradeCohortPremise,
+    WhoGradeInfo,
+    WhoGradeMalignancy,
+)
 from app.schemas.results import (
     EvaluationInfo,
     MeasurementsInfo,
@@ -116,7 +120,10 @@ def build_classification_info(raw: object) -> ClassificationInfo:
     return info
 
 
-def build_who_grade_info(raw: object) -> WhoGradeInfo:
+def build_who_grade_info(
+    raw: object,
+    classification: object = None,
+) -> WhoGradeInfo:
     """Parse the stored WHO-grade block into its API shape.
 
     Defensive by design, for the same reason as
@@ -131,9 +138,27 @@ def build_who_grade_info(raw: object) -> WhoGradeInfo:
       probability, or a probability outside [0, 1] is demoted to ``failed``
       rather than rendered as a confident grade.
 
+    ``classification`` is this study's tumour-type block, read ONLY to check
+    the grade model's cohort premise. The grade model was built on adult
+    diffuse glioma and runs on any segmented study, so a meningioma or
+    pituitary prediction means the grade falls outside its cohort. That
+    withholds the malignancy statement and cautions the grade; it can never
+    change the grade, the group or the probability.
+
     Nothing in this function can invent a grade: every failure path produces a
     status and a message and no ``grade_group`` at all.
     """
+    # Read the tumour type defensively: a malformed classification block must
+    # never stop a grade rendering, so anything unexpected becomes "unknown"
+    # and the premise is simply unchecked.
+    tumour_type, tumour_label = None, None
+    if isinstance(classification, dict) and classification.get("status") == "completed":
+        prediction = classification.get("prediction")
+        if isinstance(prediction, dict):
+            tumour_type = prediction.get("class_key")
+            tumour_label = prediction.get("label")
+    premise = premise_for_type(tumour_type, tumour_label)
+
     if not isinstance(raw, dict):
         return WhoGradeInfo(status="not_available", message=_WHO_GRADE_ABSENT_MESSAGE)
 
@@ -180,8 +205,17 @@ def build_who_grade_info(raw: object) -> WhoGradeInfo:
     # a malignancy that disagrees with its own grade group: whatever the blob
     # says is discarded and the definition is applied again.
     info.malignancy = WhoGradeMalignancy.model_validate(
-        malignancy_for_group(info.grade_group)
+        malignancy_for_group(info.grade_group, premise)
     )
+    info.cohort_premise = WhoGradeCohortPremise.model_validate(premise)
+
+    # A contradicted premise cautions the grade itself, not only the malignancy
+    # line. The grade model's cohort is adult diffuse glioma; a grade for a
+    # tumour the classifier calls a meningioma is a number from outside that
+    # cohort, and a reader who takes only the headline should still see so.
+    # The grade, the group and the probability are untouched.
+    if premise["status"] == "contradicted":
+        info.warnings = [*info.warnings, premise["message"]]
     return info
 
 
@@ -324,7 +358,10 @@ class ResultService:
             measurements=measurements,
             evaluation=evaluation,
             classification=build_classification_info(metadata_data.get("classification")),
-            who_grade=build_who_grade_info(metadata_data.get("who_grade")),
+            who_grade=build_who_grade_info(
+                metadata_data.get("who_grade"),
+                metadata_data.get("classification"),
+            ),
             provenance=provenance,
             created_at=result.created_at,
         )
