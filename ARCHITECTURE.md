@@ -126,8 +126,10 @@ never coupled to — `build_inference_service`. Nothing under
 `app/inference/brats/` is imported or modified by it, so the trained 3D U-Net
 cannot be destabilised by anything in the classifier.
 
-It predicts **tumour type** (meningioma / glioma / pituitary) from the tumour
-ROI of the case's T1ce volume. It predicts **no WHO grade and no
+It outputs a **tumour type** distribution (meningioma / glioma / pituitary)
+over the tumour ROI of the case's T1ce volume — though on the input this
+application accepts, that output is not asserted as the study's type; see
+*The tumour type is not asserted* below. It predicts **no WHO grade and no
 benign/malignant status**: the training dataset (figshare DOI
 10.6084/m9.figshare.1512427.v8, CC BY 4.0) carries neither label. Both are
 reported on every result as an explicit `not_implemented` status with a
@@ -149,16 +151,66 @@ implementations that were rejected, and
 [docs/grade_dataset_comparison.md](docs/grade_dataset_comparison.md) §8 for why
 importing one trained on an external dataset was rejected too.
 
-The grade model has **no tumour-type gate** — it grades any segmented study —
-so the tumour-type prediction is used in one direction only: to **withhold**.
-When the classifier predicts meningioma or pituitary, the diffuse-glioma
-premise behind the WHO definition is contradicted, the malignancy statement is
-suppressed (`status: "withheld"`, no `call`), and the grade carries a cohort
-caution rendered above it. The grade, the group and the probability are never
-altered. This is deliberately the opposite of the chaining
-`grade_task_definition.md` §9.2 forbids: gating a prediction compounds two
-unmeasured error rates, whereas suppression can only ever cost a caveat, never
-manufacture a claim.
+### The tumour type is not asserted on the input this app accepts
+
+`REQUIRED_MODALITIES` is `(t1, t1ce, t2, flair)`, so a case cannot reach READY
+without all four and **every study this application receives is
+skull-stripped BraTS-format data at 1.0 mm**. The classifier was trained on
+non-skull-stripped clinical T1ce at 0.49 mm. There is therefore no upload path
+on which it is in domain, which is why the two domain warnings in
+`classification/service.py` are emitted unconditionally rather than detected
+per case: the condition they describe is always true.
+
+Hand-checked on 2026-10-01 against ten studies that are glioma by dataset
+construction, the classifier returned the correct type on **six** — BraTS 2021
+six of seven, **BraTS-Africa nought of three** — against a held-out macro F1 of
+**0.958** on its own figshare test split. The gap is the acquisition domain,
+not noise.
+
+So `classification/domain.py` decides, on read, whether the prediction may be
+stated as this study's tumour type, and on BraTS input the answer is always no.
+`ClassificationInfo.call` carries `status: "withheld"` with the reason and the
+measurement; the panel renders "Not predicted" in the headline slot and an em
+dash for confidence, and still shows the full distribution underneath, framed
+as what it measures — the model, not the patient. The prediction object is
+never altered or dropped. There is no branch on *which* class was predicted:
+suppressing only the answers that look wrong would use ground truth this
+system does not have.
+
+**Why the headline and not a caution.** WHO CNS 2021 grades meningioma 1–3.
+There is no grade 4 meningioma. A "Meningioma" headline beside the grade
+panel's "WHO CNS Grade 4" therefore asserted a pair that cannot exist, with
+nothing on screen to say which half was wrong — and a caveat printed under a
+3xl class name does not reach the reader who takes the headline, who is
+exactly the reader this matters for. Withholding the headline removes the pair
+structurally; wording does not.
+
+### The grade's cohort limit is unconditional
+
+The grade model has **no tumour-type gate** — it grades any segmented study.
+An earlier version used the tumour-type prediction in one direction, to
+**withhold**: a meningioma or pituitary prediction contradicted the
+diffuse-glioma premise, suppressed the malignancy statement
+(`status: "withheld"`, no `call`) and put a cohort caution above the grade.
+
+That machinery is intact and still reachable through `input_domain`, but **it
+no longer fires on any real case**, because the tumour type is no longer
+asserted on BraTS input. The asymmetry argument in `grade/malignancy.py`
+remains sound — suppression can only cost a caveat, never manufacture a claim,
+which is the opposite of the chaining `grade_task_definition.md` §9.2 forbids
+— but it was pointed the wrong way for this cohort. The grade model is the
+in-domain one on every study here; the type classifier, right six times in
+ten, is not. A caution driven by the weaker signal told the reader to distrust
+the better-supported claim.
+
+The protection is not dropped, it is moved somewhere it always applies: the
+grade panel states its cohort **unconditionally** (`who-grade-cohort-scope`) —
+developed and evaluated on adult diffuse glioma only, no tumour-type gate, a
+grade means where the study falls *if* it is an adult diffuse glioma, and WHO
+CNS 2021 grade 4 does not apply to every tumour type. That also covers the
+case a classifier-driven caution never could: a genuine non-glioma the
+classifier failed to flag. The grade, the group and the probability are never
+altered by any of this.
 
 The grade output is a **group** — `"4"` or `"2-3"` — and the schema admits no
 other value, so no client can split a distinction the model cannot make. That
