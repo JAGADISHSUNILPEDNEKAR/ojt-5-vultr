@@ -21,6 +21,8 @@ This document describes the REST API for the Tumor Segmentation Workbench. The A
 12. `GET /results/{result_id}`
 13. `GET /results/{result_id}/measurements`
 14. `GET /results/{result_id}/report`
+15. `GET /results/{result_id}/classification`
+16. `GET /results/{result_id}/who-grade`
 
 ---
 
@@ -33,9 +35,15 @@ Returns the operational status of the API and the inference backend.
   {
     "status": "ok",
     "model_loaded": true,
-    "inference_source": "pytorch"
+    "inference_source": "pytorch",
+    "classifier_loaded": true,
+    "who_grade_loaded": true
   }
   ```
+  `classifier_loaded` and `who_grade_loaded` are additive pipelines: `false`
+  for either is a normal state and never degrades `status`. `who_grade_loaded`
+  is true only when ALL THREE frozen grade checkpoints were hash-verified and
+  loaded — a partial ensemble is never reported as loaded.
 
 ### `GET /model/info`
 Returns detailed information about the loaded inference model, configuration, and device parameters.
@@ -146,6 +154,76 @@ Get only the volumetric measurements portion of the result.
 ### `GET /results/{result_id}/report`
 Get the structured data needed to render the clinical report.
 - **Response `200 OK`**: ReportResponse schema.
+
+### `GET /results/{result_id}/classification`
+Get only the tumour-type classification block.
+- **Response `200 OK`**: ClassificationInfo schema. Always 200 for a result
+  that exists; the body's `status` carries whether a classification was
+  produced.
+
+### `GET /results/{result_id}/who-grade`
+Get only the WHO CNS grade-group block.
+- **Response `200 OK`**: WhoGradeInfo schema. Always 200 for a result that
+  exists — a 404 would be indistinguishable from an unknown result id.
+
+---
+
+## The two prediction blocks on a result
+
+`ResultResponse` carries THREE independent outputs. Each is always present and
+each is read `status`-first; none of them gates the others.
+
+| Block | Model | Output |
+| --- | --- | --- |
+| `segmentation` / `measurements` | trained 3D U-Net | tumour regions and volumes |
+| `classification` | tumour-type ResNet-18 (figshare) | meningioma / glioma / pituitary |
+| `who_grade` | frozen Phase 24 3-model ResNet-18 ensemble (UCSF-PDGM) | WHO CNS Grade 4 **or** Grade 2-3 |
+
+### `who_grade`
+
+The grade model is **binary**: grade 4 versus grade 2-3 taken as one class. It
+does not distinguish grade 2 from grade 3, so `grade_group` is `"4"` or
+`"2-3"` and never `"2"` or `"3"`.
+
+```json
+{
+  "status": "completed",
+  "classification": "WHO CNS Grade 4",
+  "grade_group": "4",
+  "probability_grade_4": 0.9989,
+  "probability_grade_2_3": 0.0011,
+  "threshold": 0.5,
+  "provenance": {
+    "model_version": "who-grade-resnet18-roi-v2",
+    "roi_context_factor": 1.75,
+    "roi_size": 128,
+    "epoch": 8,
+    "ensemble_size": 3,
+    "seeds": [20240517, 20240518, 20240519],
+    "valid_slices": 20,
+    "threshold": 0.5,
+    "mask_source": "whole-tumour mask derived from the segmentation this job's 3D U-Net produced for the uploaded study"
+  },
+  "limitations": ["..."],
+  "disclaimer": "Research decision-support output \u2014 not a clinical diagnosis. ..."
+}
+```
+
+- `status` is one of `completed`, `not_available`, `failed`,
+  `not_applicable`. Every status other than `completed` carries a `message`
+  and **no** grade group, no probability and no provenance: there is no shape
+  in which a client can render a grade that no model produced.
+- `probability_grade_4` is the model's **uncalibrated** output (Brier 0.0783,
+  ECE 0.0621, no post-hoc calibration). Render it as "model probability",
+  never as a confidence or as a calibrated per-patient probability.
+- `provenance.held_out_test_metrics` are DATASET-level figures for the
+  98-patient held-out cohort. They describe the model, not the study on
+  screen.
+- `classification.who_grade` is a separate, unrelated field: it reports
+  `not_implemented` because the *tumour-type* model's training dataset
+  carries no grade labels. It is not this block.
+- The grade model is off unless three checkpoint paths are configured; see
+  `docs/who_grade_production_integration.md`.
 
 ---
 
