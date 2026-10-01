@@ -33,7 +33,9 @@ UCSF-PDGM package, the SSD, a trained checkpoint or a network download.
 from __future__ import annotations
 
 import csv
+import hashlib
 import inspect
+import json
 import os
 import re
 import sys
@@ -59,6 +61,7 @@ from training.grade import (  # noqa: E402
     preprocess,
     roi_v2,
     roi_v2_cache,
+    stage_b,
 )
 
 SIZE = 16
@@ -141,6 +144,66 @@ def _build_cache(root: Path, *, context_factor: float = 1.25) -> dict:
 @pytest.fixture
 def cache(tmp_path: Path) -> dict:
     return _build_cache(tmp_path)
+
+
+def _freeze_synthetic_stage_b(
+    cache: dict, tmp_path: Path, monkeypatch, seeds, *, epochs: int = 1
+) -> Path:
+    """Real Stage B checkpoints for the toy cohort, and the locks that match.
+
+    The final-test loader verifies a SHA-256 and a contract before it trusts a
+    checkpoint, so a test cannot hand it a stub. These are genuine
+    :func:`save_checkpoint` artifacts carrying the Stage B contract, with the
+    locked hashes pointed at them; nothing in the verification path is
+    disabled, only aimed at the synthetic cohort.
+
+    ``LOCK["context_factor"]`` must already be patched by the caller, because
+    the checkpoint filename is derived from it.
+    """
+    import torch
+
+    from training.grade.cnn_model import build_resnet18, save_checkpoint
+
+    checkpoint_dir = tmp_path / "checkpoints"
+    hashes: dict[int, str] = {}
+    for seed in seeds:
+        torch.manual_seed(seed)
+        model = build_resnet18(
+            in_channels=cnn_data.N_MODEL_CHANNELS,
+            pretrained=False,
+            trainable_scope=roi_v2.CONFIGURATION["trainable_scope"],
+        )
+        path = checkpoint_dir / final_test.stage_b_checkpoint_name(seed)
+        save_checkpoint(
+            model,
+            path,
+            {
+                "phase": final_test.LOCK["phase"],
+                "role": "stage_b_final_model",
+                "context_factor": final_test.LOCK["context_factor"],
+                "seed": int(seed),
+                "epochs": epochs,
+            },
+        )
+        hashes[int(seed)] = hashlib.sha256(path.read_bytes()).hexdigest()
+    monkeypatch.setattr(final_test, "STAGE_B_CHECKPOINTS", hashes)
+
+    # The evaluator also checks that the training cache it normalises against
+    # is the one the frozen weights were fitted under.
+    records = cnn_data.load_patient_index(
+        cache["manifest"], cache["factor_dir"], splits=("train",)
+    )
+    statistics = cnn_data.channel_statistics(
+        cnn_data.load_split(records)["stacks"], records
+    )
+    monkeypatch.setattr(
+        final_test,
+        "STAGE_B_CHANNEL_STATISTICS_SHA256",
+        hashlib.sha256(
+            json.dumps(roi_v2._jsonable(statistics), sort_keys=True).encode("utf-8")
+        ).hexdigest(),
+    )
+    return checkpoint_dir
 
 
 # --------------------------------------------------------------------------
@@ -885,7 +948,7 @@ def test_a_test_cohort_of_the_wrong_size_stops_the_evaluation(cache: dict):
 
 
 def test_the_final_evaluation_scores_test_and_never_opens_validation(
-    cache: dict, monkeypatch
+    cache: dict, tmp_path: Path, monkeypatch
 ):
     """The whole path, on the toy cache, with every np.load recorded."""
     monkeypatch.setattr(final_test, "EXPECTED_TEST_PATIENTS", 4)
@@ -893,6 +956,9 @@ def test_the_final_evaluation_scores_test_and_never_opens_validation(
     monkeypatch.setitem(final_test.LOCK, "context_factor", 1.25)
     monkeypatch.setitem(final_test.LOCK, "final_epochs", 1)
     monkeypatch.setitem(final_test.LOCK, "seeds", [20240517])
+    checkpoint_dir = _freeze_synthetic_stage_b(
+        cache, tmp_path, monkeypatch, [20240517]
+    )
 
     opened: list[str] = []
     real_load = np.load
@@ -908,6 +974,7 @@ def test_the_final_evaluation_scores_test_and_never_opens_validation(
         manifest=cache["manifest"],
         device="cpu",
         authorised=True,
+        checkpoint_dir=checkpoint_dir,
         progress=False,
     )
 
@@ -928,19 +995,23 @@ def test_the_final_evaluation_scores_test_and_never_opens_validation(
 
 
 def test_the_final_evaluation_aggregates_patients_not_slices(
-    cache: dict, monkeypatch
+    cache: dict, tmp_path: Path, monkeypatch
 ):
     monkeypatch.setattr(final_test, "EXPECTED_TEST_PATIENTS", 4)
     monkeypatch.setattr(roi_v2, "EXPECTED_TRAIN_PATIENTS", 10)
     monkeypatch.setitem(final_test.LOCK, "context_factor", 1.25)
     monkeypatch.setitem(final_test.LOCK, "final_epochs", 1)
     monkeypatch.setitem(final_test.LOCK, "seeds", [20240517])
+    checkpoint_dir = _freeze_synthetic_stage_b(
+        cache, tmp_path, monkeypatch, [20240517]
+    )
 
     result = final_test.final_test_evaluation(
         cache_root=cache["cache_root"],
         manifest=cache["manifest"],
         device="cpu",
         authorised=True,
+        checkpoint_dir=checkpoint_dir,
         progress=False,
     )
     ensemble = result["ensemble"]
@@ -953,12 +1024,17 @@ def test_the_final_evaluation_aggregates_patients_not_slices(
     ]
 
 
-def test_the_seed_ensemble_is_the_mean_of_its_seeds(cache: dict, monkeypatch):
+def test_the_seed_ensemble_is_the_mean_of_its_seeds(
+    cache: dict, tmp_path: Path, monkeypatch
+):
     monkeypatch.setattr(final_test, "EXPECTED_TEST_PATIENTS", 4)
     monkeypatch.setattr(roi_v2, "EXPECTED_TRAIN_PATIENTS", 10)
     monkeypatch.setitem(final_test.LOCK, "context_factor", 1.25)
     monkeypatch.setitem(final_test.LOCK, "final_epochs", 1)
     monkeypatch.setitem(final_test.LOCK, "seeds", [20240517, 20240518])
+    checkpoint_dir = _freeze_synthetic_stage_b(
+        cache, tmp_path, monkeypatch, [20240517, 20240518]
+    )
 
     captured: list[np.ndarray] = []
     real_scores = roi_v2.patient_scores
@@ -974,6 +1050,7 @@ def test_the_seed_ensemble_is_the_mean_of_its_seeds(cache: dict, monkeypatch):
         manifest=cache["manifest"],
         device="cpu",
         authorised=True,
+        checkpoint_dir=checkpoint_dir,
         progress=False,
     )
     assert len(captured) == 2
@@ -1011,3 +1088,496 @@ def test_a_completed_final_evaluation_is_never_overwritten(tmp_path, monkeypatch
     })
     with pytest.raises(final_test.FinalTestError, match="refusing to overwrite"):
         final_test.main()
+
+
+# --------------------------------------------------------------------------
+# Stage B — the train-only fit that precedes the final test
+#
+# Stage B is the last computation before the test split is opened, and it is
+# the one step with no held-out data to catch a mistake: nothing it produces is
+# scored, so a defect here would travel silently into the single test
+# evaluation. These drive training/grade/stage_b.py on the synthetic cache,
+# which carries val and test splits on disk precisely so that "Stage B did not
+# read them" is a demonstrated property rather than the absence of a chance.
+# --------------------------------------------------------------------------
+
+
+def _stage_b_on_synthetic(monkeypatch, cache: dict, *, epochs: int = 1) -> None:
+    """Point Stage B at the 10-patient synthetic cohort."""
+    monkeypatch.setattr(roi_v2, "EXPECTED_TRAIN_PATIENTS", 10)
+    monkeypatch.setitem(stage_b.LOCK, "context_factor", 1.25)
+    monkeypatch.setitem(stage_b.LOCK, "final_epochs", epochs)
+    monkeypatch.setitem(stage_b.LOCK, "seeds", [20240517])
+
+
+def test_stage_b_is_train_only_by_construction():
+    """There is no flag, argument or default that widens the Stage B split."""
+    assert stage_b.TRAIN_ONLY == ("train",)
+    source = (TRAINING_DIR / "grade" / "stage_b.py").read_text(encoding="utf-8")
+    # The split is a module constant handed to the guarded loader, never a
+    # parser argument, so a caller cannot ask Stage B for val or test.
+    assert "--splits" not in source
+    assert "splits=TRAIN_ONLY" in source
+
+
+def test_stage_b_does_not_restate_the_lock():
+    """Stage B imports the lock so there is one definition of it, not two."""
+    assert stage_b.LOCK is final_test.LOCK
+
+
+def test_stage_b_refuses_a_cohort_that_is_not_the_frozen_training_split(cache: dict):
+    """A mis-pointed cache stops Stage B instead of fitting a different cohort."""
+    with pytest.raises(stage_b.StageBError, match="training patients"):
+        stage_b._load_train(cache["manifest"], cache["factor_dir"])
+
+
+def test_stage_b_cohort_excludes_follow_ups_val_and_test(monkeypatch, cache: dict):
+    _stage_b_on_synthetic(monkeypatch, cache)
+    data = stage_b._load_train(cache["manifest"], cache["factor_dir"])
+    records = data["records"]
+    assert len(records) == 10
+    assert {r["dataset_split"] for r in records} == {"train"}
+    assert not [r for r in records if "_FU" in r["study_id"]]
+    held_out = {
+        r["study_id"] for r in cache["rows"] if r["dataset_split"] in ("val", "test")
+    }
+    assert not {r["study_id"] for r in records} & held_out
+
+
+def test_stage_b_fits_and_freezes_without_scoring_anything(
+    monkeypatch, cache: dict, tmp_path: Path
+):
+    """The whole point: weights and a full provenance record, and no metric."""
+    _stage_b_on_synthetic(monkeypatch, cache)
+    data = stage_b._load_train(cache["manifest"], cache["factor_dir"])
+    statistics = cnn_data.channel_statistics(data["stacks"], data["records"])
+
+    # Stage B holds nothing out, so train_run must be given no eval data.
+    seen = {}
+    original = roi_v2.train_run
+
+    def recording(**kwargs):
+        seen.update(kwargs)
+        return original(**kwargs)
+
+    monkeypatch.setattr(roi_v2, "train_run", recording)
+    record = stage_b.fit_one_seed(
+        seed=20240517, data=data, statistics=statistics, device="cpu",
+        out_dir=tmp_path, manifest_hash="deadbeef", provenance={}, progress=False,
+    )
+
+    assert seen["eval_table"] is None and seen["eval_stacks"] is None
+    # The Stage A schedule is carried, not re-annealed over the short run.
+    assert seen["schedule_epochs"] == roi_v2.EPOCH_BUDGET
+    assert seen["epochs"] == 1
+
+    checkpoint = Path(record["checkpoint_path"])
+    assert checkpoint.is_file()
+    assert record["validation_used"] is False
+    assert record["test_used"] is False
+    assert record["scored_anything"] is False
+    assert record["n_train_patients"] == 10
+    assert record["epochs_reached"] == 1
+    assert [e["epoch"] for e in record["train_loss_per_epoch"]] == [1]
+    # Everything the audit has to be able to reconstruct the fit from.
+    for field in (
+        "git_commit", "configuration_sha256", "manifest_sha256", "context_factor",
+        "target_epoch", "checkpoint_sha256", "model_architecture",
+        "preprocessing_id", "n_train_slices", "generated_utc", "versions",
+    ):
+        assert record[field] is not None, field
+    assert record["checkpoint_sha256"] == hashlib.sha256(
+        checkpoint.read_bytes()
+    ).hexdigest()
+    # No metric of any kind reached the record.
+    assert not [k for k in record if "roc_auc" in k or "balanced_accuracy" in k]
+
+
+def test_stage_b_verifies_an_existing_checkpoint_instead_of_overwriting_it(
+    monkeypatch, cache: dict, tmp_path: Path
+):
+    """Re-running Stage B must not silently produce different weights."""
+    _stage_b_on_synthetic(monkeypatch, cache)
+    data = stage_b._load_train(cache["manifest"], cache["factor_dir"])
+    statistics = cnn_data.channel_statistics(data["stacks"], data["records"])
+    first = stage_b.fit_one_seed(
+        seed=20240517, data=data, statistics=statistics, device="cpu",
+        out_dir=tmp_path, manifest_hash="deadbeef", provenance={}, progress=False,
+    )
+    checkpoint = Path(first["checkpoint_path"])
+    before = checkpoint.read_bytes()
+
+    second = stage_b.fit_one_seed(
+        seed=20240517, data=data, statistics=statistics, device="cpu",
+        out_dir=tmp_path, manifest_hash="deadbeef", provenance={}, progress=False,
+    )
+    assert checkpoint.read_bytes() == before
+    assert second["verified"] is True
+    assert second["refitted"] is False
+    assert second["checkpoint_sha256"] == first["checkpoint_sha256"]
+
+
+def test_stage_b_stops_when_an_existing_checkpoint_does_not_match_its_record(
+    monkeypatch, cache: dict, tmp_path: Path
+):
+    """A checkpoint that cannot be verified is neither trusted nor replaced."""
+    _stage_b_on_synthetic(monkeypatch, cache)
+    data = stage_b._load_train(cache["manifest"], cache["factor_dir"])
+    statistics = cnn_data.channel_statistics(data["stacks"], data["records"])
+    record = stage_b.fit_one_seed(
+        seed=20240517, data=data, statistics=statistics, device="cpu",
+        out_dir=tmp_path, manifest_hash="deadbeef", provenance={}, progress=False,
+    )
+    checkpoint = Path(record["checkpoint_path"])
+    checkpoint.write_bytes(checkpoint.read_bytes() + b"tampered")
+
+    with pytest.raises(stage_b.StageBError, match="does not match the recorded"):
+        stage_b.fit_one_seed(
+            seed=20240517, data=data, statistics=statistics, device="cpu",
+            out_dir=tmp_path, manifest_hash="deadbeef", provenance={}, progress=False,
+        )
+
+
+def test_stage_b_refuses_a_checkpoint_with_no_record(
+    monkeypatch, cache: dict, tmp_path: Path
+):
+    _stage_b_on_synthetic(monkeypatch, cache)
+    data = stage_b._load_train(cache["manifest"], cache["factor_dir"])
+    statistics = cnn_data.channel_statistics(data["stacks"], data["records"])
+    name = f"stage_b_{roi_v2_cache.factor_directory_name(1.25)}_seed20240517.pth"
+    stray = tmp_path / "checkpoints" / name
+    stray.parent.mkdir(parents=True, exist_ok=True)
+    stray.write_bytes(b"not a checkpoint")
+
+    with pytest.raises(stage_b.StageBError, match="cannot be verified"):
+        stage_b.fit_one_seed(
+            seed=20240517, data=data, statistics=statistics, device="cpu",
+            out_dir=tmp_path, manifest_hash="deadbeef", provenance={}, progress=False,
+        )
+
+
+def test_stage_b_does_not_weaken_the_test_split_guards():
+    """Stage B adds a train-only step and no new route to held-out data.
+
+    The check is over the parsed module rather than its text, so that naming a
+    test-split helper in the prose that explains why Stage B exists cannot fail
+    the test, and quietly calling one cannot pass it.
+    """
+    import ast
+
+    source = (TRAINING_DIR / "grade" / "stage_b.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    referenced = {
+        node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+    } | {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} | {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    }
+    for forbidden in (
+        "load_test_rows",
+        "load_test_index",
+        "build_test_cache",
+        "final_test_evaluation",
+        "EXPECTED_TEST_PATIENTS",
+    ):
+        assert forbidden not in referenced, forbidden
+    # The authorisation flag is not something Stage B can supply to anyone.
+    assert final_test.AUTHORISATION_FLAG not in source
+    assert "test" not in roi_v2_cache.ALLOWED_SPLITS
+
+
+# --------------------------------------------------------------------------
+# The final test scores the frozen Stage B models — it does not refit them
+#
+# The evaluation used to call roi_v2.train_run and fit three fresh seeds while
+# the test split was open. That made the reviewed model and the scored model
+# two different objects, and on MPS they are not even bit-identical. These
+# tests pin the corrected behaviour: frozen weights, hash-verified, loaded.
+# --------------------------------------------------------------------------
+
+
+def _patch_lock_to_synthetic(monkeypatch, seeds):
+    monkeypatch.setattr(final_test, "EXPECTED_TEST_PATIENTS", 4)
+    monkeypatch.setattr(roi_v2, "EXPECTED_TRAIN_PATIENTS", 10)
+    monkeypatch.setitem(final_test.LOCK, "context_factor", 1.25)
+    monkeypatch.setitem(final_test.LOCK, "final_epochs", 1)
+    monkeypatch.setitem(final_test.LOCK, "seeds", list(seeds))
+
+
+# --- Test A: the locked hashes are the real ones, and they are enforced -----
+
+
+def test_the_locked_checkpoint_hashes_are_the_frozen_stage_b_artifacts():
+    """The hashes in the code are the ones the Stage B record published."""
+    assert sorted(final_test.STAGE_B_CHECKPOINTS) == list(roi_v2.SEEDS)
+    assert final_test.STAGE_B_CHECKPOINTS == {
+        20240517: "7a66ec5a208f5075219bb99dfbf9f0ea9f9c1212d9e439c1f78d7bd1b191a775",
+        20240518: "3e8eafda31b6d063a5c6119598fb8ff74d0e31f23415660fb2ea5717a743f82a",
+        20240519: "c7d45c9dff5bfd65c425dc60233ff59f2f5bcdeb5f4fa126b45bff358e551f58",
+    }
+    record = (DOCS_DIR / "grade_resnet18_roi_v2_stage_b_record.md").read_text(
+        encoding="utf-8"
+    )
+    for digest in final_test.STAGE_B_CHECKPOINTS.values():
+        assert digest in record, digest
+    assert final_test.stage_b_checkpoint_name(20240517) == (
+        "stage_b_cf_1p75_seed20240517.pth"
+    )
+
+
+def test_a_tampered_checkpoint_stops_the_evaluation(
+    cache: dict, tmp_path: Path, monkeypatch
+):
+    """Changed bytes are not the reviewed model, so nothing is scored."""
+    _patch_lock_to_synthetic(monkeypatch, [20240517])
+    checkpoint_dir = _freeze_synthetic_stage_b(
+        cache, tmp_path, monkeypatch, [20240517]
+    )
+    path = checkpoint_dir / final_test.stage_b_checkpoint_name(20240517)
+    path.write_bytes(path.read_bytes() + b"tampered")
+
+    with pytest.raises(final_test.FinalTestError, match="not the locked"):
+        final_test.load_stage_b_models(checkpoint_dir, device="cpu")
+
+
+def test_a_missing_checkpoint_stops_rather_than_fitting_one(
+    cache: dict, tmp_path: Path, monkeypatch
+):
+    _patch_lock_to_synthetic(monkeypatch, [20240517])
+    _freeze_synthetic_stage_b(cache, tmp_path, monkeypatch, [20240517])
+    empty = tmp_path / "elsewhere"
+    empty.mkdir()
+    with pytest.raises(final_test.FinalTestError, match="never fits one"):
+        final_test.load_stage_b_models(empty, device="cpu")
+
+
+def test_a_seed_without_a_locked_hash_is_refused(
+    cache: dict, tmp_path: Path, monkeypatch
+):
+    """Only the three frozen seeds can be scored."""
+    _patch_lock_to_synthetic(monkeypatch, [20240517])
+    checkpoint_dir = _freeze_synthetic_stage_b(
+        cache, tmp_path, monkeypatch, [20240517]
+    )
+    with pytest.raises(final_test.FinalTestError, match="no locked Stage B"):
+        final_test.load_stage_b_model(checkpoint_dir, 99999999, device="cpu")
+
+
+def test_a_checkpoint_with_a_foreign_contract_is_refused(
+    cache: dict, tmp_path: Path, monkeypatch
+):
+    """A hash can match while the weights are the wrong model's."""
+    import torch
+
+    from training.grade.cnn_model import build_resnet18, save_checkpoint
+
+    _patch_lock_to_synthetic(monkeypatch, [20240517])
+    checkpoint_dir = tmp_path / "checkpoints"
+    torch.manual_seed(1)
+    model = build_resnet18(
+        in_channels=cnn_data.N_MODEL_CHANNELS, pretrained=False,
+        trainable_scope=roi_v2.CONFIGURATION["trainable_scope"],
+    )
+    path = checkpoint_dir / final_test.stage_b_checkpoint_name(20240517)
+    save_checkpoint(
+        model, path,
+        # A Stage C checkpoint: same architecture, different role and epoch.
+        {"phase": "24", "role": "stage_c", "context_factor": 1.25,
+         "seed": 20240517, "epochs": 7},
+    )
+    monkeypatch.setattr(
+        final_test, "STAGE_B_CHECKPOINTS",
+        {20240517: hashlib.sha256(path.read_bytes()).hexdigest()},
+    )
+    with pytest.raises(final_test.FinalTestError, match="not the lock"):
+        final_test.load_stage_b_model(checkpoint_dir, 20240517, device="cpu")
+
+
+# --- Test B: the evaluator loads those checkpoints --------------------------
+
+
+def test_the_final_evaluation_scores_the_frozen_checkpoints(
+    cache: dict, tmp_path: Path, monkeypatch
+):
+    _patch_lock_to_synthetic(monkeypatch, [20240517, 20240518])
+    checkpoint_dir = _freeze_synthetic_stage_b(
+        cache, tmp_path, monkeypatch, [20240517, 20240518]
+    )
+    result = final_test.final_test_evaluation(
+        cache_root=cache["cache_root"], manifest=cache["manifest"],
+        device="cpu", authorised=True, checkpoint_dir=checkpoint_dir,
+        progress=False,
+    )
+    assert result["models_refitted_for_this_result"] is False
+    assert "frozen Stage B" in result["weights_source"]
+    assert [m["seed"] for m in result["models"]] == [20240517, 20240518]
+    for model in result["models"]:
+        path = Path(model["checkpoint_path"])
+        assert path.is_file()
+        assert model["checkpoint_sha256"] == (
+            final_test.STAGE_B_CHECKPOINTS[model["seed"]]
+        )
+        assert model["contract"]["role"] == "stage_b_final_model"
+    # Each scored seed carries the artifact it was scored from.
+    assert [e["checkpoint_sha256"] for e in result["per_seed"]] == [
+        m["checkpoint_sha256"] for m in result["models"]
+    ]
+
+
+# --- Test C: nothing is trained ---------------------------------------------
+
+
+def test_the_final_evaluation_never_calls_train_run(
+    cache: dict, tmp_path: Path, monkeypatch
+):
+    """The regression this whole change exists to prevent."""
+    _patch_lock_to_synthetic(monkeypatch, [20240517])
+    checkpoint_dir = _freeze_synthetic_stage_b(
+        cache, tmp_path, monkeypatch, [20240517]
+    )
+
+    def exploding(*args, **kwargs):
+        raise AssertionError(
+            "the final test evaluated a model it trained itself"
+        )
+
+    monkeypatch.setattr(roi_v2, "train_run", exploding)
+    result = final_test.final_test_evaluation(
+        cache_root=cache["cache_root"], manifest=cache["manifest"],
+        device="cpu", authorised=True, checkpoint_dir=checkpoint_dir,
+        progress=False,
+    )
+    assert result["n_test_patients"] == 4
+
+
+def test_the_final_test_module_contains_no_training_call():
+    """Not merely unused at runtime — absent from the module's code."""
+    import ast
+
+    source = (TRAINING_DIR / "grade" / "final_test.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    called = {
+        node.func.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    } | {
+        node.func.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+    for forbidden in ("train_run", "save_checkpoint", "backward", "step", "AdamW"):
+        assert forbidden not in called, forbidden
+    assert "load_checkpoint" in called
+
+
+# --- Test D: the frozen weights are not mutated by scoring ------------------
+
+
+def test_scoring_does_not_mutate_the_frozen_weights(
+    cache: dict, tmp_path: Path, monkeypatch
+):
+    """The checkpoint on disk and the tensors in memory both survive intact."""
+    _patch_lock_to_synthetic(monkeypatch, [20240517])
+    checkpoint_dir = _freeze_synthetic_stage_b(
+        cache, tmp_path, monkeypatch, [20240517]
+    )
+    path = checkpoint_dir / final_test.stage_b_checkpoint_name(20240517)
+    before = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    loaded = final_test.load_stage_b_model(checkpoint_dir, 20240517, device="cpu")
+    model = loaded["model"]
+    # Inference-only by construction: no tensor can receive a gradient.
+    assert not any(p.requires_grad for p in model.parameters())
+    assert model.training is False
+    snapshot = {
+        k: v.detach().clone() for k, v in model.state_dict().items()
+    }
+
+    result = final_test.final_test_evaluation(
+        cache_root=cache["cache_root"], manifest=cache["manifest"],
+        device="cpu", authorised=True, checkpoint_dir=checkpoint_dir,
+        progress=False,
+    )
+    assert result["n_test_patients"] == 4
+
+    after = final_test.load_stage_b_model(
+        checkpoint_dir, 20240517, device="cpu"
+    )["model"].state_dict()
+    for key, value in snapshot.items():
+        assert value.equal(after[key]), key
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == before
+
+
+# --- Test E / H: authorisation and test-split protection are intact ---------
+
+
+def test_the_evaluation_still_refuses_without_authorisation(
+    cache: dict, tmp_path: Path, monkeypatch
+):
+    """Loading frozen weights did not open a route around the gate."""
+    _patch_lock_to_synthetic(monkeypatch, [20240517])
+    checkpoint_dir = _freeze_synthetic_stage_b(
+        cache, tmp_path, monkeypatch, [20240517]
+    )
+    with pytest.raises(features.TestSplitAccessError):
+        final_test.final_test_evaluation(
+            cache_root=cache["cache_root"], manifest=cache["manifest"],
+            device="cpu", authorised=False, checkpoint_dir=checkpoint_dir,
+            progress=False,
+        )
+
+
+def test_the_checkpoint_loader_cannot_reach_the_test_split(
+    cache: dict, tmp_path: Path, monkeypatch
+):
+    """The new code path reads weights, never patients."""
+    _patch_lock_to_synthetic(monkeypatch, [20240517])
+    checkpoint_dir = _freeze_synthetic_stage_b(
+        cache, tmp_path, monkeypatch, [20240517]
+    )
+    opened: list[str] = []
+    real_load = np.load
+    monkeypatch.setattr(
+        np, "load",
+        lambda path, *a, **k: (opened.append(str(path)), real_load(path, *a, **k))[1],
+    )
+    final_test.load_stage_b_models(checkpoint_dir, device="cpu")
+    assert not opened, f"the loader opened cached patient arrays: {opened}"
+
+
+# --- Test G: the lock still resolves to 1.75 / 8 ----------------------------
+
+
+def test_the_lock_still_resolves_to_the_selected_roi_and_epoch():
+    """Guarded against a lock edited to match a convenient checkpoint."""
+    assert final_test.LOCK["context_factor"] == 1.75
+    assert final_test.LOCK["final_epochs"] == 8
+    assert final_test.LOCK["aggregation"] == "mean"
+    assert final_test.LOCK["threshold"] == 0.5
+    lock_doc = (
+        DOCS_DIR / "grade_resnet18_roi_v2_final_model_lock.md"
+    ).read_text(encoding="utf-8")
+    assert "context_factor` | **1.75**" in lock_doc
+    assert "epoch` | **8**" in lock_doc
+    assert "0.9367" in lock_doc
+
+
+def test_the_channel_statistics_lock_guards_the_training_cache(
+    cache: dict, tmp_path: Path, monkeypatch
+):
+    """Frozen weights must meet the normalisation they were trained under."""
+    _patch_lock_to_synthetic(monkeypatch, [20240517])
+    checkpoint_dir = _freeze_synthetic_stage_b(
+        cache, tmp_path, monkeypatch, [20240517]
+    )
+    monkeypatch.setattr(
+        final_test, "STAGE_B_CHANNEL_STATISTICS_SHA256", "0" * 64
+    )
+    with pytest.raises(final_test.FinalTestError, match="channel statistics"):
+        final_test.final_test_evaluation(
+            cache_root=cache["cache_root"], manifest=cache["manifest"],
+            device="cpu", authorised=True, checkpoint_dir=checkpoint_dir,
+            progress=False,
+        )
