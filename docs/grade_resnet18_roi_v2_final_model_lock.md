@@ -277,6 +277,81 @@ Neither prerequisite reads a test or validation patient:
    six on disk are for 1.25 and 2.8. Three seeds, 8 epochs, `T_max = 15`, on the
    298 training patients.
 
+### Status addendum — 2026-10-01
+
+Nothing above is revised. This records only which of the two prerequisites is
+now met; no selection, result or disclosure in this document changes.
+
+- Prerequisite 1 (test ROI cache): **still outstanding**. No test cache exists
+  and none was created. Building it is gated behind
+  `--i-have-authorised-the-final-test-evaluation`.
+- Prerequisite 2 (Stage B fit): **complete**, train-only, at commit
+  `97512a996dc8f7a60ee4b522c56d5a17700b05ca`, configuration
+  `1016b2fb544d188ce8a00442ec20bc05fb4a6ea04a4c6a9c5901da191ec9ff6d`, against
+  the same manifest hash recorded in §11. All three seeds reached epoch 8 on
+  `T_max = 15`. Nothing was scored and no held-out split was read.
+
+| Seed | Checkpoint | SHA-256 |
+| ---: | --- | --- |
+| 20240517 | `checkpoints/stage_b_cf_1p75_seed20240517.pth` | `7a66ec5a208f5075219bb99dfbf9f0ea9f9c1212d9e439c1f78d7bd1b191a775` |
+| 20240518 | `checkpoints/stage_b_cf_1p75_seed20240518.pth` | `3e8eafda31b6d063a5c6119598fb8ff74d0e31f23415660fb2ea5717a743f82a` |
+| 20240519 | `checkpoints/stage_b_cf_1p75_seed20240519.pth` | `c7d45c9dff5bfd65c425dc60233ff59f2f5bcdeb5f4fa126b45bff358e551f58` |
+
+Full detail, including the per-epoch training loss and the ten data-integrity
+checks, is in
+[`grade_resnet18_roi_v2_stage_b_record.md`](grade_resnet18_roi_v2_stage_b_record.md).
+
+### Status addendum — 2026-10-01, second entry
+
+Nothing in the locked selection changes here either. This records a correction
+to the **evaluation plumbing only**.
+
+The evaluation step in `final_test.py` previously called `roi_v2.train_run` and
+refitted the three seeds while the test split was open, so the weights it would
+have scored were never the weights frozen above. It now **loads** the three
+Stage B checkpoints listed in the previous entry, verifies each against its
+SHA-256, and refuses to score anything whose bytes differ. The module contains
+no training call at all.
+
+The locked specification is untouched by this: ROI 1.75, epoch 8, seeds
+20240517 / 20240518 / 20240519, threshold 0.5, and the pre-registered §10
+primary model — the arithmetic mean of the three seeds' patient-level
+probabilities — are exactly as recorded above. Only the provenance of the
+weights is corrected, from "refitted at evaluation time" to "the frozen
+artifacts".
+
+The remaining prerequisite is unchanged: the `cf=1.75` **test** ROI cache still
+does not exist, and building it remains behind
+`--i-have-authorised-the-final-test-evaluation`. The test split has still not
+been opened.
+
+### Status addendum — 2026-10-01, third and final entry
+
+**The test split has now been opened, once, under explicit authorisation.**
+Section 10 above described the pre-test state and is left as written; this
+entry supersedes its status, not its content. No selection, result or
+disclosure recorded earlier in this document changes.
+
+- Test ROI cache built for `cf=1.75`: 98 studies, 1,960 slices, locked geometry.
+- Final evaluation executed once against the three frozen Stage B checkpoints,
+  hash-verified, in `eval()` mode with no gradients and no refitting.
+- Headline, patient-level, 98 patients: **balanced accuracy 0.7242**
+  [0.6115, 0.8409], **ROC-AUC 0.9487** [0.9038, 0.9827].
+- **Escalation criterion FAILED.** The bar is 0.9679 (baseline BA 0.9304 plus
+  its own 0.0375 CI half-width). The CNN falls short by 0.2437 on the primary
+  metric. The classical baseline is not replaced and `who_grade` stays
+  `not_implemented`.
+- The comparison is cross-split — the baseline figure is a validation number
+  and the CNN's is a test number — because the locked model has no validation
+  estimate of its own. That is the documented §9 deviation, and it is not
+  repaired.
+
+Full result, intervals, confusion matrix, limitations and artifact hashes:
+[`grade_resnet18_roi_v2_final_test_result.md`](grade_resnet18_roi_v2_final_test_result.md).
+Result artifact `predictions/final_test_cf_1p75.json`, SHA-256
+`9f59bf78497b10debfe71a38479109ae51e47500503a97df91ee729b1c1903bb`. The runner
+now refuses to evaluate again.
+
 Then, and only on explicit approval, step `evaluate` reads the 98 test patients
 once and reports balanced accuracy, ROC-AUC, sensitivity, specificity,
 precision, NPV, F1, PR-AUC and accuracy at the patient level, with 2,000-sample
