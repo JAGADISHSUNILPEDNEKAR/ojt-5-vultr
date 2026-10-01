@@ -1,4 +1,8 @@
-import type { ClassificationInfo, TumourTypePrediction } from "../types/api";
+import type {
+  ClassificationInfo,
+  TumourTypeCall,
+  TumourTypePrediction,
+} from "../types/api";
 
 /**
  * Classification fixtures for the frontend tests.
@@ -53,12 +57,67 @@ export function glioomaPrediction(
   };
 }
 
+/**
+ * The call block the backend sends for every real case.
+ *
+ * Withheld, because this application accepts only BraTS-format studies and
+ * the classifier was trained on clinical T1ce. `completedClassification`
+ * defaults to it for that reason: a fixture that defaulted to `asserted`
+ * would be testing a shape production never produces.
+ */
+export function withheldCall(overrides: Partial<TumourTypeCall> = {}): TumourTypeCall {
+  return {
+    status: "withheld",
+    input_domain: "brats-format",
+    reason:
+      "WITHHELD — this classifier was trained on non-skull-stripped clinical " +
+      "T1ce slices at 0.49 mm in-plane. This application accepts only " +
+      "skull-stripped BraTS-format studies at 1.0 mm, so the classifier is out " +
+      "of domain on every case it is given here and its output is not asserted " +
+      "as this study's tumour type. The class probabilities below are still " +
+      "shown: they describe the model's behaviour on out-of-domain input, not a " +
+      "finding about this patient.",
+    summary:
+      "Not predicted — the tumour-type classifier is out of domain on every " +
+      "study this application accepts.",
+    measured: {
+      checked_on: "2026-10-01",
+      method: "hand-check against studies whose type is glioma by construction",
+      studies: 10,
+      correct: 6,
+      cohorts: [
+        { name: "BraTS 2021", studies: 7, correct: 6 },
+        { name: "BraTS-Africa", studies: 3, correct: 0 },
+      ],
+      comparison_figshare_test_macro_f1: 0.958,
+    },
+    ...overrides,
+  };
+}
+
+/**
+ * The in-domain call. No upload path produces this today; it exists so the
+ * asserted rendering path stays under test rather than becoming unreachable
+ * code that quietly rots.
+ */
+export function assertedCall(overrides: Partial<TumourTypeCall> = {}): TumourTypeCall {
+  return {
+    status: "asserted",
+    input_domain: "clinical-t1ce",
+    note:
+      "The classifier is in its training domain for this input, so the " +
+      "prediction is asserted as this study's tumour type.",
+    ...overrides,
+  };
+}
+
 export function completedClassification(
   overrides: Partial<ClassificationInfo> = {},
 ): ClassificationInfo {
   return {
     status: "completed",
     prediction: glioomaPrediction(),
+    call: withheldCall(),
     ...unsupportedTasks(),
     provenance: {
       model_version: "tumour-type-resnet18-ep21-f10.940",

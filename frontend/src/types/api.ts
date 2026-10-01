@@ -301,9 +301,45 @@ export interface ClassificationProvenance {
   held_out_test_macro_f1_slice_level?: number | null;
 }
 
+/**
+ * Whether the tumour-type prediction may be read as this study's tumour type.
+ *
+ * The classifier was trained on non-skull-stripped clinical T1ce at 0.49 mm.
+ * This application accepts only skull-stripped BraTS-format studies at 1.0 mm
+ * (all four modalities are required to upload), so the classifier is out of
+ * domain on every case it is ever given here.
+ *
+ * Read `status` structurally and render a headline tumour type ONLY on
+ * "asserted". `prediction` stays populated on "withheld": the model really did
+ * output that distribution, and the UI still shows it. What "withheld" denies
+ * is that the output is a finding about the patient.
+ *
+ * Why the headline and not just a caution: WHO CNS 2021 grades meningioma
+ * 1-3, so a "Meningioma" headline beside the grade panel's "WHO CNS Grade 4"
+ * asserts a combination that does not exist, and a caveat underneath does not
+ * reach a reader who takes the headline.
+ */
+export interface TumourTypeCall {
+  status: "asserted" | "withheld";
+  input_domain?: string | null;
+  reason?: string | null;
+  summary?: string | null;
+  note?: string | null;
+  measured?: {
+    checked_on?: string;
+    method?: string;
+    studies?: number;
+    correct?: number;
+    cohorts?: { name: string; studies: number; correct: number }[];
+    comparison_figshare_test_macro_f1?: number;
+    note?: string;
+  } | null;
+}
+
 export interface ClassificationInfo {
   status: ClassificationStatus;
   prediction: TumourTypePrediction | null;
+  call?: TumourTypeCall | null;
   who_grade: UnsupportedTask;
   benign_malignant: UnsupportedTask;
   provenance: ClassificationProvenance | null;
