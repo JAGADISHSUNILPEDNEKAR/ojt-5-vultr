@@ -1,6 +1,10 @@
 import { AlertTriangle, Brain, Info, MinusCircle, ShieldAlert } from "lucide-react";
 
-import type { ClassificationInfo, ClassificationStatus } from "../../types/api";
+import type {
+  ClassificationInfo,
+  ClassificationStatus,
+  TumourTypeCall,
+} from "../../types/api";
 
 const DEFAULT_DISCLAIMER =
   "AI-assisted analysis. This is a model prediction with an associated " +
@@ -31,6 +35,30 @@ const DEFAULT_BENIGN_MALIGNANT_REASON =
   "either: it is a WHO CNS 2021 definition applied to the predicted grade " +
   "group.";
 
+/**
+ * What to assume when the server sends no `call` block.
+ *
+ * Withheld, deliberately. A frontend deployed ahead of its backend would
+ * otherwise fall back to asserting a tumour type that the current domain
+ * rules suppress, and that is the one direction of failure this whole change
+ * exists to prevent. Withholding without the server's reason costs a caveat;
+ * asserting without it restores the impossible pair.
+ */
+const DEFAULT_WITHHELD_CALL: TumourTypeCall = {
+  status: "withheld",
+  summary:
+    "Not predicted — the tumour-type classifier is out of domain on every " +
+    "study this application accepts.",
+  reason:
+    "WITHHELD — this classifier was trained on non-skull-stripped clinical " +
+    "T1ce slices at 0.49 mm in-plane. This application accepts only " +
+    "skull-stripped BraTS-format studies at 1.0 mm, so the classifier is out " +
+    "of domain on every case it is given here and its output is not asserted " +
+    "as this study's tumour type. The class probabilities below are still " +
+    "shown: they describe the model's behaviour on out-of-domain input, not a " +
+    "finding about this patient.",
+};
+
 export function normalizeClassification(
   raw?: ClassificationInfo | null,
 ): ClassificationInfo {
@@ -38,6 +66,7 @@ export function normalizeClassification(
     return {
       status: "not_available",
       prediction: null,
+      call: null,
       who_grade: { status: "not_implemented", reason: DEFAULT_WHO_GRADE_REASON },
       benign_malignant: { status: "not_implemented", reason: DEFAULT_BENIGN_MALIGNANT_REASON },
       provenance: null,
@@ -59,6 +88,12 @@ export function normalizeClassification(
   return {
     status,
     prediction: status === "completed" && raw.prediction ? raw.prediction : null,
+    call:
+      status === "completed"
+        ? raw.call?.status === "asserted" || raw.call?.status === "withheld"
+          ? raw.call
+          : DEFAULT_WITHHELD_CALL
+        : null,
     who_grade: raw.who_grade?.reason
       ? raw.who_grade
       : { status: "not_implemented", reason: DEFAULT_WHO_GRADE_REASON },
@@ -146,46 +181,59 @@ function CompletedPrediction({ classification }: { classification: Classificatio
   const confidencePercent = Math.round((prediction.confidence ?? 0) * 1000) / 10;
   const probabilities = Array.isArray(prediction.probabilities) ? prediction.probabilities : [];
   const warnings = Array.isArray(classification.warnings) ? classification.warnings : [];
+  const call = classification.call ?? DEFAULT_WITHHELD_CALL;
+  const isWithheld = call.status === "withheld";
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-lg border border-accent-700/30 bg-accent-700/5 p-5">
-          <p className="text-sm font-medium text-ink-500">Model prediction</p>
-          <p
-            className="mt-1 font-display text-3xl text-ink-950"
-            data-testid="classification-label"
-          >
-            {prediction.label}
-          </p>
-          <p className="mt-2 text-sm leading-relaxed text-ink-700">{prediction.description}</p>
-        </div>
-
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <p className="text-sm font-medium text-ink-500">Model confidence</p>
-          <p className="mt-1 flex items-baseline gap-1">
-            <span
-              className="font-display text-3xl tabular-nums text-ink-950"
-              data-testid="classification-confidence"
+      {isWithheld ? (
+        <WithheldCall call={call} />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="rounded-lg border border-accent-700/30 bg-accent-700/5 p-5">
+            <p className="text-sm font-medium text-ink-500">Model prediction</p>
+            <p
+              className="mt-1 font-display text-3xl text-ink-950"
+              data-testid="classification-label"
             >
-              {confidencePercent.toFixed(1)}
-            </span>
-            <span className="font-medium text-ink-500">%</span>
-          </p>
-          <p className="mt-2 text-xs leading-relaxed text-ink-500">
-            Mean probability across {provenance?.slices_used ?? "the"} analysed
-            {provenance?.slices_used === 1 ? " slice" : " slices"}. This is the model&apos;s
-            confidence, not a probability that the finding is correct.
-          </p>
+              {prediction.label}
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-ink-700">{prediction.description}</p>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-white p-5">
+            <p className="text-sm font-medium text-ink-500">Model confidence</p>
+            <p className="mt-1 flex items-baseline gap-1">
+              <span
+                className="font-display text-3xl tabular-nums text-ink-950"
+                data-testid="classification-confidence"
+              >
+                {confidencePercent.toFixed(1)}
+              </span>
+              <span className="font-medium text-ink-500">%</span>
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-ink-500">
+              Mean probability across {provenance?.slices_used ?? "the"} analysed
+              {provenance?.slices_used === 1 ? " slice" : " slices"}. This is the model&apos;s
+              confidence, not a probability that the finding is correct.
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="space-y-3">
-        <h3 className="text-sm font-medium text-ink-500">All class probabilities</h3>
+        <h3 className="text-sm font-medium text-ink-500">
+          {isWithheld
+            ? "Classifier output — what the model returned, not a finding"
+            : "All class probabilities"}
+        </h3>
         <ul className="space-y-2" data-testid="classification-probabilities">
           {probabilities.map((entry) => {
             const percent = (entry.probability ?? 0) * 100;
-            const isPredicted = entry.class_key === prediction.class_key;
+            // On a withheld call nothing is "the predicted class", so nothing
+            // is emphasised. Highlighting the argmax in the accent colour
+            // would re-assert through styling the claim the text withholds.
+            const isPredicted = !isWithheld && entry.class_key === prediction.class_key;
             return (
               <li key={entry.class_key} className="space-y-1">
                 <div className="flex items-baseline justify-between gap-4 text-sm">
@@ -211,6 +259,7 @@ function CompletedPrediction({ classification }: { classification: Classificatio
             );
           })}
         </ul>
+        {isWithheld && <MeasuredCost call={call} />}
       </div>
 
       {provenance && <ClassificationProvenanceList provenance={provenance} />}
@@ -225,6 +274,98 @@ function CompletedPrediction({ classification }: { classification: Classificatio
           </ul>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The headline slot when the tumour type is withheld.
+ *
+ * It occupies the same two tiles a prediction would, rather than collapsing,
+ * because the question "what type is this?" is one the reader arrives with.
+ * Leaving the slot empty invites them to answer it from the bar chart below;
+ * filling it with "Not predicted" and the reason answers it instead.
+ *
+ * The confidence tile shows an em dash and not 97.9%. A softmax over
+ * out-of-domain input still sums to one, so the number exists — but printing
+ * it here, in the slot labelled "confidence", states exactly the thing the
+ * call withholds.
+ */
+function WithheldCall({ call }: { call: TumourTypeCall }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <div
+        className="rounded-lg border border-slate-300 bg-slate-50 p-5"
+        data-testid="classification-withheld"
+      >
+        <p className="text-sm font-medium text-ink-500">Model prediction</p>
+        <p
+          className="mt-1 font-display text-3xl text-ink-700"
+          data-testid="classification-label"
+        >
+          Not predicted
+        </p>
+        <p className="mt-2 text-sm leading-relaxed text-ink-700">
+          {call.reason}
+        </p>
+      </div>
+
+      <div className="rounded-lg border border-slate-200 bg-white p-5">
+        <p className="text-sm font-medium text-ink-500">Model confidence</p>
+        <p className="mt-1 font-display text-3xl text-ink-400" aria-label="no confidence stated">
+          &mdash;
+        </p>
+        <p className="mt-2 text-xs leading-relaxed text-ink-500">
+          No confidence is stated, because no tumour type is asserted. The
+          model&apos;s own probabilities are below.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The observed cost of the domain gap, in the numbers it was measured in.
+ *
+ * An unquantified "unreliable" invites a reader to supply their own discount,
+ * and most readers will pick a gentler one than six in ten. The sample is
+ * named as a hand-check so the figure is not read as an evaluation.
+ */
+function MeasuredCost({ call }: { call: TumourTypeCall }) {
+  const measured = call.measured;
+  if (!measured?.studies || measured.correct == null) return null;
+  const cohorts = Array.isArray(measured.cohorts) ? measured.cohorts : [];
+  return (
+    <div
+      className="flex items-start gap-3 rounded-lg border border-amber-400/40 bg-caution-50 p-4"
+      data-testid="classification-measured-cost"
+    >
+      <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-700" aria-hidden />
+      <div className="space-y-1 text-sm leading-relaxed text-caution-800">
+        <p>
+          Checked by hand on {measured.studies} studies whose tumour type is
+          glioma by dataset construction, this classifier returned the correct
+          type on {measured.correct}
+          {cohorts.length > 0 && (
+            <>
+              {" "}
+              (
+              {cohorts
+                .map((c) => `${c.name}: ${c.correct} of ${c.studies}`)
+                .join("; ")}
+              )
+            </>
+          )}
+          .
+        </p>
+        {measured.comparison_figshare_test_macro_f1 != null && (
+          <p>
+            Its held-out macro F1 on its own figshare test split is{" "}
+            {measured.comparison_figshare_test_macro_f1}. The gap between the
+            two figures is the acquisition-domain gap, not noise.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

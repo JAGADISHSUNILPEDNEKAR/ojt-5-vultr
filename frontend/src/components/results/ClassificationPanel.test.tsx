@@ -13,7 +13,9 @@ import { render, screen, within } from "@testing-library/react";
 
 import { ClassificationPanel } from "./ClassificationPanel";
 import {
+  assertedCall,
   completedClassification,
+  withheldCall,
   failedClassification,
   notApplicableClassification,
   unavailableClassification,
@@ -26,8 +28,12 @@ const NON_COMPLETED = [
 ] as const;
 
 describe("ClassificationPanel — completed", () => {
-  it("renders the predicted label and its confidence", () => {
-    render(<ClassificationPanel classification={completedClassification()} />);
+  it("renders the predicted label and its confidence when the call is asserted", () => {
+    render(
+      <ClassificationPanel
+        classification={completedClassification({ call: assertedCall() })}
+      />,
+    );
 
     expect(screen.getByTestId("classification-label")).toHaveTextContent("Glioma");
     expect(screen.getByTestId("classification-confidence")).toHaveTextContent("81.2");
@@ -50,7 +56,11 @@ describe("ClassificationPanel — completed", () => {
   });
 
   it("never presents the confidence as certainty", () => {
-    render(<ClassificationPanel classification={completedClassification()} />);
+    render(
+      <ClassificationPanel
+        classification={completedClassification({ call: assertedCall() })}
+      />,
+    );
     const text = screen.getByTestId("classification-panel").textContent ?? "";
 
     expect(text).toMatch(/not a diagnosis/i);
@@ -77,6 +87,7 @@ describe("ClassificationPanel — completed", () => {
 
   it("surfaces model warnings such as the acquisition-domain gap", () => {
     const classification = completedClassification({
+      call: assertedCall(),
       warnings: ["The classifier was trained on non-skull-stripped clinical T1ce slices."],
     });
     render(<ClassificationPanel classification={classification} />);
@@ -86,6 +97,7 @@ describe("ClassificationPanel — completed", () => {
 
   it("renders a confidence of exactly 100% without claiming certainty", () => {
     const classification = completedClassification({
+      call: assertedCall(),
       prediction: {
         ...completedClassification().prediction!,
         confidence: 1,
@@ -229,5 +241,110 @@ describe("ClassificationPanel — resilience against missing or undefined data",
     expect(screen.getByTestId("classification-panel")).toBeInTheDocument();
     expect(screen.getByTestId("classification-unsupported")).toBeInTheDocument();
     expect(within(screen.getByTestId("classification-unsupported")).getByText("WHO grade")).toBeInTheDocument();
+  });
+});
+
+/**
+ * The defect these exist to catch.
+ *
+ * WHO CNS 2021 grades meningioma 1-3, so "Meningioma" in this panel beside
+ * "WHO CNS Grade 4" in the panel below asserts a pair that cannot exist. The
+ * classifier is out of domain on every study this application accepts and was
+ * right on six of ten BraTS cases of known glioma, so the headline is the half
+ * to drop. A reader who takes only the big type must not be able to read a
+ * tumour type off this panel.
+ */
+describe("ClassificationPanel — withheld tumour type", () => {
+  const meningiomaOnBrats = () =>
+    completedClassification({
+      prediction: {
+        class_key: "meningioma",
+        label: "Meningioma",
+        confidence: 0.979,
+        description: "Extra-axial tumour arising from the meninges.",
+        probabilities: [
+          { class_key: "meningioma", label: "Meningioma", probability: 0.979 },
+          { class_key: "glioma", label: "Glioma", probability: 0.011 },
+          { class_key: "pituitary", label: "Pituitary tumour", probability: 0.01 },
+        ],
+      },
+    });
+
+  it("states 'Not predicted' in the headline slot instead of the class name", () => {
+    render(<ClassificationPanel classification={meningiomaOnBrats()} />);
+
+    expect(screen.getByTestId("classification-label")).toHaveTextContent("Not predicted");
+    expect(screen.getByTestId("classification-label")).not.toHaveTextContent("Meningioma");
+  });
+
+  it("states no confidence, because no type was asserted", () => {
+    render(<ClassificationPanel classification={meningiomaOnBrats()} />);
+
+    expect(screen.queryByTestId("classification-confidence")).not.toBeInTheDocument();
+    // The softmax value must not appear anywhere outside the distribution.
+    const headline = screen.getByTestId("classification-withheld");
+    expect(headline.textContent ?? "").not.toMatch(/97\.9/);
+  });
+
+  it("still shows the full distribution, framed as the model's output", () => {
+    render(<ClassificationPanel classification={meningiomaOnBrats()} />);
+
+    const list = screen.getByTestId("classification-probabilities");
+    for (const label of ["Meningioma", "Glioma", "Pituitary tumour"]) {
+      expect(within(list).getByText(label)).toBeInTheDocument();
+    }
+    expect(within(list).getByText("97.9%")).toBeInTheDocument();
+    expect(screen.getByText(/what the model returned, not a finding/i)).toBeInTheDocument();
+  });
+
+  it("quantifies the domain gap rather than asserting a bare 'unreliable'", () => {
+    render(<ClassificationPanel classification={meningiomaOnBrats()} />);
+
+    const cost = screen.getByTestId("classification-measured-cost");
+    expect(cost).toHaveTextContent("10 studies");
+    expect(cost).toHaveTextContent("correct type on 6");
+    expect(cost).toHaveTextContent("BraTS-Africa: 0 of 3");
+    expect(cost).toHaveTextContent("0.958");
+  });
+
+  it("does not emphasise the argmax, which would re-assert it through styling", () => {
+    render(<ClassificationPanel classification={meningiomaOnBrats()} />);
+
+    const list = screen.getByTestId("classification-probabilities");
+    expect(within(list).getByText("Meningioma").className).not.toMatch(/font-semibold/);
+    expect(list.querySelector(".bg-accent-700")).toBeNull();
+  });
+
+  it("withholds when the server sends no call block at all", () => {
+    // A frontend deployed ahead of its backend must fail safe. Asserting a
+    // type here would restore exactly the pair this change removes.
+    const legacy = completedClassification({ call: undefined });
+    render(<ClassificationPanel classification={legacy} />);
+
+    expect(screen.getByTestId("classification-label")).toHaveTextContent("Not predicted");
+    expect(screen.queryByTestId("classification-confidence")).not.toBeInTheDocument();
+  });
+
+  it("withholds when the server sends an unrecognised call status", () => {
+    const bogus = completedClassification({
+      call: withheldCall({ status: "probably-fine" as never }),
+    });
+    render(<ClassificationPanel classification={bogus} />);
+
+    expect(screen.getByTestId("classification-label")).toHaveTextContent("Not predicted");
+  });
+
+  it("names no tumour type anywhere a skimming reader would take one", () => {
+    render(<ClassificationPanel classification={meningiomaOnBrats()} />);
+
+    // The class names appear only inside the probability list.
+    const panel = screen.getByTestId("classification-panel");
+    const list = screen.getByTestId("classification-probabilities");
+    const outside = Array.from(panel.querySelectorAll("*"))
+      .filter((node) => !list.contains(node) && node.children.length === 0)
+      .map((node) => node.textContent ?? "")
+      .join(" ");
+
+    expect(outside).not.toMatch(/\bMeningioma\b/);
   });
 });
