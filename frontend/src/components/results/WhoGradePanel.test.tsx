@@ -4,11 +4,13 @@ import { render, screen, within } from "@testing-library/react";
 import { WhoGradePanel, normalizeWhoGrade } from "./WhoGradePanel";
 import {
   GRADE_DISCLAIMER,
+  contradictedPremise,
   derivedMalignancy,
   grade23,
   grade4,
   gradeProvenance,
   unavailableGrade,
+  withheldMalignancy,
 } from "../../test/whoGradeFixtures";
 import type { WhoGradeInfo } from "../../types/api";
 
@@ -493,5 +495,133 @@ describe("WhoGradePanel — the separation block reads its verdict", () => {
 
     expect(block.textContent).not.toContain("undefined");
     expect(block.textContent).not.toContain("0.5 is chance");
+  });
+});
+
+/**
+ * A grade from outside the model's cohort.
+ *
+ * The grade model has no tumour-type gate, so on a meningioma it still emits
+ * a grade group — and the malignancy derivation used to print "Malignant" on
+ * a tumour that is roughly four in five likely benign. These tests hold the
+ * two halves of the fix: the malignancy claim disappears, and the grade is
+ * cautioned without being altered.
+ */
+describe("WhoGradePanel — a grade outside the diffuse-glioma cohort", () => {
+  const meningiomaGrade = () =>
+    grade4({
+      cohort_premise: contradictedPremise("meningioma"),
+      malignancy: withheldMalignancy("meningioma"),
+    });
+
+  it("cautions above the grade when the tumour type contradicts the cohort", () => {
+    const panel = renderPanel(meningiomaGrade());
+    const caution = within(panel).getByTestId("who-grade-cohort-caution");
+
+    expect(caution).toHaveAttribute("data-premise-status", "contradicted");
+    expect(caution.textContent).toContain("Outside this model's cohort");
+    expect(caution.textContent).toContain("not a diffuse glioma");
+  });
+
+  it("leaves the grade, the group and the probability completely untouched", () => {
+    const panel = renderPanel(meningiomaGrade());
+
+    expect(panel.dataset.whoGradeGroup).toBe("4");
+    expect(within(panel).getByTestId("who-grade-label")).toHaveTextContent(
+      "WHO CNS Grade 4",
+    );
+    expect(within(panel).getByTestId("who-grade-probability")).toHaveTextContent("91.0");
+  });
+
+  it("states no malignancy at all, rather than a quieter one", () => {
+    const panel = renderPanel(meningiomaGrade());
+    const block = within(panel).getByTestId("who-grade-malignancy");
+
+    expect(block).toHaveAttribute("data-malignancy-status", "withheld");
+    expect(block).toHaveAttribute("data-malignancy-call", "");
+    expect(within(block).queryByTestId("who-grade-malignancy-call")).toBeNull();
+    expect(block.textContent).toContain("Not stated");
+  });
+
+  it("never renders the word Malignant anywhere when the premise is contradicted", () => {
+    const panel = renderPanel(meningiomaGrade());
+
+    expect(panel.textContent ?? "").not.toMatch(/\bMalignant\b/);
+  });
+
+  it("says the absence is not a finding of benignity", () => {
+    const block = within(renderPanel(meningiomaGrade())).getByTestId(
+      "who-grade-malignancy",
+    );
+
+    expect(block.textContent).toContain("not a finding that the tumour is benign");
+    expect(block.textContent).toContain("absence of a claim");
+  });
+
+  it("does the same for a pituitary prediction", () => {
+    const panel = renderPanel(
+      grade4({
+        cohort_premise: contradictedPremise("pituitary"),
+        malignancy: withheldMalignancy("pituitary"),
+      }),
+    );
+
+    expect(within(panel).getByTestId("who-grade-cohort-caution")).toHaveAttribute(
+      "data-premise-type",
+      "pituitary",
+    );
+    expect(panel.textContent ?? "").not.toMatch(/\bMalignant\b/);
+  });
+
+  it("shows no caution and the usual malignancy when the type is glioma", () => {
+    const panel = renderPanel(grade4());
+
+    expect(within(panel).queryByTestId("who-grade-cohort-caution")).toBeNull();
+    expect(within(panel).getByTestId("who-grade-malignancy-call")).toHaveTextContent(
+      "Malignant",
+    );
+  });
+
+  it("behaves exactly as before when no premise was sent at all", () => {
+    const panel = renderPanel(grade4({ cohort_premise: null }));
+
+    expect(within(panel).queryByTestId("who-grade-cohort-caution")).toBeNull();
+    expect(within(panel).getByTestId("who-grade-malignancy-call")).toHaveTextContent(
+      "Malignant",
+    );
+  });
+});
+
+describe("WhoGradePanel — the cohort message is not duplicated", () => {
+  it("renders the cohort message once, in its own block and not again as a warning", () => {
+    const premise = contradictedPremise("meningioma");
+    const panel = renderPanel(
+      grade4({
+        cohort_premise: premise,
+        malignancy: withheldMalignancy("meningioma"),
+        // The backend carries it in both places on purpose: an API client
+        // reading only `warnings` must still receive it.
+        warnings: [premise.message as string],
+      }),
+    );
+
+    const occurrences = (panel.textContent ?? "").split(
+      "should not be read as a WHO CNS 2021 grade",
+    ).length - 1;
+    expect(occurrences).toBe(1);
+    expect(within(panel).getByTestId("who-grade-cohort-caution")).toBeInTheDocument();
+  });
+
+  it("still renders unrelated warnings alongside the cohort block", () => {
+    const premise = contradictedPremise("meningioma");
+    const panel = renderPanel(
+      grade4({
+        cohort_premise: premise,
+        malignancy: withheldMalignancy("meningioma"),
+        warnings: [premise.message as string, "Only 4 axial slices met the rule."],
+      }),
+    );
+
+    expect(panel.textContent).toContain("Only 4 axial slices met the rule.");
   });
 });
