@@ -145,7 +145,20 @@ on (that the tumour is a diffuse glioma, which this system cannot establish).
 Neither dataset in this repository carries a malignancy label, so a trained
 malignancy classifier was never an option; see
 [docs/grade_benign_malignant.md](docs/grade_benign_malignant.md) for the three
-implementations that were rejected.
+implementations that were rejected, and
+[docs/grade_dataset_comparison.md](docs/grade_dataset_comparison.md) §8 for why
+importing one trained on an external dataset was rejected too.
+
+The grade model has **no tumour-type gate** — it grades any segmented study —
+so the tumour-type prediction is used in one direction only: to **withhold**.
+When the classifier predicts meningioma or pituitary, the diffuse-glioma
+premise behind the WHO definition is contradicted, the malignancy statement is
+suppressed (`status: "withheld"`, no `call`), and the grade carries a cohort
+caution rendered above it. The grade, the group and the probability are never
+altered. This is deliberately the opposite of the chaining
+`grade_task_definition.md` §9.2 forbids: gating a prediction compounds two
+unmeasured error rates, whereas suppression can only ever cost a caveat, never
+manufacture a claim.
 
 The grade output is a **group** — `"4"` or `"2-3"` — and the schema admits no
 other value, so no client can split a distinction the model cannot make. That
