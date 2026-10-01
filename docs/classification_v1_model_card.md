@@ -320,15 +320,47 @@ makes the transfer tenable at all. It does not remove the rest of the gap.
 
 **The 95.83 % held-out test accuracy is a figshare number. It is not a
 measurement of performance on BraTS-format input and must not be quoted as
-one.** No BraTS tumour-type ground truth exists in this project, none has
-been manufactured, and no BraTS classification accuracy has been computed.
+one.** No BraTS tumour-type ground truth exists in this project and none has
+been manufactured.
 
 Every successful classification carries both of these in its `warnings`
 array, and the UI renders them.
 
-BraTS cases are gliomas by construction, so a non-glioma prediction on
-BraTS-format input more likely reflects the domain gap than a genuine
-meningioma or pituitary tumour.
+### 9.1 What the gap costs, measured
+
+BraTS cohorts are glioma by construction, which gives a usable label without
+manufacturing one: every study in them is a glioma, so any other prediction is
+wrong. Hand-checked on **2026-10-01** over ten deployed cases:
+
+| Cohort | Studies | Correct (glioma) | Returned instead |
+|---|---|---|---|
+| BraTS 2021 | 7 | 6 | 1 meningioma, low confidence |
+| **BraTS-Africa** | 3 | **0** | 3 meningioma |
+| **Total** | **10** | **6** | |
+
+**Six of ten**, against **0.958** held-out macro F1 on the figshare test
+split. BraTS-Africa is nought for three, consistent with a wider acquisition
+gap there — different scanners, frequently lower field strength.
+
+Ten studies is an indication of the gap, not an evaluation, and it is recorded
+as such in `app/inference/classification/domain.py`. It is quoted anyway,
+because an unquantified "unreliable" invites a reader to supply their own
+discount and most will pick a gentler one than six in ten.
+
+### 9.2 Consequence: the prediction is not asserted in the product
+
+Because `REQUIRED_MODALITIES` is `(t1, t1ce, t2, flair)`, **no upload path
+exists on which this model is in domain**. The application therefore does not
+state its output as the study's tumour type. `ClassificationInfo.call` carries
+`status: "withheld"`, the panel shows "Not predicted" with no confidence
+figure, and the class distribution is rendered below as what it is — a
+measurement of this model on out-of-domain input.
+
+The decisive case is clinical rather than statistical: WHO CNS 2021 grades
+meningioma 1–3, so a meningioma headline beside the separate grade model's
+"WHO CNS Grade 4" asserted a combination that does not exist. A caveat
+underneath does not reach a reader who takes the headline. See ARCHITECTURE.md,
+*The tumour type is not asserted on the input this app accepts*.
 
 ---
 

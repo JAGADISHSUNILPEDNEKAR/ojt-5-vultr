@@ -3,8 +3,19 @@
 Research / decision-support prototype. **Not a diagnostic device. Not clinically validated.**
 
 A second, independent ML pipeline alongside the existing BraTS segmentation.
-It predicts **tumour type** — meningioma, glioma, or pituitary tumour — from
-the tumour region of the uploaded case's T1ce volume.
+It outputs a **tumour type** distribution — meningioma, glioma, or pituitary
+tumour — over the tumour region of the uploaded case's T1ce volume.
+
+> **The product does not assert that output as the study's tumour type
+> (2026-10-01).** This application accepts only BraTS-format studies and the
+> classifier was trained on clinical T1ce, so it is out of domain on every
+> case it receives; hand-checked over ten studies of known glioma it was right
+> six times. The panel shows "Not predicted" with no confidence figure and
+> renders the distribution below as a measurement of the model rather than a
+> finding about the patient. See
+> [model card §9.1–9.2](classification_v1_model_card.md) and ARCHITECTURE.md,
+> *The tumour type is not asserted on the input this app accepts*. Everything
+> below describes the model and the pipeline, which are unchanged.
 
 It does **not** predict WHO grade and does **not** predict benign/malignant.
 Those are not omissions to fill in later from something else; the dataset that

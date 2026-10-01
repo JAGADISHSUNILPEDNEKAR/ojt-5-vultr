@@ -487,13 +487,19 @@ makes the transfer tenable. It does not remove the rest of the gap.
 - **The 95.83 % test accuracy is a figshare number and is not a measurement of
   clinical performance, nor of performance on BraTS.**
 - **No BraTS tumour-type ground truth has been created.** None exists.
-- **No BraTS classification accuracy has been computed**, because there are no
-  legitimate labels to compute it against.
 - The real BraTS runs in Phase 8 are an **integration / inference
   demonstration**, not an independent classification benchmark.
 
 Both domain warnings are attached to **every** successful classification in
 `classification.warnings` and are rendered by the UI.
+
+**Updated 2026-10-01.** A BraTS accuracy *has* now been observed, without
+manufacturing labels: BraTS cohorts are glioma by construction, so any other
+prediction is wrong by definition. Hand-checked over ten deployed cases the
+classifier returned glioma on six — BraTS 2021 six of seven, BraTS-Africa
+nought of three. Ten studies is an indication, not a benchmark, but it is
+enough to have changed the product: the tumour type is no longer asserted on
+BraTS input. See `docs/classification_v1_model_card.md` §9.1–9.2.
 
 ### Phase 13 — Confidence calibration
 
