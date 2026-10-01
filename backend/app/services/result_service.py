@@ -15,10 +15,11 @@ from app.core.constants import ErrorCode
 from app.core.errors import AppError
 from app.db.models import JobRecord, ResultRecord
 from app.inference.base import InferenceResult
+from app.inference.grade.malignancy import malignancy_for_group
 from app.services.provenance import assess_provenance, sha256_file
 from app.storage.filesystem import CaseStorage
 from app.schemas.classification import ClassificationInfo, UnsupportedTask
-from app.schemas.grade import WhoGradeInfo
+from app.schemas.grade import WhoGradeInfo, WhoGradeMalignancy
 from app.schemas.results import (
     EvaluationInfo,
     MeasurementsInfo,
@@ -149,6 +150,7 @@ def build_who_grade_info(raw: object) -> WhoGradeInfo:
             message=raw.get("message") if isinstance(raw.get("message"), str) else None,
             limitations=[w for w in (raw.get("limitations") or []) if isinstance(w, str)],
             warnings=[w for w in (raw.get("warnings") or []) if isinstance(w, str)],
+            malignancy=WhoGradeMalignancy.model_validate(malignancy_for_group(None)),
         )
 
     try:
@@ -167,7 +169,19 @@ def build_who_grade_info(raw: object) -> WhoGradeInfo:
                 "The stored WHO-grade record is marked complete but carries no "
                 "grade group."
             ),
+            malignancy=WhoGradeMalignancy.model_validate(malignancy_for_group(None)),
         )
+
+    # Derived here rather than read from the stored blob, on purpose. The
+    # malignancy statement is a pure function of `grade_group` and of the WHO
+    # CNS 2021 definition, so recomputing it on read is always correct, costs
+    # nothing, and means a result written before this field existed gains it
+    # without re-running inference. It also means a stored record cannot carry
+    # a malignancy that disagrees with its own grade group: whatever the blob
+    # says is discarded and the definition is applied again.
+    info.malignancy = WhoGradeMalignancy.model_validate(
+        malignancy_for_group(info.grade_group)
+    )
     return info
 
 

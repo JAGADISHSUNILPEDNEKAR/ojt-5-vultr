@@ -82,6 +82,7 @@ from app.inference.grade.config import (
     GRADE_GROUP_4,
     GRADE_GROUP_DESCRIPTION,
     GRADE_GROUP_DISPLAY,
+    GRADE_2_3_SEPARATION,
     GRADING_EDITION,
     HELD_OUT_TEST_METRICS,
     LIMITATIONS,
@@ -295,6 +296,7 @@ class WhoGradeService:
             "phase": PHASE,
             "experiment": EXPERIMENT,
             "held_out_test_metrics": dict(HELD_OUT_TEST_METRICS),
+            "grade_2_3_separation": dict(GRADE_2_3_SEPARATION),
             "limitations": list(LIMITATIONS),
             "device": str(self._device) if self._device else None,
             "parameters": (
@@ -567,6 +569,7 @@ class WhoGradeService:
             "mask_source": ROI_SOURCE_DESCRIPTION,
             "compat_fingerprint": grade_compat_fingerprint(self.config),
             "held_out_test_metrics": dict(HELD_OUT_TEST_METRICS),
+            "grade_2_3_separation": dict(GRADE_2_3_SEPARATION),
             "inference_seconds": round(elapsed, 3),
             "inference_timestamp": datetime.now(timezone.utc).isoformat(),
             "device": str(self._device) if self._device else None,

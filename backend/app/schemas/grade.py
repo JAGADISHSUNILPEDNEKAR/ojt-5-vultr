@@ -97,9 +97,47 @@ class WhoGradeProvenance(BaseModel):
     held_out_test_metrics: dict[str, Any] | None = None
     """The ensemble's own held-out test figures. DATASET level: they describe
     the 98-patient cohort, never the study on screen."""
+    grade_2_3_separation: dict[str, Any] | None = None
+    """Why grade 2 and grade 3 are one group, as a measurement rather than an
+    assertion: the Phase 25 exploratory result (AUC 0.489, 95% CI
+    0.363-0.629, out-of-fold on 80 lower-grade development patients). Also
+    DATASET level — a property of the model, not of this study."""
     inference_seconds: float | None = None
     inference_timestamp: str | None = None
     device: str | None = None
+
+
+class WhoGradeMalignancy(BaseModel):
+    """Benign / malignant — a WHO CNS 2021 definition applied, not a prediction.
+
+    The shape is what keeps this honest, and it is deliberately not the shape
+    of a prediction:
+
+    * there is **no probability or confidence field**, because there is no
+      model here to be confident. Under WHO CNS 2021 every diffuse glioma of
+      grade 2 and above is malignant, so the call follows from the predicted
+      grade group by definition. A number would be a category error, and the
+      schema makes it unavailable rather than merely discouraged.
+    * ``is_prediction`` is a required ``False``. A client reads it structurally
+      instead of parsing prose to work out what it is holding.
+    * ``call`` is ``"malignant"`` or ``None``. There is no ``"benign"`` value,
+      because WHO CNS grade 1 entities are outside the grade model's cohort —
+      the absence of a benign call is a limit of the cohort and must never read
+      as evidence against one.
+    * ``limitations`` is required and its first entry is the premise the whole
+      statement rests on: that the tumour is a diffuse glioma, which this
+      system cannot establish. A client that drops it misrepresents the output.
+    """
+
+    status: Literal["derived", "not_derivable"]
+    call: Literal["malignant"] | None = None
+    is_prediction: Literal[False] = False
+    derived_from: dict[str, Any] | None = None
+    basis: str | None = None
+    derivation: str | None = None
+    reason: str | None = None
+    """Why nothing could be derived. Present only when ``not_derivable``."""
+    limitations: list[str] = Field(default_factory=list)
 
 
 class WhoGradeInfo(BaseModel):
@@ -113,6 +151,9 @@ class WhoGradeInfo(BaseModel):
     probability_grade_4: float | None = Field(default=None, ge=0.0, le=1.0)
     probability_grade_2_3: float | None = Field(default=None, ge=0.0, le=1.0)
     threshold: float | None = None
+    malignancy: WhoGradeMalignancy | None = None
+    """Benign/malignant, derived from ``grade_group`` by definition. Never a
+    model output; see :class:`WhoGradeMalignancy`."""
     provenance: WhoGradeProvenance | None = None
     per_slice: list[WhoGradePerSlice] | None = None
     message: str | None = None
