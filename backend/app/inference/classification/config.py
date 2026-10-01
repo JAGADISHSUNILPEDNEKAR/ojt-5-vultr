@@ -209,14 +209,29 @@ PREPROCESSING_DESCRIPTION = (
     "scaled to [0, 1]. Identical at training and inference time."
 )
 
+#: Why THIS classifier produces neither task.
+#:
+#: Both strings are scoped to the tumour-type model on purpose. They used to
+#: end "or displayed", which was a claim about the whole page rather than about
+#: this model, and the page outgrew it: the WHO CNS grade panel below predicts
+#: and displays a grade group from a separate model trained on UCSF-PDGM, and
+#: derives a malignancy statement from it. Leaving the absolute wording in
+#: place would have printed a flat contradiction a few hundred pixels above
+#: both. What remains true, and is all these strings now claim, is that the
+#: figshare dataset carries neither label and this classifier predicts neither.
 TASKS_NOT_IMPLEMENTED = {
     "who_grade": (
-        "NOT IMPLEMENTED — the figshare dataset (DOI "
-        f"{DATASET_DOI}) carries no WHO grade annotation. No grade is "
-        "predicted, inferred from tumour volume, or displayed."
+        "NOT IMPLEMENTED BY THIS CLASSIFIER — the figshare dataset (DOI "
+        f"{DATASET_DOI}) carries no WHO grade annotation, so the tumour-type "
+        "model predicts no grade and infers none from tumour volume. The WHO "
+        "CNS grade shown below this panel comes from a separate model trained "
+        "on a different dataset."
     ),
     "benign_malignant": (
-        "NOT IMPLEMENTED — the figshare dataset carries no benign/malignant "
-        "annotation. No malignancy call is predicted or displayed."
+        "NOT IMPLEMENTED BY THIS CLASSIFIER — the figshare dataset carries no "
+        "benign/malignant annotation, so no malignancy is predicted from "
+        "tumour type. The benign/malignant line below this panel is not a "
+        "prediction either: it is a WHO CNS 2021 definition applied to the "
+        "predicted grade group."
     ),
 }

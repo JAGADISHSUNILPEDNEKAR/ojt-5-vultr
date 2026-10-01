@@ -360,6 +360,47 @@ HELD_OUT_TEST_METRICS: dict = {
     "evaluated_once_on": "2026-10-01",
 }
 
+#: Why grade 2 and grade 3 are reported as one group — the Phase 25 measurement,
+#: not an assertion.
+#:
+#: The grouping began as a statement about the frozen test split: 8 grade-3
+#: patients cannot measure a grade-3 recall. Phase 25 asked the separate
+#: question of whether the model could make the distinction at all, out-of-fold
+#: on the 80 lower-grade development patients, and the answer was no. Serving
+#: the number means the panel can explain the grouping with evidence instead of
+#: asserting it.
+#:
+#: Every field is quoted from docs/grade_3class_exploratory_results.md. Nothing
+#: here describes the study on screen: it is a property of the model, measured
+#: once on a 397-patient development cohort, and the schema says so.
+GRADE_2_3_SEPARATION: dict = {
+    "measured": True,
+    "verdict": "no_separation",
+    "auc_2_vs_3": 0.4889,
+    "ci_95": [0.3626, 0.6294],
+    "n_patients": 80,
+    "n_grade_2": 45,
+    "n_grade_3": 35,
+    "grade_3_recall": 0.0,
+    "grade_3_recall_ci": [0.0, 0.099],
+    "evaluation": (
+        "out-of-fold, repeated 5-fold stratified cross-validation over the 397 "
+        "development patients; the frozen test split was not opened"
+    ),
+    "phase": "25",
+    "experiment": "grade_3class_exploratory",
+    "status": "exploratory",
+    "reference": "docs/grade_3class_exploratory_results.md",
+    "summary": (
+        "A 3-class model trained on the same ROI could not separate grade 2 "
+        "from grade 3: AUC 0.489 (95% CI 0.363-0.629), an interval that "
+        "contains chance. It identified none of the 35 grade-3 patients. "
+        "Grade 2-3 is reported as one group because the distinction is not "
+        "recoverable here, not only because the test split is too small to "
+        "measure it."
+    ),
+}
+
 #: Shown with every grade, not only the ones a reader might doubt.
 DISCLAIMER = (
     "Research decision-support output — not a clinical diagnosis. This is "
@@ -374,7 +415,10 @@ LIMITATIONS: tuple[str, ...] = (
     "Single-centre development and evaluation (UCSF-PDGM). Nothing measures "
     "transfer to another scanner, protocol or population.",
     "Binary target. The model predicts grade 4 versus grade 2-3 as one group "
-    "and cannot distinguish grade 2 from grade 3.",
+    "and cannot distinguish grade 2 from grade 3. This was measured, not "
+    "assumed: a 3-class model on the same ROI separated the two at AUC 0.489 "
+    "(95% CI 0.363-0.629) out-of-fold on 80 lower-grade patients, and "
+    "identified none of the 35 grade-3 patients.",
     "The grade 2-3 class is small: 19 patients in the held-out test cohort. "
     "At the locked 0.5 threshold the ensemble reached 0.474 specificity on "
     "that class, so a grade 2-3 study is often called grade 4.",
