@@ -54,6 +54,15 @@ def get_classification_service(request: Request):
     return request.app.state.classification_service
 
 
+def get_who_grade_service(request: Request):
+    """Retrieve the process-local WHO-grade ensemble from app state.
+
+    Read-only for routes, exactly like the other two inference services:
+    grading runs inside the job, never inline in a request.
+    """
+    return request.app.state.who_grade_service
+
+
 def get_inference_service(request: Request):
     """Retrieve the process-local inference backend from app state.
 

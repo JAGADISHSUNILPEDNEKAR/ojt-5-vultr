@@ -18,6 +18,7 @@ from app.core.middleware import RequestIdMiddleware
 from app.db.session import configure_database
 from app.inference.classification.factory import build_classification_service
 from app.inference.factory import build_inference_service
+from app.inference.grade.factory import build_who_grade_service
 from app.services.job_queue import JobQueue
 from app.services.voice.session import VoiceSessionService
 
@@ -40,15 +41,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # a fully functional segmentation server.
     classification_service = build_classification_service(settings)
 
+    # Independent third pipeline: the frozen Phase 24 WHO CNS grade
+    # ensemble. All three checkpoints are hash-verified and loaded here; a
+    # missing, altered or partial set yields an UnavailableWhoGradeService,
+    # so a server with no grade model is a fully functional segmentation and
+    # tumour-type server.
+    who_grade_service = build_who_grade_service(settings)
+
     queue = JobQueue(
         inference_service,
         upload_root,
         classification_service=classification_service,
+        who_grade_service=who_grade_service,
     )
 
     app.state.job_queue = queue
     app.state.inference_service = inference_service
     app.state.classification_service = classification_service
+    app.state.who_grade_service = who_grade_service
 
     await queue.start()
     yield
@@ -71,6 +81,8 @@ def create_app() -> FastAPI:
             "device": settings.inference_device,
             "classifier_enabled": settings.classifier_enabled,
             "classifier_registered": bool(settings.classifier_model_path),
+            "who_grade_enabled": settings.who_grade_enabled,
+            "who_grade_registered": settings.who_grade_registered,
         }
     )
 
