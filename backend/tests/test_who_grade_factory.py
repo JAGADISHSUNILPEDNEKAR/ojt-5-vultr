@@ -35,6 +35,9 @@ def settings(**overrides) -> Settings:
         "inference_backend": "mock",
         "environment": "development",
         "classifier_enabled": False,
+        "who_grade_checkpoint_20240517": None,
+        "who_grade_checkpoint_20240518": None,
+        "who_grade_checkpoint_20240519": None,
     }
     base.update(overrides)
     return Settings(**base)

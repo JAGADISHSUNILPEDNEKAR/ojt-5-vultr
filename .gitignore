@@ -38,6 +38,11 @@ models/*.onnx
 # classifier; the app runs without it, reporting classification
 # "not_available".
 !models/classifier.pth
+# The three frozen Phase 24 WHO CNS grade ensemble checkpoints (44.8 MB each,
+# routed through git-lfs by .gitattributes). Tracked for the Docker image and production deployment.
+!models/stage_b_cf_1p75_seed20240517.pth
+!models/stage_b_cf_1p75_seed20240518.pth
+!models/stage_b_cf_1p75_seed20240519.pth
 # The prepared figshare cache (~2.4 GB) lives under /data/ and is regenerated
 # by training/classification/prepare_dataset.py. Never committed.
 /data/
