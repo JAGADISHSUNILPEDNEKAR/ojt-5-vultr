@@ -103,8 +103,95 @@ NOT_DERIVABLE_REASON = (
     "grade was predicted. No grade is available for this study."
 )
 
+# --------------------------------------------------------------------------
+# The glioma premise, checked against the tumour-type prediction
+# --------------------------------------------------------------------------
 
-def malignancy_for_group(group: object) -> dict[str, Any]:
+#: The tumour-type classifier's key for the one cohort the grade model was
+#: built on. `backend/app/inference/classification/config.py` owns the
+#: vocabulary; this is the single member of it that supports the premise.
+GLIOMA_TYPE_KEY = "glioma"
+
+#: Types whose presence CONTRADICTS the premise. Neither is a diffuse glioma,
+#: so the grade model's cohort does not contain them and the WHO CNS 2021
+#: diffuse-glioma definition does not apply to them. Roughly four in five
+#: meningiomas are WHO grade 1 (benign), and pituitary adenomas are benign
+#: almost without exception — so asserting "malignant" on either is not a
+#: conservative error, it is the dangerous direction.
+PREMISE_CONTRADICTING_TYPES = ("meningioma", "pituitary")
+
+#: Why the type classifier may only ever SUPPRESS a malignancy call.
+#:
+#: `grade_task_definition.md` §9.2 rules out chaining the tumour-type
+#: classifier to GATE a grade prediction, because that compounds two error
+#: rates nobody has measured. Using it to withhold a statement is the opposite
+#: operation and carries the opposite risk: a type error can only ever cost a
+#: caveat, never manufacture a claim. The asymmetry is the justification, it is
+#: enforced by `premise_for_type` returning no `call`, and a test asserts that
+#: no tumour type can produce or change one.
+WITHHELD_REASON_TEMPLATE = (
+    "WITHHELD — a benign/malignant statement here is the WHO CNS 2021 "
+    "definition for diffuse gliomas, applied to the predicted grade group. "
+    "The tumour-type classifier predicts {label}, which is not a diffuse "
+    "glioma, so the premise behind that definition is contradicted and no "
+    "malignancy is asserted for this study. This is not a finding that the "
+    "tumour is benign: it is the absence of a claim."
+)
+
+PREMISE_CONTRADICTED_MESSAGE = (
+    "The tumour-type classifier predicts {label}, which is not a diffuse "
+    "glioma. The WHO CNS grade model was developed and evaluated on adult "
+    "diffuse glioma only, so a grade for this study falls outside the cohort "
+    "the model was built on and should not be read as a WHO CNS 2021 grade "
+    "for a {label}."
+)
+
+PREMISE_UNKNOWN_MESSAGE = (
+    "No tumour type is available for this study, so the premise behind the "
+    "grade — that the tumour is a diffuse glioma — could not be checked."
+)
+
+PREMISE_SUPPORTED_MESSAGE = (
+    "The tumour-type classifier predicts glioma, which is consistent with the "
+    "grade model's cohort. That is agreement between two models, not "
+    "verification: the classifier was trained on an unrelated dataset and has "
+    "never been evaluated as a gate for the grade model."
+)
+
+
+def premise_for_type(tumour_type: object, label: object = None) -> dict[str, Any]:
+    """Classify the glioma premise against the tumour-type prediction.
+
+    Returns one of three states — ``supported``, ``contradicted`` or
+    ``unknown`` — and never a malignancy call. It is the single place that
+    reads the tumour type, so both the malignancy statement and the grade
+    panel's cohort caution derive from one decision rather than two that could
+    drift apart.
+    """
+    display = str(label) if label else (str(tumour_type) if tumour_type else None)
+    if tumour_type in PREMISE_CONTRADICTING_TYPES:
+        return {
+            "status": "contradicted",
+            "tumour_type": tumour_type,
+            "tumour_type_label": display,
+            "message": PREMISE_CONTRADICTED_MESSAGE.format(label=display),
+        }
+    if tumour_type == GLIOMA_TYPE_KEY:
+        return {
+            "status": "supported",
+            "tumour_type": tumour_type,
+            "tumour_type_label": display,
+            "message": PREMISE_SUPPORTED_MESSAGE,
+        }
+    return {
+        "status": "unknown",
+        "tumour_type": None,
+        "tumour_type_label": None,
+        "message": PREMISE_UNKNOWN_MESSAGE,
+    }
+
+
+def malignancy_for_group(group: object, premise: dict[str, Any] | None = None) -> dict[str, Any]:
     """Derive the malignancy statement from a grade group alone.
 
     This is the whole definition, and it is the entry point for a caller that
@@ -122,9 +209,33 @@ def malignancy_for_group(group: object) -> dict[str, Any]:
     from a value this system does not produce would be the derivation
     inventing a premise for itself.
 
+    ``premise`` is the result of :func:`premise_for_type`. When it reports
+    ``contradicted`` the call is **withheld**: the grade may well be a real
+    model output, but the WHO CNS 2021 diffuse-glioma definition is not
+    applicable to a tumour the type classifier says is not a diffuse glioma.
+    Withholding is the only thing the premise can do — it never produces a
+    call, never changes one, and never yields "benign".
+
     Pure, and does no I/O: it is a definition lookup, and anything heavier
     would misrepresent what it does.
     """
+    if premise and premise.get("status") == "contradicted":
+        return {
+            "status": "withheld",
+            "call": None,
+            "is_prediction": False,
+            "reason": WITHHELD_REASON_TEMPLATE.format(
+                label=premise.get("tumour_type_label") or premise.get("tumour_type")
+            ),
+            "contradicted_by": {
+                "field": "classification.prediction.class_key",
+                "value": premise.get("tumour_type"),
+                "label": premise.get("tumour_type_label"),
+            },
+            "basis": BASIS,
+            "limitations": list(LIMITATIONS),
+        }
+
     if group not in MALIGNANT_GRADE_GROUPS:
         return {
             "status": "not_derivable",
@@ -154,7 +265,10 @@ def malignancy_for_group(group: object) -> dict[str, Any]:
     }
 
 
-def derive_malignancy(grade: dict[str, Any] | None) -> dict[str, Any]:
+def derive_malignancy(
+    grade: dict[str, Any] | None,
+    premise: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Derive the malignancy statement from a WHO-grade payload.
 
     ``grade`` is the dict :meth:`WhoGradeService.predict` returns, or any
@@ -169,5 +283,5 @@ def derive_malignancy(grade: dict[str, Any] | None) -> dict[str, Any]:
     """
     payload = grade or {}
     if payload.get("status") != "completed":
-        return malignancy_for_group(None)
-    return malignancy_for_group(payload.get("grade_group"))
+        return malignancy_for_group(None, premise)
+    return malignancy_for_group(payload.get("grade_group"), premise)
