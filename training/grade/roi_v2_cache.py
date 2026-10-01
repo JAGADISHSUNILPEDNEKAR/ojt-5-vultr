@@ -169,8 +169,17 @@ def build_one_factor(
     *,
     context_factor: float,
     progress: bool = True,
+    authorised_splits: tuple[str, ...] = ALLOWED_SPLITS,
 ) -> dict:
-    """Write the cache for a single context factor. Returns its manifest."""
+    """Write the cache for a single context factor. Returns its manifest.
+
+    ``authorised_splits`` defaults to the development splits, so every caller
+    that existed before the final evaluation still refuses a test study exactly
+    as it did. The final test evaluation passes the test split explicitly, and
+    it is the only caller that may: the point of routing it through this
+    function rather than a second builder is that the test crops are then cut
+    by the same code, with the same geometry, as the crops the model trained on.
+    """
     factor_dir = out_dir / factor_directory_name(context_factor)
     factor_dir.mkdir(parents=True, exist_ok=True)
 
@@ -181,9 +190,10 @@ def build_one_factor(
 
     for position, row in enumerate(records, start=1):
         split = row["dataset_split"]
-        if split == FORBIDDEN_SPLIT:  # pragma: no cover - load_rows drops these
+        if split not in authorised_splits:
             raise TestSplitAccessError(
-                f"{row['study_id']} is a {FORBIDDEN_SPLIT} study; refusing to cache it"
+                f"{row['study_id']} is a {split!r} study and this build "
+                f"authorises only {authorised_splits}; refusing to cache it"
             )
         paths = study_paths(dataset_root, row["study_id"])
         missing = sorted(name for name, path in paths.items() if not path.is_file())
@@ -293,7 +303,12 @@ def build_one_factor(
             "mask_rule": "segmentation > 0 (whole tumour, compartment identity not exposed)",
         },
         "splits_written": sorted({e["dataset_split"] for e in written}),
-        "test_split_written": False,
+        # Computed, not asserted. A hardcoded ``False`` would keep claiming the
+        # test split was untouched even in a build that had just written it,
+        # which is the one case where the claim has to be earned.
+        "test_split_written": any(
+            e["dataset_split"] == FORBIDDEN_SPLIT for e in written
+        ),
         "counts": {
             "studies_written": len(written),
             "patients_written": len({e["patient_id"] for e in written}),
