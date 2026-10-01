@@ -6,6 +6,7 @@ import { fetchReport } from "../lib/api";
 import { ApiError, type ReportResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
+import { WhoGradePanel } from "../components/results/WhoGradePanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
 export function ReportPage() {
@@ -213,6 +214,15 @@ export function ReportPage() {
             fallbackMessage="An unexpected error occurred while rendering the classification panel."
           >
             <ClassificationPanel classification={report.classification} variant="report" />
+          </ErrorBoundary>
+        </section>
+
+        <section aria-labelledby="who-grade-heading" className="mb-10">
+          <ErrorBoundary
+            fallbackTitle="WHO CNS grade could not be displayed."
+            fallbackMessage="An unexpected error occurred while rendering the WHO grade panel."
+          >
+            <WhoGradePanel whoGrade={report.who_grade} variant="report" />
           </ErrorBoundary>
         </section>
 

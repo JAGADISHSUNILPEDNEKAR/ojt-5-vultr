@@ -18,6 +18,7 @@ import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/
 import { REGION_CONFIG } from "../types/viewer";
 import { assessResultProvenance, type ProvenanceAssessment } from "../lib/provenance";
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
+import { WhoGradePanel } from "../components/results/WhoGradePanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
 /** Milliseconds between job-status polls while a job is QUEUED or RUNNING. */
@@ -321,6 +322,19 @@ export function ResultsPage() {
               fallbackMessage="An unexpected error occurred while rendering the classification panel. Volume measurements and the viewer are unaffected."
             >
               <ClassificationPanel classification={result.classification} />
+            </ErrorBoundary>
+          )}
+
+          {/* The WHO grade is a THIRD independent prediction and sits in its
+              own boundary for the same reason: a grade that cannot render
+              must not take the tumour type, the measurements or the viewer
+              down with it. */}
+          {result && (
+            <ErrorBoundary
+              fallbackTitle="WHO CNS grade could not be displayed."
+              fallbackMessage="An unexpected error occurred while rendering the WHO grade panel. Tumour classification, volume measurements and the viewer are unaffected."
+            >
+              <WhoGradePanel whoGrade={result.who_grade} />
             </ErrorBoundary>
           )}
 

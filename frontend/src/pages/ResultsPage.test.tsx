@@ -22,6 +22,7 @@ import {
   failedClassification,
   unavailableClassification,
 } from "../test/classificationFixtures";
+import { grade23, grade4, unavailableGrade } from "../test/whoGradeFixtures";
 import { fetchJob, fetchResult } from "../lib/api";
 import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
@@ -294,5 +295,108 @@ describe("ResultsPage", () => {
     expect(screen.getByText(/total foreground volume/i)).toBeInTheDocument();
     expect(screen.getByTestId("classification-unavailable")).toBeInTheDocument();
     expect(screen.getByText("Classification not available")).toBeInTheDocument();
+  });
+});
+
+/**
+ * The WHO CNS grade on the results page.
+ *
+ * A separate block from the tumour-type assertions above, because the grade
+ * is a separate model: the page must be able to show one without the other,
+ * in either direction, and neither may take the measurements or the viewer
+ * down with it.
+ */
+describe("ResultsPage — WHO CNS grade", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("renders the grade alongside the tumour type", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      classification: completedClassification(),
+      who_grade: grade4(),
+    });
+    renderResults();
+
+    const panel = await screen.findByTestId("who-grade-panel");
+    expect(within(panel).getByTestId("who-grade-label")).toHaveTextContent(
+      "WHO CNS Grade 4",
+    );
+    // ...and the tumour type is still its own, separate answer.
+    const classification = screen.getByTestId("classification-panel");
+    expect(within(classification).getByTestId("classification-label")).toHaveTextContent(
+      "Glioma",
+    );
+  });
+
+  it("renders a grade 2–3 study without splitting the group", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({ ...result(), who_grade: grade23() });
+    renderResults();
+
+    const panel = await screen.findByTestId("who-grade-panel");
+    expect(panel.dataset.whoGradeGroup).toBe("2-3");
+    expect(panel.textContent).not.toMatch(/Grade 3\b/);
+  });
+
+  it("shows no grade when the server has no grade model", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      who_grade: unavailableGrade(),
+    });
+    renderResults();
+
+    expect(await screen.findByTestId("who-grade-unavailable")).toBeInTheDocument();
+    expect(screen.queryByTestId("who-grade-label")).not.toBeInTheDocument();
+    // Everything else still renders.
+    expect(screen.getByText(/total foreground volume/i)).toBeInTheDocument();
+    expect(screen.getByTestId("classification-panel")).toBeInTheDocument();
+  });
+
+  it("renders a legacy result with no who_grade field at all", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    const legacy = result();
+    delete legacy.who_grade;
+    vi.mocked(fetchResult).mockResolvedValue(legacy);
+    renderResults();
+
+    expect(await screen.findByTestId("who-grade-unavailable")).toBeInTheDocument();
+    expect(screen.getByText(/total foreground volume/i)).toBeInTheDocument();
+  });
+
+  it("keeps the measurements when the grade failed", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      who_grade: unavailableGrade("failed", "The WHO CNS grade could not be computed."),
+    });
+    renderResults();
+
+    expect(await screen.findByTestId("who-grade-unavailable")).toBeInTheDocument();
+    expect(screen.getByText("2.07")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /open medical image viewer/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the tumour-type panel free of any grade claim", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      classification: completedClassification(),
+      who_grade: grade4(),
+    });
+    renderResults();
+
+    // The original medical-safety rule for the tumour-type panel is
+    // unchanged by the grade feature: that panel still names no grade.
+    const panel = await screen.findByTestId("classification-panel");
+    for (const forbidden of ["Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Stage"]) {
+      expect(panel.textContent).not.toContain(forbidden);
+    }
+    expect(within(panel).getAllByText("Not implemented")).toHaveLength(2);
   });
 });
