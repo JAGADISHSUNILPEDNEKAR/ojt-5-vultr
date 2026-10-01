@@ -1,4 +1,5 @@
 import type {
+  WhoGradeCohortPremise,
   WhoGradeInfo,
   WhoGradeMalignancy,
   WhoGradeProvenance,
@@ -162,6 +163,60 @@ export function notDerivableMalignancy(): WhoGradeMalignancy {
   };
 }
 
+export function supportedPremise(): WhoGradeCohortPremise {
+  return {
+    status: "supported",
+    tumour_type: "glioma",
+    tumour_type_label: "Glioma",
+    message:
+      "The tumour-type classifier predicts glioma, which is consistent with the grade model's cohort. That is agreement between two models, not verification: the classifier was trained on an unrelated dataset and has never been evaluated as a gate for the grade model.",
+  };
+}
+
+export function contradictedPremise(
+  tumourType: "meningioma" | "pituitary" = "meningioma",
+): WhoGradeCohortPremise {
+  const label = tumourType === "meningioma" ? "Meningioma" : "Pituitary";
+  return {
+    status: "contradicted",
+    tumour_type: tumourType,
+    tumour_type_label: label,
+    message:
+      `The tumour-type classifier predicts ${label}, which is not a diffuse ` +
+      "glioma. The WHO CNS grade model was developed and evaluated on adult " +
+      "diffuse glioma only, so a grade for this study falls outside the cohort " +
+      `the model was built on and should not be read as a WHO CNS 2021 grade for a ${label}.`,
+  };
+}
+
+export function withheldMalignancy(
+  tumourType: "meningioma" | "pituitary" = "meningioma",
+): WhoGradeMalignancy {
+  const label = tumourType === "meningioma" ? "Meningioma" : "Pituitary";
+  return {
+    status: "withheld",
+    call: null,
+    is_prediction: false,
+    derived_from: null,
+    contradicted_by: {
+      field: "classification.prediction.class_key",
+      value: tumourType,
+      label,
+    },
+    basis:
+      "WHO Classification of Tumours of the Central Nervous System, 5th edition (WHO CNS 2021), doi:10.1093/neuonc/noab106",
+    derivation: null,
+    reason:
+      "WITHHELD \u2014 a benign/malignant statement here is the WHO CNS 2021 " +
+      "definition for diffuse gliomas, applied to the predicted grade group. " +
+      `The tumour-type classifier predicts ${label}, which is not a diffuse ` +
+      "glioma, so the premise behind that definition is contradicted and no " +
+      "malignancy is asserted for this study. This is not a finding that the " +
+      "tumour is benign: it is the absence of a claim.",
+    limitations: MALIGNANCY_LIMITATIONS,
+  };
+}
+
 export function grade4(overrides: Partial<WhoGradeInfo> = {}): WhoGradeInfo {
   return {
     status: "completed",
@@ -173,6 +228,7 @@ export function grade4(overrides: Partial<WhoGradeInfo> = {}): WhoGradeInfo {
     probability_grade_2_3: 0.09,
     threshold: 0.5,
     malignancy: derivedMalignancy("4"),
+    cohort_premise: supportedPremise(),
     provenance: gradeProvenance(),
     per_slice: null,
     message: null,
@@ -209,6 +265,7 @@ export function unavailableGrade(
     probability_grade_2_3: null,
     threshold: null,
     malignancy: notDerivableMalignancy(),
+    cohort_premise: null,
     provenance: null,
     per_slice: null,
     message,

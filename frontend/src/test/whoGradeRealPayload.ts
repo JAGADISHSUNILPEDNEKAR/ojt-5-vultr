@@ -48,12 +48,19 @@ export const REAL_WHO_GRADE_PAYLOAD = {
     "basis": "WHO Classification of Tumours of the Central Nervous System, 5th edition (WHO CNS 2021), doi:10.1093/neuonc/noab106",
     "derivation": "Diffuse gliomas are graded 2, 3 or 4 under WHO CNS 2021, and all three grades are malignant. The predicted grade group is therefore malignant by definition of the grading system, not by a model decision.",
     "reason": null,
+    "contradicted_by": null,
     "limitations": [
       "This is conditional on the tumour being a diffuse glioma. The system cannot establish that: the tumour-type classifier was trained on an unrelated dataset and has never been evaluated as a gate for the grade model, so it is not used as one. On a meningioma, a pituitary tumour, a metastasis or a non-tumour finding, the premise fails and this statement does not apply.",
       "This is a definition applied to a model's output, not a measurement. It inherits every error the grade prediction makes, and it carries no accuracy figure of its own because no benign/malignant ground truth exists in either training dataset.",
       "No benign result is possible here. WHO CNS grade 1 entities are outside the grade model's cohort, so the absence of a benign call is a limit of the cohort and not evidence that a tumour is malignant.",
       "Malignant is not a statement about prognosis, stage or treatment. No cancer stage is produced anywhere in this system."
     ]
+  },
+  "cohort_premise": {
+    "status": "unknown",
+    "tumour_type": null,
+    "tumour_type_label": null,
+    "message": "No tumour type is available for this study, so the premise behind the grade \u2014 that the tumour is a diffuse glioma \u2014 could not be checked."
   },
   "provenance": {
     "model_version": "who-grade-resnet18-roi-v2",
