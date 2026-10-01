@@ -18,6 +18,7 @@ vi.mock("../lib/api", () => ({
 import { ResultsPage } from "./ResultsPage";
 import { realProvenance, syntheticProvenance } from "../test/provenanceFixtures";
 import {
+  assertedCall,
   completedClassification,
   failedClassification,
   unavailableClassification,
@@ -231,7 +232,20 @@ describe("ResultsPage", () => {
   // check that the results page actually renders it with the API's data and
   // that nothing about the classifier disturbs the measurements beside it.
 
-  it("renders the tumour-type prediction from the result", async () => {
+  it("renders the tumour-type prediction from the result when it is asserted", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      classification: completedClassification({ call: assertedCall() }),
+    });
+    renderResults();
+
+    expect(await screen.findByTestId("classification-label")).toHaveTextContent("Glioma");
+    expect(screen.getByTestId("classification-confidence")).toHaveTextContent("81.2");
+  });
+
+  it("withholds the tumour type on the BraTS input this app actually takes", async () => {
+    // The default fixture carries the withheld call the backend really sends.
     vi.mocked(fetchJob).mockResolvedValue(job());
     vi.mocked(fetchResult).mockResolvedValue({
       ...result(),
@@ -239,8 +253,10 @@ describe("ResultsPage", () => {
     });
     renderResults();
 
-    expect(await screen.findByTestId("classification-label")).toHaveTextContent("Glioma");
-    expect(screen.getByTestId("classification-confidence")).toHaveTextContent("81.2");
+    expect(await screen.findByTestId("classification-label")).toHaveTextContent(
+      "Not predicted",
+    );
+    expect(screen.queryByTestId("classification-confidence")).not.toBeInTheDocument();
   });
 
   it("shows no prediction at all when no classifier ran", async () => {
@@ -315,7 +331,7 @@ describe("ResultsPage — WHO CNS grade", () => {
     vi.mocked(fetchJob).mockResolvedValue(job());
     vi.mocked(fetchResult).mockResolvedValue({
       ...result(),
-      classification: completedClassification(),
+      classification: completedClassification({ call: assertedCall() }),
       who_grade: grade4(),
     });
     renderResults();
@@ -328,6 +344,43 @@ describe("ResultsPage — WHO CNS grade", () => {
     const classification = screen.getByTestId("classification-panel");
     expect(within(classification).getByTestId("classification-label")).toHaveTextContent(
       "Glioma",
+    );
+  });
+
+  it("never prints a tumour type beside grade 4 that cannot carry one", async () => {
+    // The defect in full: WHO CNS 2021 grades meningioma 1-3, so these two
+    // headlines together asserted something that does not exist. With the
+    // real (withheld) call the page cannot render the pair.
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      classification: completedClassification({
+        prediction: {
+          class_key: "meningioma",
+          label: "Meningioma",
+          confidence: 0.979,
+          description: "Extra-axial tumour arising from the meninges.",
+          probabilities: [
+            { class_key: "meningioma", label: "Meningioma", probability: 0.979 },
+            { class_key: "glioma", label: "Glioma", probability: 0.011 },
+            { class_key: "pituitary", label: "Pituitary tumour", probability: 0.01 },
+          ],
+        },
+      }),
+      who_grade: grade4(),
+    });
+    renderResults();
+
+    const panel = await screen.findByTestId("who-grade-panel");
+    expect(within(panel).getByTestId("who-grade-label")).toHaveTextContent(
+      "WHO CNS Grade 4",
+    );
+    expect(screen.getByTestId("classification-label")).toHaveTextContent(
+      "Not predicted",
+    );
+    // And the grade states its cohort whether or not any type was predicted.
+    expect(within(panel).getByTestId("who-grade-cohort-scope")).toHaveTextContent(
+      /adult diffuse glioma only/i,
     );
   });
 
