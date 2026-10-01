@@ -107,6 +107,29 @@ class WhoGradeProvenance(BaseModel):
     device: str | None = None
 
 
+class WhoGradeCohortPremise(BaseModel):
+    """Whether this study falls in the cohort the grade model was built on.
+
+    The grade model was developed and evaluated on adult diffuse glioma only,
+    and it runs on any segmented study — it has no tumour-type gate. This block
+    records what the tumour-type classifier says about that premise, so both
+    the grade group and the malignancy statement can be qualified from one
+    decision instead of two that could drift apart.
+
+    ``supported`` is agreement between two models, never verification: the
+    classifier was trained on an unrelated dataset and has never been evaluated
+    as a gate for the grade model (``grade_task_definition.md`` §9.2). The one
+    action this block drives is **withholding** — a contradicted premise
+    suppresses the malignancy statement and cautions the grade. It can never
+    add or change a prediction.
+    """
+
+    status: Literal["supported", "contradicted", "unknown"]
+    tumour_type: str | None = None
+    tumour_type_label: str | None = None
+    message: str | None = None
+
+
 class WhoGradeMalignancy(BaseModel):
     """Benign / malignant — a WHO CNS 2021 definition applied, not a prediction.
 
@@ -129,14 +152,18 @@ class WhoGradeMalignancy(BaseModel):
       system cannot establish. A client that drops it misrepresents the output.
     """
 
-    status: Literal["derived", "not_derivable"]
+    status: Literal["derived", "not_derivable", "withheld"]
     call: Literal["malignant"] | None = None
     is_prediction: Literal[False] = False
     derived_from: dict[str, Any] | None = None
     basis: str | None = None
     derivation: str | None = None
     reason: str | None = None
-    """Why nothing could be derived. Present only when ``not_derivable``."""
+    """Why nothing was stated. Present on ``not_derivable`` and ``withheld``."""
+    contradicted_by: dict[str, Any] | None = None
+    """On ``withheld``: the tumour-type prediction that contradicted the
+    glioma premise. Present so a client can say which signal withheld the
+    statement rather than reporting an unexplained absence."""
     limitations: list[str] = Field(default_factory=list)
 
 
@@ -154,6 +181,9 @@ class WhoGradeInfo(BaseModel):
     malignancy: WhoGradeMalignancy | None = None
     """Benign/malignant, derived from ``grade_group`` by definition. Never a
     model output; see :class:`WhoGradeMalignancy`."""
+    cohort_premise: WhoGradeCohortPremise | None = None
+    """Whether the tumour-type prediction supports the diffuse-glioma cohort
+    this grade model was built on. Qualifies the grade; never changes it."""
     provenance: WhoGradeProvenance | None = None
     per_slice: list[WhoGradePerSlice] | None = None
     message: str | None = None
