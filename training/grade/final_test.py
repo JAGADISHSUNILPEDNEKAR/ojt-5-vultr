@@ -41,13 +41,30 @@ Neither prerequisite touches test or validation data:
    factor. Step ``cache`` builds it, through ``roi_v2_cache.build_one_factor``
    so the test crops are cut by the same code and geometry as the training
    crops.
-2. **No Stage B model exists for cf=1.75.** The checkpoints on disk are for
-   1.25 and 2.8. Step ``fit`` trains the three seeds on the 298 training
-   patients for 8 epochs, carrying the Stage A cosine schedule
-   (``schedule_epochs = 15``) per commit a7185cc so the model stops early on the
-   schedule Stage A selected on rather than annealing to zero over 8 epochs.
+2. **The Stage B models must already be frozen.** ``training/grade/stage_b.py``
+   fits the three seeds on the 298 training patients for 8 epochs, carrying the
+   Stage A cosine schedule (``schedule_epochs = 15``) per commit a7185cc so the
+   model stops early on the schedule Stage A selected on rather than annealing
+   to zero over 8 epochs. That step is train-only and is **not** part of this
+   module.
 
 Step ``evaluate`` is the only step that reads a test patient.
+
+Why this module loads weights instead of fitting them
+-----------------------------------------------------
+It previously called ``roi_v2.train_run`` and refitted the three seeds inside
+the evaluation. That made "the model that was frozen" and "the model that was
+tested" two different objects: the refit is a fresh optimisation, and on Apple
+MPS it is not bit-reproducible, so the tested weights would never have been the
+reviewed ones. Freezing a model before a one-time test only means something if
+the test scores *that* model.
+
+So the evaluation now **loads** the three frozen Stage B checkpoints, verifies
+each against the SHA-256 recorded in :data:`STAGE_B_CHECKPOINTS`, and refuses to
+score anything whose bytes have changed. No optimiser is built, no gradient is
+taken and no weight is updated in this file. The locked specification — ROI,
+epoch, seeds, threshold, aggregation — is untouched; only the provenance of the
+weights is corrected.
 """
 
 from __future__ import annotations
@@ -75,6 +92,7 @@ from training.grade.cnn_data import (  # noqa: E402
     load_patient_index,
     load_split,
 )
+from training.grade.cnn_model import load_checkpoint  # noqa: E402
 from training.grade.features import (  # noqa: E402
     TestSplitAccessError,
     baseline_study_id,
@@ -117,6 +135,25 @@ LOCK = {
 #: The frozen test cohort. A cohort of any other size stops the evaluation
 #: rather than being quietly scored.
 EXPECTED_TEST_PATIENTS = 98
+
+#: The three Stage B checkpoints this evaluation is allowed to score, by seed,
+#: with the SHA-256 each one had when it was frozen and reviewed. A checkpoint
+#: whose bytes differ is not the reviewed model, so the evaluation stops rather
+#: than scoring it, retraining it or overwriting it.
+STAGE_B_CHECKPOINTS = {
+    20240517: "7a66ec5a208f5075219bb99dfbf9f0ea9f9c1212d9e439c1f78d7bd1b191a775",
+    20240518: "3e8eafda31b6d063a5c6119598fb8ff74d0e31f23415660fb2ea5717a743f82a",
+    20240519: "c7d45c9dff5bfd65c425dc60233ff59f2f5bcdeb5f4fa126b45bff358e551f58",
+}
+
+#: The channel statistics the frozen models were fitted under, as recorded by
+#: Stage B. They are re-derived here from the 298 training patients rather than
+#: stored in the checkpoint, so this digest is what proves the test split is
+#: normalised exactly as training was. A mismatch means the training cache
+#: changed under the frozen weights, and the evaluation stops.
+STAGE_B_CHANNEL_STATISTICS_SHA256 = (
+    "d64458f8f983e79aed65077e7887a3cdaf6467766d1211d46e19c77f8c84ad64"
+)
 
 AUTHORISATION_FLAG = "--i-have-authorised-the-final-test-evaluation"
 
@@ -313,7 +350,92 @@ def build_test_cache(
 
 
 # --------------------------------------------------------------------------
-# Step 2 and 3 — fit on train only, then score the test split once
+# The frozen Stage B models — loaded, verified, never refitted
+# --------------------------------------------------------------------------
+
+
+def stage_b_checkpoint_name(seed: int) -> str:
+    """Deterministic name of the Stage B artifact for one seed."""
+    return f"stage_b_{factor_directory_name(LOCK['context_factor'])}_seed{seed}.pth"
+
+
+def _sha256(path: pathlib.Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def load_stage_b_model(checkpoint_dir: pathlib.Path, seed: int, *, device) -> dict:
+    """One frozen model, hash-verified before its weights are trusted.
+
+    Three things are checked, in order, and any failure stops the evaluation
+    instead of being worked around: the file exists, its bytes hash to the
+    value recorded when it was frozen, and the contract travelling inside it
+    describes the locked model. Rebuilding or retraining a checkpoint that
+    fails is never the remedy — the whole point is that this is the artifact
+    that was reviewed.
+    """
+    expected = STAGE_B_CHECKPOINTS.get(int(seed))
+    if expected is None:
+        raise FinalTestError(
+            f"seed {seed} has no locked Stage B checkpoint hash; the evaluation "
+            "scores only the frozen seeds"
+        )
+    path = checkpoint_dir / stage_b_checkpoint_name(seed)
+    if not path.is_file():
+        raise FinalTestError(
+            f"the frozen Stage B checkpoint for seed {seed} is missing: {path}. "
+            "Run training/grade/stage_b.py first; this step never fits one."
+        )
+    digest = _sha256(path)
+    if digest != expected:
+        raise FinalTestError(
+            f"{path.name} hashes to {digest}, not the locked {expected}. "
+            "This is not the reviewed model; the evaluation stops. Do not "
+            "regenerate, retrain or overwrite it."
+        )
+
+    model, contract = load_checkpoint(path, map_location="cpu")
+    mismatched = {
+        key: (contract.get(key), value)
+        for key, value in (
+            ("context_factor", LOCK["context_factor"]),
+            ("seed", int(seed)),
+            ("epochs", LOCK["final_epochs"]),
+            ("role", "stage_b_final_model"),
+        )
+        if contract.get(key) != value
+    }
+    if mismatched:
+        raise FinalTestError(
+            f"{path.name} carries a contract that is not the lock: {mismatched}"
+        )
+
+    model.to(device)
+    model.eval()
+    # Inference only. ``load_checkpoint`` rebuilds with the default trainable
+    # scope, which decides nothing at inference but would leave these tensors
+    # writable by a gradient step. Detaching them makes "the final test does not
+    # update the frozen weights" a property of the object, not of the caller.
+    for parameter in model.parameters():
+        parameter.requires_grad_(False)
+    return {
+        "seed": int(seed),
+        "checkpoint_path": str(path),
+        "checkpoint_sha256": digest,
+        "contract": contract,
+        "model": model,
+    }
+
+
+def load_stage_b_models(checkpoint_dir: pathlib.Path, *, device) -> list[dict]:
+    """All three frozen seeds, in the locked order."""
+    return [
+        load_stage_b_model(checkpoint_dir, seed, device=device)
+        for seed in LOCK["seeds"]
+    ]
+
+
+# --------------------------------------------------------------------------
+# The single scoring pass — loads frozen weights, fits nothing
 # --------------------------------------------------------------------------
 
 
@@ -323,15 +445,18 @@ def final_test_evaluation(
     manifest: pathlib.Path,
     device,
     authorised: bool,
-    checkpoint_dir: pathlib.Path | None = None,
+    checkpoint_dir: pathlib.Path,
     progress: bool = True,
 ) -> dict:
-    """Fit the three locked seeds on the 298 training patients, score the 98 once.
+    """Score the 98 test patients once, with the three frozen Stage B models.
 
-    The fit and the single scoring pass are one event, as in Stage C: there is
-    no point between them at which a test result could be seen and a choice
-    revisited, because the ROI, the epoch, the aggregation and the threshold all
-    arrived from Stage A and the pre-registration before this function ran.
+    Nothing is fitted here. ``checkpoint_dir`` is read, not written: the three
+    Stage B checkpoints are hash-verified and loaded, and every choice that
+    could bias a result — the ROI, the epoch, the aggregation, the threshold,
+    the seed policy — arrived from Stage A and the pre-registration long before
+    this function ran. The training split is still loaded, but only to re-derive
+    the channel statistics the frozen models were trained under; the test split
+    contributes nothing to its own normalisation.
     """
     factor_dir = cache_root / factor_directory_name(LOCK["context_factor"])
     train_records = load_patient_index(manifest, factor_dir, splits=("train",))
@@ -354,63 +479,50 @@ def final_test_evaluation(
     for stack in list(train_stacks.values())[:5] + list(test_stacks.values())[:5]:
         assert_no_compartment_channels(np.asarray(stack, dtype=np.float32))
 
-    # Fitted on the 298 training patients only. The test split contributes
-    # nothing to the normalisation it is scored under.
+    # Re-derived from the 298 training patients only, exactly as Stage B did.
+    # The test split contributes nothing to the normalisation it is scored
+    # under, and the digest proves the frozen weights meet the inputs they were
+    # trained on rather than a cache that moved underneath them.
     statistics = channel_statistics(train_stacks, train_records)
-    train_table = build_slice_table(train_records, train_stacks)
+    statistics_digest = hashlib.sha256(
+        json.dumps(roi_v2._jsonable(statistics), sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    if statistics_digest != STAGE_B_CHANNEL_STATISTICS_SHA256:
+        raise FinalTestError(
+            f"channel statistics hash {statistics_digest} is not the "
+            f"{STAGE_B_CHANNEL_STATISTICS_SHA256} the frozen models were fitted "
+            "under; the training cache has changed and the evaluation stops"
+        )
     test_table = build_slice_table(test_records, test_stacks)
 
+    # The frozen models, hash-verified. No optimiser, no gradient, no epoch.
+    loaded_models = load_stage_b_models(checkpoint_dir, device=device)
+
     per_seed, probability_stack = [], []
-    for seed in LOCK["seeds"]:
+    for entry in loaded_models:
+        seed = entry["seed"]
         if progress:
             print(
-                f" final test cf={LOCK['context_factor']} seed={seed}: fitting "
-                f"{len(train_records)} patients for {LOCK['final_epochs']} epochs",
+                f" final test cf={LOCK['context_factor']} seed={seed}: scoring "
+                f"{len(test_records)} patients with frozen "
+                f"{pathlib.Path(entry['checkpoint_path']).name}",
                 flush=True,
             )
-        run = roi_v2.train_run(
-            train_table=train_table,
-            train_stacks=train_stacks,
-            eval_table=None,
-            eval_stacks=None,
-            statistics=statistics,
-            device=device,
-            seed=seed,
-            epochs=LOCK["final_epochs"],
-            schedule_epochs=LOCK["schedule_epochs"],
-            progress=progress,
-            tag=f"final cf={LOCK['context_factor']} s={seed} ",
-        )
         probabilities = roi_v2.predict_slices(
-            run["model"], test_table, test_stacks, statistics,
+            entry["model"], test_table, test_stacks, statistics,
             device=device, batch_size=roi_v2.TRAINING["batch_size"],
         )
         scores = roi_v2.patient_scores(test_table, probabilities)
         probability_stack.append(scores["probability"])
         per_seed.append(
             {
-                "seed": int(seed),
+                "seed": seed,
                 "balanced_accuracy": scores["balanced_accuracy"],
                 "roc_auc": scores["roc_auc"],
-                "history": run["history"],
+                "checkpoint_path": entry["checkpoint_path"],
+                "checkpoint_sha256": entry["checkpoint_sha256"],
             }
         )
-        if checkpoint_dir is not None:
-            from training.grade.cnn_model import save_checkpoint
-
-            checkpoint_dir.mkdir(parents=True, exist_ok=True)
-            save_checkpoint(
-                run["model"],
-                checkpoint_dir / f"final_{factor_directory_name(LOCK['context_factor'])}_seed{seed}.pth",
-                {
-                    "phase": LOCK["phase"],
-                    "role": "final_test",
-                    "context_factor": LOCK["context_factor"],
-                    "seed": int(seed),
-                    "epochs": LOCK["final_epochs"],
-                },
-            )
-        del run
 
     # Pre-registration §10: the primary model is the arithmetic mean of the
     # three seeds' patient probabilities.
@@ -430,8 +542,17 @@ def final_test_evaluation(
         "evaluated_on": f"test ({len(test_records)} patients), once",
         "n_test_patients": len(test_records),
         "report": report,
-        "per_seed": [{k: v for k, v in e.items() if k != "history"} for e in per_seed],
-        "per_seed_history": [e["history"] for e in per_seed],
+        "per_seed": per_seed,
+        "models": [
+            {
+                "seed": e["seed"],
+                "checkpoint_path": e["checkpoint_path"],
+                "checkpoint_sha256": e["checkpoint_sha256"],
+                "contract": e["contract"],
+            }
+            for e in loaded_models
+        ],
+        "channel_statistics_sha256": statistics_digest,
         "seed_spread": {
             "balanced_accuracy_mean": float(ba.mean()),
             "balanced_accuracy_std": float(ba.std(ddof=0)),
@@ -448,6 +569,8 @@ def final_test_evaluation(
         "calibration_fitted_on_test": False,
         "model_selection_used_test": False,
         "validation_used_for_this_result": False,
+        "models_refitted_for_this_result": False,
+        "weights_source": "frozen Stage B checkpoints, SHA-256 verified",
         "train_dropped_slices": train_loaded["dropped_slices"],
         "test_dropped_slices": test_loaded["dropped_slices"],
     }
