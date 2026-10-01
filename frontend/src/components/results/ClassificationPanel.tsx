@@ -7,14 +7,29 @@ const DEFAULT_DISCLAIMER =
   "confidence, not a diagnosis, and it has not been clinically validated. " +
   "It must be reviewed by a qualified medical professional.";
 
+/**
+ * Fallbacks for when the server sent no reason. Both are scoped to THIS
+ * classifier, and deliberately no longer say "or displayed": the WHO CNS grade
+ * panel further down the page predicts and displays a grade group from a
+ * separate model, and derives a benign/malignant statement from it. An
+ * absolute claim here would contradict the panel directly below it. What stays
+ * true is that the figshare dataset carries neither label and this model
+ * predicts neither. Kept in sync with `TASKS_NOT_IMPLEMENTED` in
+ * `backend/app/inference/classification/config.py`.
+ */
 const DEFAULT_WHO_GRADE_REASON =
-  "NOT IMPLEMENTED — the figshare dataset (DOI 10.6084/m9.figshare.1512427.v8) " +
-  "carries no WHO grade annotation. No grade is predicted, inferred from " +
-  "tumour volume, or displayed.";
+  "NOT IMPLEMENTED BY THIS CLASSIFIER — the figshare dataset (DOI " +
+  "10.6084/m9.figshare.1512427.v8) carries no WHO grade annotation, so the " +
+  "tumour-type model predicts no grade and infers none from tumour volume. " +
+  "The WHO CNS grade shown below this panel comes from a separate model " +
+  "trained on a different dataset.";
 
 const DEFAULT_BENIGN_MALIGNANT_REASON =
-  "NOT IMPLEMENTED — the figshare dataset carries no benign/malignant " +
-  "annotation. No malignancy call is predicted or displayed.";
+  "NOT IMPLEMENTED BY THIS CLASSIFIER — the figshare dataset carries no " +
+  "benign/malignant annotation, so no malignancy is predicted from tumour " +
+  "type. The benign/malignant line below this panel is not a prediction " +
+  "either: it is a WHO CNS 2021 definition applied to the predicted grade " +
+  "group.";
 
 export function normalizeClassification(
   raw?: ClassificationInfo | null,

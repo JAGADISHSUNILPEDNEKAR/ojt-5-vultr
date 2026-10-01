@@ -389,9 +389,62 @@ export interface WhoGradeProvenance {
    * rendered as this patient's probability.
    */
   held_out_test_metrics?: Record<string, number | boolean | string> | null;
+  /**
+   * Why grade 2 and grade 3 are reported as one group, as a measurement
+   * rather than an assertion: the Phase 25 exploratory out-of-fold result on
+   * 80 lower-grade development patients. Also DATASET level — a property of
+   * the model, never of the study on screen.
+   */
+  grade_2_3_separation?: {
+    verdict?: string;
+    auc_2_vs_3?: number;
+    ci_95?: number[];
+    n_patients?: number;
+    n_grade_2?: number;
+    n_grade_3?: number;
+    grade_3_recall?: number;
+    summary?: string;
+    evaluation?: string;
+    status?: string;
+    reference?: string;
+  } | null;
   inference_seconds: number | null;
   inference_timestamp: string | null;
   device: string | null;
+}
+
+/**
+ * Benign / malignant — a WHO CNS 2021 definition applied to the predicted
+ * grade group, NOT a model prediction.
+ *
+ * The shape is the safeguard. There is no probability or confidence field,
+ * because there is no model here to be confident: under WHO CNS 2021 every
+ * diffuse glioma of grade 2 and above is malignant, so the call follows from
+ * `grade_group` by definition. `is_prediction` is a literal `false` so a
+ * client reads that structurally instead of parsing prose, and `call` has no
+ * `"benign"` member — WHO CNS grade 1 entities are outside the grade model's
+ * cohort, so the absence of a benign call is a limit of the cohort and must
+ * never be rendered as evidence against one.
+ */
+export interface WhoGradeMalignancy {
+  status: "derived" | "not_derivable";
+  call: "malignant" | null;
+  is_prediction: false;
+  derived_from?: {
+    field?: string;
+    value?: string;
+    display?: string;
+  } | null;
+  basis?: string | null;
+  derivation?: string | null;
+  /** Why nothing could be derived. Present only when `not_derivable`. */
+  reason?: string | null;
+  /**
+   * Required, and its first entry is the premise the statement rests on: that
+   * the tumour is a diffuse glioma, which this system cannot establish. A
+   * client that drops it misrepresents the output.
+   */
+  limitations: string[];
 }
 
 export interface WhoGradeInfo {
@@ -408,6 +461,7 @@ export interface WhoGradeInfo {
   probability_grade_4: number | null;
   probability_grade_2_3: number | null;
   threshold: number | null;
+  malignancy?: WhoGradeMalignancy | null;
   provenance: WhoGradeProvenance | null;
   per_slice?: WhoGradePerSlice[] | null;
   message: string | null;
