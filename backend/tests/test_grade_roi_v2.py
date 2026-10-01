@@ -710,17 +710,60 @@ def test_the_stability_report_compares_the_two_metrics_on_the_same_runs():
 # --------------------------------------------------------------------------
 
 
-def test_phase24_adds_no_production_surface():
-    """§21: the research checkpoint is not reachable from the application."""
+def test_production_never_imports_the_research_pipeline():
+    """The research pipeline is not reachable from the application.
+
+    This test previously asserted §21 of the pre-registration in its original
+    form: that the string ``roi_v2`` appeared nowhere under ``backend/app``,
+    because while the experiment was open the model was not to be served at
+    all. That clause has been superseded by an explicit, documented product
+    decision to deploy the frozen ensemble — see
+    ``docs/who_grade_production_integration.md``, which also records that the
+    final-test document recommended against it and why the decision was taken
+    anyway.
+
+    What §21 was *protecting* has not been superseded, and that is what is
+    asserted here instead:
+
+    * **production cannot import ``training/``.** The research package can
+      reach the manifest, the caches, the Stage A/B entry points and (through
+      one authorised module) the frozen test split. An import edge from the
+      application to any of it would put all of that one attribute access
+      away from a web request, and would also break the container, which
+      ships ``backend/app`` and ``models`` only.
+    * **production runs no training operation.** No optimiser step, no
+      backward pass, no checkpoint write.
+
+    A substring ban was the weaker check of the two: it passes for any
+    renamed copy of the research code and fails for an honest version string.
+    These two conditions fail for the thing that actually matters.
+    """
     backend = REPO_ROOT / "backend" / "app"
     if not backend.is_dir():  # pragma: no cover - backend always present here
         pytest.skip("no backend on this host")
-    offenders = []
+
+    import re
+
+    research_import = re.compile(
+        r"^\s*(?:from\s+training[\. ]|import\s+training\b)", re.MULTILINE
+    )
+    training_operation = re.compile(
+        r"\.backward\(|optimizer\.step\(|\btrain_run\b|save_checkpoint\(|"
+        r"\.train\(\)",
+    )
+
+    importers: list[str] = []
+    trainers: list[str] = []
     for path in backend.rglob("*.py"):
         text = path.read_text(encoding="utf-8", errors="ignore")
-        if "roi_v2" in text or "grade_resnet18_roi_v2" in text:
-            offenders.append(str(path.relative_to(REPO_ROOT)))
-    assert not offenders, f"Phase 24 leaked into production: {offenders}"
+        name = str(path.relative_to(REPO_ROOT))
+        if research_import.search(text):
+            importers.append(name)
+        if training_operation.search(text):
+            trainers.append(name)
+
+    assert not importers, f"production imports the research pipeline: {importers}"
+    assert not trainers, f"production performs a training operation: {trainers}"
 
 
 # --------------------------------------------------------------------------
