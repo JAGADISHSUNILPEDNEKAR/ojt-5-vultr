@@ -415,11 +415,13 @@ function SeparationFinding({
 }) {
   const auc = separation.auc_2_vs_3;
   const interval = separation.ci_95;
+  const ciLow = interval?.[0];
+  const ciHigh = interval?.[1];
   const hasMeasurement =
     typeof auc === "number" &&
     Number.isFinite(auc) &&
-    Array.isArray(interval) &&
-    interval.length === 2;
+    typeof ciLow === "number" &&
+    typeof ciHigh === "number";
 
   return (
     <div
@@ -450,7 +452,7 @@ function SeparationFinding({
             <dd className="tabular-nums text-ink-900">
               {auc.toFixed(3)}{" "}
               <span className="text-ink-500">
-                (95% CI {interval[0].toFixed(3)}–{interval[1].toFixed(3)})
+                (95% CI {ciLow.toFixed(3)}–{ciHigh.toFixed(3)})
               </span>
             </dd>
           </div>
