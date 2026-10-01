@@ -7,9 +7,11 @@ This document explains why the benign/malignant line in the result is a WHO CNS
 three implementations were rejected and why.
 
 Implementation: `backend/app/inference/grade/malignancy.py`.
-Entry points: `malignancy_for_group(group)` holds the definition and is what
-serving code calls; `derive_malignancy(payload)` is the wrapper for a caller
-that holds a raw service payload and needs the status checked first.
+Entry points: `malignancy_for_group(group, premise)` holds the definition and
+is what serving code calls; `derive_malignancy(payload, premise)` is the
+wrapper for a caller holding a raw service payload that needs its status
+checked first; `premise_for_type(type, label)` is the single place the tumour
+type is read.
 Schema: `WhoGradeMalignancy` in `backend/app/schemas/grade.py`.
 Display: `MalignancyBlock` in `frontend/src/components/results/WhoGradePanel.tsx`.
 
@@ -55,9 +57,15 @@ both, and it still does.
 
 ### 2.1 Train a benign/malignant classifier
 
-Rejected: §1 — there is no label. See `grade_task_definition.md` §5.2 for the
-same reasoning applied to a task that at least *has* a label and still failed
-on sample size.
+Rejected: §1 — there is no label in either dataset here. The separate question
+of training one on an *external* dataset and importing it was investigated on
+2026-10-01 and also rejected; the four candidates, their verdicts and the
+reasons are recorded in
+[`grade_dataset_comparison.md`](grade_dataset_comparison.md) §8. The short
+version: the only scientifically serious candidate is a 96-patient
+meningioma **grading** set under controlled access, graded to WHO 2016, whose
+test split would be the same ~8-patient support that already produced a null
+result twice.
 
 ### 2.2 Map tumour type to malignancy
 
@@ -115,18 +123,61 @@ error of its own beyond the grade prediction's.
 
 ### 3.1 The premise, which is the whole caveat
 
-**This holds only if the tumour is a diffuse glioma, and the system cannot
-establish that.** The tumour-type classifier was trained on an unrelated
-dataset and has never been evaluated as a gate for the grade model, so it is
-not used as one (`grade_task_definition.md` §9.2). On a meningioma, a pituitary
-tumour, a metastasis or a non-tumour finding, the premise fails and the
-statement does not apply.
+**This holds only if the tumour is a diffuse glioma.** On a meningioma, a
+pituitary tumour, a metastasis or a non-tumour finding, the premise fails and
+the statement does not apply.
 
 This premise is `limitations[0]` on every payload and renders inside the block
 on the page — not in a tooltip, not in a collapsed section, and not only in the
 limitations list further down.
 
-### 3.2 The shape enforces the honesty
+### 3.2 The premise is checked, and a contradiction withholds the statement
+
+The grade model **has no tumour-type gate** — `JobQueue._grade_case` runs it on
+any segmented study. So on a meningioma it still returns a grade group, and an
+earlier version of this feature printed **"Malignant"** on a tumour that is
+roughly four in five likely benign. Disclosing the premise in a limitations
+list was not enough, because the headline word was still wrong.
+
+`premise_for_type` now classifies the tumour-type prediction into three states,
+and it is the single place that reads the type:
+
+| Premise | Tumour type | Effect |
+|---|---|---|
+| `contradicted` | meningioma, pituitary | Malignancy **withheld**; the grade carries a cohort caution above it |
+| `supported` | glioma | Malignancy derived as before |
+| `unknown` | absent, unrecognised, or a malformed classification block | Behaviour unchanged from before this check existed |
+
+`withheld` is its own status, not a quieter `derived`. It carries no `call`, so
+there is no word on screen a reader could mistake for a result, and its reason
+says explicitly: *"This is not a finding that the tumour is benign: it is the
+absence of a claim."*
+
+The grade, the group and the probability are **never** altered. The caution
+renders above them because a reader who takes only the headline is exactly the
+reader who needs it.
+
+### 3.3 Why this is not the chaining §9.2 forbids
+
+`grade_task_definition.md` §9.2 rules out chaining the tumour-type classifier
+to **gate** a grade prediction, on the grounds that it compounds two error
+rates nobody has measured. That reasoning is about using the classifier to
+*produce* an output.
+
+Using it to withhold is the opposite operation with the opposite risk profile:
+
+* a tumour-type **false positive** for meningioma costs a caveat on a grade
+  that is still displayed in full;
+* a tumour-type **false negative** leaves the previous behaviour exactly as it
+  was.
+
+Neither direction can manufacture a malignancy claim. That asymmetry is the
+entire justification, and it is enforced rather than asserted:
+`premise_for_type` returns no `call` field at all, and a parametrised test
+checks across every (grade group x tumour type) combination that the resulting
+call is either the one the grade alone would give, or nothing.
+
+### 3.4 The shape enforces the honesty
 
 | Property | Why |
 | --- | --- |
@@ -136,7 +187,7 @@ limitations list further down.
 | `limitations` is required and non-empty | The premise cannot be dropped by a client that only reads `call`. |
 | Derived on read, never from the stored blob | `build_who_grade_info` re-applies the definition every time, so a stored record cannot carry a malignancy that disagrees with its own grade group, and results written before this field existed gain it without re-running inference. |
 
-### 3.3 What it is not
+### 3.5 What it is not
 
 * **Not a prognosis.** Malignant is not a survival statement.
 * **Not a stage.** No cancer stage is produced anywhere in this system.
@@ -154,19 +205,25 @@ limitations list further down.
 
 ## 4. Tests
 
-`backend/tests/test_grade_malignancy.py` — 27 tests, mostly negative:
+`backend/tests/test_grade_malignancy.py` — 56 tests, mostly negative:
 no probability of any kind in the payload, `is_prediction` structurally false,
 no path to a benign call, refusal on every non-graded input (including the
 grade groups `"1"` and `"2"` that this binary model cannot issue), the premise
 present and first, a stored malignancy discarded in favour of a fresh
-derivation, and the signature test that would fail if anyone added a
-tumour-type argument.
+derivation, and the parametrised property test asserting that no tumour type
+can produce or change a malignancy call. A second group covers the premise
+through the result service: a non-glioma type withholds the statement while
+leaving the grade, group and probability untouched; a malformed classification
+block leaves the premise unchecked rather than failing the grade.
 
 `frontend/src/components/results/WhoGradePanel.test.tsx` — the block renders
 "Derived, not predicted", contains no percentage or progress bar, shows the
 glioma premise and the WHO edition, renders for both grade groups, and
 disappears entirely when the study was never graded or when the backend sent a
-block claiming to be a prediction.
+block claiming to be a prediction. A further group covers the contradicted
+premise: the cohort caution appears above the grade, the grade and probability
+are unchanged, the malignancy renders as "Not stated" with no call, and the
+word *Malignant* appears **nowhere** on the panel.
 
 `frontend/src/components/results/WhoGradePanel.real.test.tsx` — the same
 assertions against the verbatim payload the production API returns, which was
