@@ -15,10 +15,15 @@ from app.core.constants import ErrorCode
 from app.core.errors import AppError
 from app.db.models import JobRecord, ResultRecord
 from app.inference.base import InferenceResult
+from app.inference.classification.domain import BRATS_INPUT_DOMAIN, tumour_type_call
 from app.inference.grade.malignancy import malignancy_for_group, premise_for_type
 from app.services.provenance import assess_provenance, sha256_file
 from app.storage.filesystem import CaseStorage
-from app.schemas.classification import ClassificationInfo, UnsupportedTask
+from app.schemas.classification import (
+    ClassificationInfo,
+    TumourTypeCall,
+    UnsupportedTask,
+)
 from app.schemas.grade import (
     WhoGradeCohortPremise,
     WhoGradeInfo,
@@ -57,7 +62,11 @@ def _unsupported_tasks() -> tuple[UnsupportedTask, UnsupportedTask]:
     )
 
 
-def build_classification_info(raw: object) -> ClassificationInfo:
+def build_classification_info(
+    raw: object,
+    *,
+    input_domain: str = BRATS_INPUT_DOMAIN,
+) -> ClassificationInfo:
     """Parse the stored classification block into its API shape.
 
     Defensive by design, because this reads a JSON blob written by an earlier
@@ -117,12 +126,25 @@ def build_classification_info(raw: object) -> ClassificationInfo:
             benign_malignant=benign_malignant,
             message="The stored classification is marked complete but carries no prediction.",
         )
+
+    # Decided on READ, not read from the blob, for the same reason the
+    # malignancy statement is: it is a function of the upload contract and of
+    # the checkpoint's training domain, neither of which is a property of this
+    # case. Deciding it here means every result already stored gains it
+    # without re-running inference, and means a stored blob cannot carry an
+    # asserted tumour type that the current domain rules would withhold.
+    if info.status == "completed":
+        info.call = TumourTypeCall.model_validate(
+            tumour_type_call(raw.get("prediction"), input_domain=input_domain)
+        )
     return info
 
 
 def build_who_grade_info(
     raw: object,
     classification: object = None,
+    *,
+    input_domain: str = BRATS_INPUT_DOMAIN,
 ) -> WhoGradeInfo:
     """Parse the stored WHO-grade block into its API shape.
 
@@ -151,10 +173,23 @@ def build_who_grade_info(
     # Read the tumour type defensively: a malformed classification block must
     # never stop a grade rendering, so anything unexpected becomes "unknown"
     # and the premise is simply unchecked.
+    #
+    # A WITHHELD tumour type is not read at all. The classifier is out of
+    # domain on every study this application accepts and was right on six of
+    # ten BraTS cases of known glioma, so letting it caution the grade points
+    # the asymmetry the wrong way: the grade model is the in-domain one here,
+    # and a caution driven by the weaker signal tells a reader to distrust the
+    # better-supported claim. The grade's cohort limit is stated
+    # unconditionally instead, which also covers the case this never could —
+    # a genuine non-glioma that the classifier failed to flag.
     tumour_type, tumour_label = None, None
     if isinstance(classification, dict) and classification.get("status") == "completed":
         prediction = classification.get("prediction")
-        if isinstance(prediction, dict):
+        asserted = (
+            tumour_type_call(prediction, input_domain=input_domain).get("status")
+            == "asserted"
+        )
+        if isinstance(prediction, dict) and asserted:
             tumour_type = prediction.get("class_key")
             tumour_label = prediction.get("label")
     premise = premise_for_type(tumour_type, tumour_label)

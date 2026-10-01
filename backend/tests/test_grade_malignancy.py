@@ -19,6 +19,7 @@ from app.inference.grade.malignancy import (
     malignancy_for_group,
     premise_for_type,
 )
+from app.inference.classification.domain import CLINICAL_INPUT_DOMAIN
 from app.schemas.grade import WhoGradeMalignancy
 from app.services.result_service import build_who_grade_info
 
@@ -28,6 +29,14 @@ COMPLETED_GRADE_4 = {
     "classification": "WHO CNS Grade 4",
     "probability_grade_4": 0.518,
     "probability_grade_2_3": 0.482,
+}
+
+COMPLETED_GRADE_2_3 = {
+    "status": "completed",
+    "grade_group": "2-3",
+    "classification": "WHO CNS Grade 2-3",
+    "probability_grade_4": 0.118,
+    "probability_grade_2_3": 0.882,
 }
 
 
@@ -285,46 +294,95 @@ def _classification(class_key: str, label: str) -> dict:
     }
 
 
+def _in_domain(raw: dict, classification: dict):
+    """Grade a study as if it had arrived through an in-domain upload path.
+
+    ``build_who_grade_info`` reads the tumour type only when the call is
+    asserted, and no upload this application accepts produces that. Passing
+    the clinical domain explicitly keeps the premise logic under test instead
+    of letting it become unreachable code that quietly rots.
+    """
+    return build_who_grade_info(
+        raw, classification, input_domain=CLINICAL_INPUT_DOMAIN
+    )
+
+
 @pytest.mark.parametrize(
     "class_key, label", [("meningioma", "Meningioma"), ("pituitary", "Pituitary")]
 )
-def test_a_non_glioma_type_withholds_malignancy_but_leaves_the_grade_intact(
+def test_an_out_of_domain_type_no_longer_touches_the_grade_or_the_malignancy(
     class_key, label
 ):
-    """The premise qualifies the grade; it never edits it.
+    """The tumour-type classifier may not qualify the grade on BraTS input.
 
-    This is the failure the feature was built to prevent: the grade model has
-    no tumour-type gate, so on a meningioma it still emits a grade group and
-    the derivation used to print "Malignant" on a tumour that is roughly four
-    in five likely benign.
+    This inverts what this file asserted before, on evidence. The grade model
+    is the in-domain one for every study this application accepts; the type
+    classifier is not, and was right on six of ten BraTS cases of known
+    glioma. Letting the weaker signal withhold the better-supported one told
+    a reader to distrust the wrong half of the page.
+
+    The protection the old behaviour provided has not been dropped, it has
+    been moved somewhere it always applies: the grade panel states its cohort
+    unconditionally, which also covers a genuine non-glioma the classifier
+    failed to flag — the case a classifier-driven caution could never catch.
     """
     info = build_who_grade_info(COMPLETED_GRADE_4, _classification(class_key, label))
 
-    assert info.malignancy.status == "withheld"
-    assert info.malignancy.call is None
-    # Untouched.
+    assert info.cohort_premise.status == "unknown"
+    assert info.malignancy.status == "derived"
+    assert info.warnings == []
+    # Untouched, as always.
     assert info.grade_group == "4"
     assert info.probability_grade_4 == pytest.approx(0.518)
     assert info.status == "completed"
 
 
-def test_a_contradicted_premise_also_cautions_the_grade():
-    info = build_who_grade_info(
-        COMPLETED_GRADE_4, _classification("meningioma", "Meningioma")
-    )
+def test_the_premise_still_withholds_when_a_type_is_actually_asserted():
+    """The withholding machinery is intact for an in-domain upload path.
+
+    Scoped out of today's behaviour by the domain gate, not deleted: if a
+    clinical (non-BraTS) upload path is ever added, a meningioma prediction
+    must still suppress the malignancy statement.
+    """
+    info = _in_domain(COMPLETED_GRADE_4, _classification("meningioma", "Meningioma"))
 
     assert info.cohort_premise.status == "contradicted"
+    assert info.malignancy.status == "withheld"
+    assert info.malignancy.call is None
     assert any("not a diffuse glioma" in w for w in info.warnings)
     assert any("outside the cohort" in w for w in info.warnings)
+    assert info.grade_group == "4"
 
 
 def test_a_glioma_type_derives_the_malignancy_as_before():
     info = build_who_grade_info(COMPLETED_GRADE_4, _classification("glioma", "Glioma"))
 
-    assert info.cohort_premise.status == "supported"
+    # Out of domain, so the agreement is not read as agreement.
+    assert info.cohort_premise.status == "unknown"
     assert info.malignancy.status == "derived"
     assert info.malignancy.call == "malignant"
     assert info.warnings == []
+
+
+def test_no_tumour_type_can_manufacture_a_malignancy_call():
+    """The asymmetry, restated for the domain gate.
+
+    Whatever the type classifier says, and whatever domain it says it in, it
+    may only ever remove a claim. Nothing it returns may add or upgrade one.
+    """
+    for class_key, label in [
+        ("glioma", "Glioma"),
+        ("meningioma", "Meningioma"),
+        ("pituitary", "Pituitary"),
+    ]:
+        block = _classification(class_key, label)
+        for info in (
+            build_who_grade_info(COMPLETED_GRADE_2_3, block),
+            _in_domain(COMPLETED_GRADE_2_3, block),
+        ):
+            assert info.malignancy.call in (None, "malignant")
+            assert info.grade_group == "2-3"
+            assert info.probability_grade_4 == pytest.approx(0.118)
 
 
 def test_no_classification_leaves_the_premise_unknown_and_the_behaviour_unchanged():
