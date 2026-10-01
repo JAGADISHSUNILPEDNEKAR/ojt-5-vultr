@@ -1,6 +1,11 @@
 import { AlertTriangle, Activity, Info, MinusCircle, ShieldAlert } from "lucide-react";
 
-import type { WhoGradeInfo, WhoGradeStatus } from "../../types/api";
+import type {
+  WhoGradeInfo,
+  WhoGradeMalignancy,
+  WhoGradeProvenance,
+  WhoGradeStatus,
+} from "../../types/api";
 
 const DEFAULT_DISCLAIMER =
   "Research decision-support output — not a clinical diagnosis. This is a " +
@@ -22,6 +27,39 @@ const SEPARATE_MODEL_NOTE =
   "has no grade labels in its training data. This grade is not derived from " +
   "the tumour type, the tumour volume, or the segmentation labels.";
 
+/**
+ * Accept a malignancy block only in the exact shape the backend promises.
+ *
+ * The defensiveness is the point. This block says "malignant" on a patient's
+ * result, so anything the server did not clearly state is dropped rather than
+ * guessed at: a `call` that is not literally `"malignant"`, an `is_prediction`
+ * that is not literally `false`, or a `status` outside the two known values
+ * all collapse to `null`, and the panel then renders nothing instead of a
+ * half-understood statement.
+ */
+function normalizeMalignancy(
+  raw?: WhoGradeMalignancy | null,
+): WhoGradeMalignancy | null {
+  if (!raw || (raw.status !== "derived" && raw.status !== "not_derivable")) {
+    return null;
+  }
+  // A derived block that lost its call, or that arrives claiming to be a
+  // prediction, is not the thing this component knows how to render.
+  if (raw.status === "derived" && (raw.call !== "malignant" || raw.is_prediction !== false)) {
+    return null;
+  }
+  return {
+    status: raw.status,
+    call: raw.status === "derived" ? "malignant" : null,
+    is_prediction: false,
+    derived_from: raw.derived_from ?? null,
+    basis: raw.basis ?? null,
+    derivation: raw.derivation ?? null,
+    reason: raw.reason ?? null,
+    limitations: Array.isArray(raw.limitations) ? raw.limitations : [],
+  };
+}
+
 export function normalizeWhoGrade(raw?: WhoGradeInfo | null): WhoGradeInfo {
   const empty: WhoGradeInfo = {
     status: "not_available",
@@ -31,6 +69,7 @@ export function normalizeWhoGrade(raw?: WhoGradeInfo | null): WhoGradeInfo {
     probability_grade_4: null,
     probability_grade_2_3: null,
     threshold: null,
+    malignancy: null,
     provenance: null,
     per_slice: null,
     message: NOT_AVAILABLE_MESSAGE,
@@ -66,6 +105,7 @@ export function normalizeWhoGrade(raw?: WhoGradeInfo | null): WhoGradeInfo {
         (status === "completed"
           ? "The WHO-grade record for this result is incomplete."
           : empty.message),
+      malignancy: normalizeMalignancy(raw.malignancy),
       disclaimer: raw.disclaimer || DEFAULT_DISCLAIMER,
       limitations: Array.isArray(raw.limitations) ? raw.limitations : [],
       warnings: Array.isArray(raw.warnings) ? raw.warnings : [],
@@ -85,6 +125,7 @@ export function normalizeWhoGrade(raw?: WhoGradeInfo | null): WhoGradeInfo {
         ? raw.probability_grade_2_3
         : 1 - probability4,
     threshold: typeof raw.threshold === "number" ? raw.threshold : null,
+    malignancy: normalizeMalignancy(raw.malignancy),
     provenance: raw.provenance ?? null,
     per_slice: raw.per_slice ?? null,
     message: raw.message ?? null,
@@ -261,6 +302,14 @@ function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
         )}
       </div>
 
+      {provenance?.grade_2_3_separation && (
+        <SeparationFinding separation={provenance.grade_2_3_separation} />
+      )}
+
+      {grade.malignancy?.status === "derived" && (
+        <MalignancyBlock malignancy={grade.malignancy} />
+      )}
+
       <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-ink-600">
         {SEPARATE_MODEL_NOTE}
       </p>
@@ -278,6 +327,162 @@ function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
             ))}
           </ul>
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Why grade 2 and grade 3 are reported as one group.
+ *
+ * The panel used to assert this ("the model was trained on the two as a single
+ * class"). That was true and unevidenced, and it invited the obvious question:
+ * is the grouping a limit of the model, or only of the small test split it was
+ * scored on? Phase 25 answered it out-of-fold on 80 lower-grade development
+ * patients — ten times the test split's 19 — and the answer is that the model
+ * cannot make the distinction at all.
+ *
+ * Three rules here:
+ *
+ * 1. **The number and its interval render together.** An AUC of 0.489 means
+ *    nothing without [0.363, 0.629] beside it; it is the interval containing
+ *    0.5 that makes this a null result rather than a weak one.
+ * 2. **It is labelled exploratory**, because it is — the measurement never
+ *    touched the frozen test split and was never eligible to be a released
+ *    claim.
+ * 3. **It is framed as a model limitation**, not as a feature. This block
+ *    exists to tell a reader what the grade group does NOT contain.
+ */
+function SeparationFinding({
+  separation,
+}: {
+  separation: NonNullable<WhoGradeProvenance["grade_2_3_separation"]>;
+}) {
+  const auc = separation.auc_2_vs_3;
+  const interval = separation.ci_95;
+  const hasMeasurement =
+    typeof auc === "number" &&
+    Number.isFinite(auc) &&
+    Array.isArray(interval) &&
+    interval.length === 2;
+
+  return (
+    <div
+      className="space-y-2 rounded-lg border border-slate-200 bg-paper-50 p-4"
+      data-testid="who-grade-separation"
+      data-separation-verdict={separation.verdict ?? ""}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-medium text-ink-500">
+          Why grade 2 and grade 3 are one group
+        </h3>
+        <span className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink-600">
+          Exploratory
+        </span>
+      </div>
+
+      {separation.summary && (
+        <p className="text-sm leading-relaxed text-ink-700">{separation.summary}</p>
+      )}
+
+      {hasMeasurement && (
+        <dl
+          className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2"
+          data-testid="who-grade-separation-measurement"
+        >
+          <div className="flex justify-between gap-4 sm:block">
+            <dt className="text-ink-500">Grade 2 vs grade 3, ROC-AUC</dt>
+            <dd className="tabular-nums text-ink-900">
+              {auc.toFixed(3)}{" "}
+              <span className="text-ink-500">
+                (95% CI {interval[0].toFixed(3)}–{interval[1].toFixed(3)})
+              </span>
+            </dd>
+          </div>
+          <div className="flex justify-between gap-4 sm:block">
+            <dt className="text-ink-500">Measured on</dt>
+            <dd className="tabular-nums text-ink-900">
+              {separation.n_patients ?? "—"} lower-grade patients
+              {typeof separation.n_grade_2 === "number" &&
+              typeof separation.n_grade_3 === "number"
+                ? ` (${separation.n_grade_2} grade 2, ${separation.n_grade_3} grade 3)`
+                : ""}
+            </dd>
+          </div>
+        </dl>
+      )}
+
+      {/*
+        Read from the verdict rather than hardcoded. The current measurement is
+        a null result, but a component that states "the interval contains
+        chance" unconditionally would keep saying so after a future run that
+        found something — the one way this block could become a lie.
+      */}
+      <p className="text-xs leading-relaxed text-ink-500">
+        {hasMeasurement && "0.5 is chance. "}
+        {separation.verdict === "no_separation"
+          ? "The interval contains it, so the distinction is not recoverable from this input."
+          : "This finding is exploratory and does not change what the model reports: the grade group remains binary."}
+        {separation.evaluation ? ` ${separation.evaluation}.` : ""}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Benign / malignant, rendered as a derivation rather than a result.
+ *
+ * Four rules, all of them integrity rules rather than styling:
+ *
+ * 1. **No number.** There is no percentage, bar, or confidence anywhere in
+ *    this block, because the statement is a definition applied to the grade
+ *    group and not a model output. The API carries no number to render even
+ *    if someone wanted one.
+ * 2. **"Derived" is in the heading badge**, not in a tooltip. A reader who
+ *    looks only at the large text should still see that this was not
+ *    predicted.
+ * 3. **The premise is shown, not hidden.** The statement holds only if the
+ *    tumour is a diffuse glioma, which this system cannot establish, so that
+ *    condition renders in the block itself rather than in a limitations list
+ *    further down the page.
+ * 4. **It sits below the grade**, visually quieter than it, because it is a
+ *    consequence of the grade and carries no information the grade did not
+ *    already carry.
+ */
+function MalignancyBlock({ malignancy }: { malignancy: WhoGradeMalignancy }) {
+  const premise = malignancy.limitations[0] ?? null;
+
+  return (
+    <div
+      className="space-y-2 rounded-lg border border-slate-200 bg-paper-50 p-4"
+      data-testid="who-grade-malignancy"
+      data-malignancy-call={malignancy.call ?? ""}
+      data-malignancy-is-prediction="false"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-medium text-ink-500">Benign / malignant</h3>
+        <span className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink-600">
+          Derived, not predicted
+        </span>
+      </div>
+
+      <p className="font-display text-xl text-ink-950" data-testid="who-grade-malignancy-call">
+        Malignant
+      </p>
+
+      {malignancy.derivation && (
+        <p className="text-sm leading-relaxed text-ink-700">{malignancy.derivation}</p>
+      )}
+
+      {premise && (
+        <p className="flex items-start gap-2 text-xs leading-relaxed text-ink-600">
+          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-400" aria-hidden />
+          <span>{premise}</span>
+        </p>
+      )}
+
+      {malignancy.basis && (
+        <p className="text-xs leading-relaxed text-ink-500">Basis: {malignancy.basis}</p>
       )}
     </div>
   );
