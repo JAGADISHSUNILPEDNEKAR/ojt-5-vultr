@@ -17,6 +17,7 @@ from app.inference.grade.malignancy import (
     MALIGNANT,
     derive_malignancy,
     malignancy_for_group,
+    premise_for_type,
 )
 from app.schemas.grade import WhoGradeMalignancy
 from app.services.result_service import build_who_grade_info
@@ -125,18 +126,53 @@ def test_the_premise_travels_with_every_derivation_and_is_stated_first():
         assert limitations == list(LIMITATIONS)
 
 
-def test_it_does_not_consult_the_tumour_type_classifier():
-    """The refused mapping stays refused.
+@pytest.mark.parametrize("tumour_type", ["glioma", "meningioma", "pituitary", None, "bogus"])
+@pytest.mark.parametrize("group", ["4", "2-3", None])
+def test_the_tumour_type_can_only_ever_suppress_a_call_never_create_one(tumour_type, group):
+    """The refused mapping stays refused, stated as the property that matters.
 
-    ``derive_malignancy`` takes the grade payload alone. If it ever grew a
-    tumour-type argument, that would be the meningioma-is-benign mapping
-    `grade_task_definition.md` §2.3 rules out, and this signature test is what
-    would fail first.
+    This used to be a signature test asserting the derivation never saw the
+    tumour type at all. It now does see it — but only to WITHHOLD. The rule
+    worth protecting was never "don't look at the type", it was "the type must
+    not manufacture a malignancy", and that is what is checked here across
+    every combination: whatever the type is, the resulting call is either the
+    one the grade alone would give, or nothing.
+
+    `grade_task_definition.md` §9.2 rules out chaining the classifier to GATE a
+    prediction because it compounds two unmeasured error rates. Suppression
+    carries the opposite risk: a type error costs a caveat, never a claim.
     """
-    import inspect
+    without_type = malignancy_for_group(group)["call"]
+    with_type = malignancy_for_group(
+        group, premise_for_type(tumour_type, tumour_type)
+    )["call"]
 
-    parameters = list(inspect.signature(derive_malignancy).parameters)
-    assert parameters == ["grade"]
+    assert with_type in (without_type, None)
+    assert with_type != "benign"
+
+
+def test_a_non_glioma_prediction_withholds_the_malignancy_statement():
+    for tumour_type in ("meningioma", "pituitary"):
+        result = malignancy_for_group("4", premise_for_type(tumour_type, tumour_type))
+
+        assert result["status"] == "withheld"
+        assert result["call"] is None
+        assert result["contradicted_by"]["value"] == tumour_type
+        # The absence of a claim, not a finding of benignity.
+        assert "not a finding that the tumour is benign" in result["reason"]
+
+
+def test_a_glioma_prediction_does_not_by_itself_verify_the_premise():
+    """Agreement between two models is not verification, and the payload says so."""
+    premise = premise_for_type("glioma", "Glioma")
+
+    assert premise["status"] == "supported"
+    assert "not verification" in premise["message"]
+
+
+def test_an_absent_or_unrecognised_type_leaves_the_premise_unchecked():
+    for value in (None, "", "bogus", 7):
+        assert premise_for_type(value)["status"] == "unknown"
 
 
 def test_the_edition_is_named_so_the_definition_can_be_checked():
@@ -237,3 +273,87 @@ def test_result_service_does_not_fabricate_a_completed_status_literal():
         "result_service.py contains a literal completed-status dict; pass the "
         "grade group to malignancy_for_group() instead of building a payload"
     )
+
+
+# ── The cohort premise, through the result service ──────────────────────────
+
+
+def _classification(class_key: str, label: str) -> dict:
+    return {
+        "status": "completed",
+        "prediction": {"class_key": class_key, "label": label, "confidence": 0.93},
+    }
+
+
+@pytest.mark.parametrize(
+    "class_key, label", [("meningioma", "Meningioma"), ("pituitary", "Pituitary")]
+)
+def test_a_non_glioma_type_withholds_malignancy_but_leaves_the_grade_intact(
+    class_key, label
+):
+    """The premise qualifies the grade; it never edits it.
+
+    This is the failure the feature was built to prevent: the grade model has
+    no tumour-type gate, so on a meningioma it still emits a grade group and
+    the derivation used to print "Malignant" on a tumour that is roughly four
+    in five likely benign.
+    """
+    info = build_who_grade_info(COMPLETED_GRADE_4, _classification(class_key, label))
+
+    assert info.malignancy.status == "withheld"
+    assert info.malignancy.call is None
+    # Untouched.
+    assert info.grade_group == "4"
+    assert info.probability_grade_4 == pytest.approx(0.518)
+    assert info.status == "completed"
+
+
+def test_a_contradicted_premise_also_cautions_the_grade():
+    info = build_who_grade_info(
+        COMPLETED_GRADE_4, _classification("meningioma", "Meningioma")
+    )
+
+    assert info.cohort_premise.status == "contradicted"
+    assert any("not a diffuse glioma" in w for w in info.warnings)
+    assert any("outside the cohort" in w for w in info.warnings)
+
+
+def test_a_glioma_type_derives_the_malignancy_as_before():
+    info = build_who_grade_info(COMPLETED_GRADE_4, _classification("glioma", "Glioma"))
+
+    assert info.cohort_premise.status == "supported"
+    assert info.malignancy.status == "derived"
+    assert info.malignancy.call == "malignant"
+    assert info.warnings == []
+
+
+def test_no_classification_leaves_the_premise_unknown_and_the_behaviour_unchanged():
+    """A result with no tumour type must behave exactly as it did before this
+    feature existed, so adding the check cannot regress an older record."""
+    info = build_who_grade_info(COMPLETED_GRADE_4, None)
+
+    assert info.cohort_premise.status == "unknown"
+    assert info.malignancy.status == "derived"
+    assert info.warnings == []
+
+
+@pytest.mark.parametrize(
+    "classification",
+    [
+        {},
+        {"status": "not_available"},
+        {"status": "completed"},
+        {"status": "completed", "prediction": None},
+        {"status": "completed", "prediction": "glioma"},
+        "glioma",
+        42,
+    ],
+)
+def test_a_malformed_classification_block_never_breaks_the_grade(classification):
+    """A bad tumour-type block leaves the premise unchecked rather than
+    failing the grade, which must render regardless."""
+    info = build_who_grade_info(COMPLETED_GRADE_4, classification)
+
+    assert info.status == "completed"
+    assert info.grade_group == "4"
+    assert info.cohort_premise.status == "unknown"
