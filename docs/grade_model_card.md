@@ -12,6 +12,13 @@
 > **The task is WHO grade prediction (WHO CNS 2021 grade 4 vs grade 2–3).**
 > It is **not** HGG/LGG classification, **not** cancer staging, **not** a
 > benign/malignant call, and **not** a diagnosis.
+>
+> That third exclusion is about the *task*, and it still holds: no model here
+> is trained to predict malignancy, and none could be — neither dataset
+> carries the label. The result page does show a benign/malignant line, which
+> is the WHO CNS 2021 definition applied to the predicted grade group rather
+> than a prediction, carrying no probability of its own. See
+> [`grade_benign_malignant.md`](grade_benign_malignant.md).
 
 ---
 

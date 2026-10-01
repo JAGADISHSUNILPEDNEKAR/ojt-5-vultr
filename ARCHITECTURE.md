@@ -134,6 +134,32 @@ reported on every result as an explicit `not_implemented` status with a
 reason, never as an absent field. See
 [docs/Classification_Feature.md](docs/Classification_Feature.md).
 
+Both tasks do appear elsewhere in the result, from a different source, and the
+`not_implemented` reasons name that source so the two statements do not read
+as a contradiction. The **WHO CNS grade** comes from the separate grade
+ensemble below. **Benign/malignant** comes from no model at all: it is the
+WHO CNS 2021 definition applied to the predicted grade group — every diffuse
+glioma of grade 2 and above is malignant — carrying no probability, an
+`is_prediction: false` the client reads structurally, and the premise it rests
+on (that the tumour is a diffuse glioma, which this system cannot establish).
+Neither dataset in this repository carries a malignancy label, so a trained
+malignancy classifier was never an option; see
+[docs/grade_benign_malignant.md](docs/grade_benign_malignant.md) for the three
+implementations that were rejected.
+
+The grade output is a **group** — `"4"` or `"2-3"` — and the schema admits no
+other value, so no client can split a distinction the model cannot make. That
+grouping began as a limit of the frozen test split (8 grade-3 patients cannot
+measure a grade-3 recall) and is now also a measured property of the model:
+Phase 25 trained a 3-class head on the same ROI and it separated grade 2 from
+grade 3 at **AUC 0.489, 95 % CI [0.363, 0.629]** out-of-fold on 80 lower-grade
+development patients, identifying **none of the 35 grade-3 patients**. Under
+the decision rule fixed before that run, the 3-class block is not shipped and
+no 3-class checkpoint exists here; the finding itself is served on every grade
+provenance and rendered in the panel, so the grouping is explained with
+evidence rather than asserted. See
+[docs/grade_3class_exploratory_results.md](docs/grade_3class_exploratory_results.md).
+
 There is deliberately **no mock classifier**. A synthetic segmentation is a
 visibly geometric mask; a synthetic "Glioma — 94%" is indistinguishable from a
 real prediction on screen. The only two states are "a trained model classified
