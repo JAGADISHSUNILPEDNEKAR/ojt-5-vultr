@@ -19,6 +19,15 @@ class HealthResponse(BaseModel):
             "segmentation is unaffected by it."
         ),
     )
+    who_grade_loaded: bool = Field(
+        default=False,
+        description=(
+            "True only when all three frozen WHO CNS grade checkpoints have "
+            "been hash-verified and loaded. False is a normal state: the "
+            "grade model is additive and both other pipelines are unaffected "
+            "by it. A partial ensemble is never reported as loaded."
+        ),
+    )
 
 
 class ModelInfoResponse(BaseModel):
@@ -53,5 +62,15 @@ class ModelInfoResponse(BaseModel):
             "The tumour-type classifier registered on this server: its task, "
             "class labels, checkpoint provenance and held-out test metrics. "
             "Reports model_loaded=false when no classifier is registered."
+        ),
+    )
+    who_grade: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "The WHO CNS grade ensemble registered on this server: its "
+            "binary grade-4 vs grade-2-3 task, the locked ROI / epoch / seeds "
+            "/ threshold, checkpoint ids, limitations and held-out test "
+            "metrics. Reports model_loaded=false when no grade model is "
+            "registered."
         ),
     )
