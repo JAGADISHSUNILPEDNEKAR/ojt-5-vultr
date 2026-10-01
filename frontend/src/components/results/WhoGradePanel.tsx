@@ -40,7 +40,8 @@ const SEPARATE_MODEL_NOTE =
 function normalizeMalignancy(
   raw?: WhoGradeMalignancy | null,
 ): WhoGradeMalignancy | null {
-  if (!raw || (raw.status !== "derived" && raw.status !== "not_derivable")) {
+  const known = ["derived", "not_derivable", "withheld"];
+  if (!raw || !known.includes(raw.status)) {
     return null;
   }
   // A derived block that lost its call, or that arrives claiming to be a
@@ -53,6 +54,7 @@ function normalizeMalignancy(
     call: raw.status === "derived" ? "malignant" : null,
     is_prediction: false,
     derived_from: raw.derived_from ?? null,
+    contradicted_by: raw.contradicted_by ?? null,
     basis: raw.basis ?? null,
     derivation: raw.derivation ?? null,
     reason: raw.reason ?? null,
@@ -70,6 +72,7 @@ export function normalizeWhoGrade(raw?: WhoGradeInfo | null): WhoGradeInfo {
     probability_grade_2_3: null,
     threshold: null,
     malignancy: null,
+    cohort_premise: null,
     provenance: null,
     per_slice: null,
     message: NOT_AVAILABLE_MESSAGE,
@@ -106,6 +109,7 @@ export function normalizeWhoGrade(raw?: WhoGradeInfo | null): WhoGradeInfo {
           ? "The WHO-grade record for this result is incomplete."
           : empty.message),
       malignancy: normalizeMalignancy(raw.malignancy),
+      cohort_premise: raw.cohort_premise ?? null,
       disclaimer: raw.disclaimer || DEFAULT_DISCLAIMER,
       limitations: Array.isArray(raw.limitations) ? raw.limitations : [],
       warnings: Array.isArray(raw.warnings) ? raw.warnings : [],
@@ -126,6 +130,7 @@ export function normalizeWhoGrade(raw?: WhoGradeInfo | null): WhoGradeInfo {
         : 1 - probability4,
     threshold: typeof raw.threshold === "number" ? raw.threshold : null,
     malignancy: normalizeMalignancy(raw.malignancy),
+    cohort_premise: raw.cohort_premise ?? null,
     provenance: raw.provenance ?? null,
     per_slice: raw.per_slice ?? null,
     message: raw.message ?? null,
@@ -216,11 +221,21 @@ function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
   const probability23 = grade.probability_grade_2_3 ?? 1 - probability4;
   const isGrade4 = grade.grade_group === "4";
   const label = grade.classification ?? (isGrade4 ? "Grade 4" : "Grade 2–3");
-  const warnings = Array.isArray(grade.warnings) ? grade.warnings : [];
+  // The cohort message is carried in `warnings` too, so an API client that
+  // reads only that field still receives it. On screen it already has its own
+  // block above the grade, so it is dropped here rather than printed twice.
+  const premiseMessage = grade.cohort_premise?.message ?? null;
+  const warnings = (Array.isArray(grade.warnings) ? grade.warnings : []).filter(
+    (warning) => warning !== premiseMessage,
+  );
   const limitations = Array.isArray(grade.limitations) ? grade.limitations : [];
 
   return (
     <div className="space-y-5">
+      {grade.cohort_premise?.status === "contradicted" && (
+        <CohortCaution premise={grade.cohort_premise} />
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-lg border border-accent-700/30 bg-accent-700/5 p-5">
           <p className="text-sm font-medium text-ink-500">
@@ -306,7 +321,8 @@ function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
         <SeparationFinding separation={provenance.grade_2_3_separation} />
       )}
 
-      {grade.malignancy?.status === "derived" && (
+      {(grade.malignancy?.status === "derived" ||
+        grade.malignancy?.status === "withheld") && (
         <MalignancyBlock malignancy={grade.malignancy} />
       )}
 
@@ -328,6 +344,45 @@ function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
           </ul>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The grade is from outside the cohort the model was built on.
+ *
+ * The grade model has no tumour-type gate — it grades whatever it is given.
+ * Its cohort is adult diffuse glioma, so when the tumour-type classifier says
+ * meningioma or pituitary, the grade on screen is a number produced outside
+ * the population the model was developed and evaluated on.
+ *
+ * This renders ABOVE the grade rather than in the limitations list, because a
+ * reader who takes only the headline is exactly the reader who needs it. It
+ * does not alter the grade, the group or the probability: the model's output
+ * is shown unchanged, and this says how to read it.
+ */
+function CohortCaution({
+  premise,
+}: {
+  premise: NonNullable<WhoGradeInfo["cohort_premise"]>;
+}) {
+  return (
+    <div
+      className="flex items-start gap-3 rounded-lg border border-amber-400/40 bg-caution-50 p-4"
+      data-testid="who-grade-cohort-caution"
+      data-premise-status={premise.status}
+      data-premise-type={premise.tumour_type ?? ""}
+    >
+      <AlertTriangle
+        className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-700"
+        aria-hidden
+      />
+      <div className="space-y-1">
+        <p className="text-sm font-semibold text-caution-800">
+          Outside this model&apos;s cohort
+        </p>
+        <p className="text-sm leading-relaxed text-caution-800">{premise.message}</p>
+      </div>
     </div>
   );
 }
@@ -451,6 +506,36 @@ function SeparationFinding({
  */
 function MalignancyBlock({ malignancy }: { malignancy: WhoGradeMalignancy }) {
   const premise = malignancy.limitations[0] ?? null;
+
+  // Withheld is not a quieter "malignant" and not a finding of benignity: it
+  // is the absence of a claim, because the tumour-type prediction contradicts
+  // the premise the WHO definition rests on. It renders as its own state with
+  // no call, so there is no word on screen a reader could mistake for a result.
+  if (malignancy.status === "withheld") {
+    return (
+      <div
+        className="space-y-2 rounded-lg border border-slate-200 bg-paper-50 p-4"
+        data-testid="who-grade-malignancy"
+        data-malignancy-call=""
+        data-malignancy-status="withheld"
+        data-malignancy-is-prediction="false"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium text-ink-500">Benign / malignant</h3>
+          <span className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink-600">
+            Not stated
+          </span>
+        </div>
+        <p className="flex items-start gap-2 text-sm leading-relaxed text-ink-700">
+          <ShieldAlert
+            className="mt-0.5 h-4 w-4 flex-shrink-0 text-ink-400"
+            aria-hidden
+          />
+          <span>{malignancy.reason}</span>
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div
