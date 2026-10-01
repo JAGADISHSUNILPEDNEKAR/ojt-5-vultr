@@ -1,0 +1,215 @@
+{
+  "generated_utc": "2026-10-01T10:50:33.096265+00:00",
+  "phase": "25",
+  "experiment": "grade_3class_exploratory",
+  "stage": "cv",
+  "status": "EXPLORATORY \u2014 not a released claim, test split never opened",
+  "preregistration": "docs/grade_3class_exploratory_preregistration.md",
+  "commit": "4a23b4ada58c386805377daf294f000a2c4cf547",
+  "versions": {
+    "python": "3.14.4",
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "numpy": "2.5.3",
+    "torch": "2.14.0",
+    "sklearn": "1.9.1"
+  },
+  "device": "mps",
+  "seconds": 5172.3,
+  "data": {
+    "manifest_sha256": "5ca48a57c8247d7eecfba6ed5017dd8295055beae0a12050295a11b9a72c4096",
+    "cache_dir": "/Volumes/Extreme SSD/UCSF-PDGM/experiments/grade_resnet18_roi_v2/roi_cache/cf_1p75",
+    "context_factor": 1.75,
+    "splits": [
+      "train",
+      "val"
+    ],
+    "patients": 397,
+    "patients_by_grade": {
+      "2": 45,
+      "3": 35,
+      "4": 317
+    },
+    "slices": 7923,
+    "dropped_slices": [],
+    "test_split_opened": false
+  },
+  "design": {
+    "folds": 5,
+    "repeat_seeds": [
+      20240517,
+      20240518,
+      20240519
+    ],
+    "total_fits": 15,
+    "epoch_budget": 15,
+    "reported_epoch": 8,
+    "epoch_selection": "none; fixed at 8 before the first fit (\u00a74.1)",
+    "aggregation": "arithmetic mean of slice softmax vectors, then argmax (\u00a76)",
+    "primary_prediction": "mean of the three repeats' patient probability vectors (\u00a75)"
+  },
+  "no_information_floor": {
+    "rule": "always predict WHO CNS grade 4",
+    "accuracy": 0.7984886649874056,
+    "balanced_accuracy": 0.3333333333333333
+  },
+  "out_of_fold": {
+    "n_patients": 397,
+    "accuracy": 0.8236775818639799,
+    "accuracy_ci": [
+      0.7831395566235015,
+      0.8580116874521821
+    ],
+    "balanced_accuracy": 0.4201191728005608,
+    "macro_f1": 0.434264816204051,
+    "weighted_f1": 0.7750516816861646,
+    "macro_roc_auc_ovr": 0.835180241741451,
+    "per_grade": {
+      "2": {
+        "support": 45,
+        "predicted": 17,
+        "precision": 0.7058823529411765,
+        "precision_ci": [
+          0.4686688993346016,
+          0.8672001038970478
+        ],
+        "recall": 0.26666666666666666,
+        "recall_ci": [
+          0.1596490352106652,
+          0.4103883775313494
+        ],
+        "f1": 0.3870967741935484,
+        "roc_auc_ovr": 0.854040404040404
+      },
+      "3": {
+        "support": 35,
+        "predicted": 9,
+        "precision": 0.0,
+        "precision_ci": [
+          0.0,
+          0.2991450484195441
+        ],
+        "recall": 0.0,
+        "recall_ci": [
+          6.938893903907228e-18,
+          0.09890099232440402
+        ],
+        "f1": 0.0,
+        "roc_auc_ovr": 0.7524072612470403
+      },
+      "4": {
+        "support": 317,
+        "predicted": 371,
+        "precision": 0.8490566037735849,
+        "precision_ci": [
+          0.809062317910358,
+          0.8818964698791565
+        ],
+        "recall": 0.9936908517350158,
+        "recall_ci": [
+          0.9772916129416744,
+          0.9982680954279464
+        ],
+        "f1": 0.9156976744186046,
+        "roc_auc_ovr": 0.8990930599369085
+      }
+    },
+    "confusion_matrix": {
+      "order": [
+        "grade_2",
+        "grade_3",
+        "grade_4"
+      ],
+      "rows_are": "actual",
+      "columns_are": "predicted",
+      "matrix": [
+        [
+          12,
+          8,
+          25
+        ],
+        [
+          4,
+          0,
+          31
+        ],
+        [
+          1,
+          1,
+          315
+        ]
+      ]
+    },
+    "balanced_accuracy_ci": [
+      0.3777484398756239,
+      0.46349426807760136
+    ],
+    "macro_f1_ci": [
+      0.37647298026518655,
+      0.4859294122657104
+    ]
+  },
+  "auc_2_vs_3": {
+    "definition": "ROC-AUC of P(3)/(P(2)+P(3)) against the grade-2/grade-3 label, restricted to lower-grade patients",
+    "n_patients": 80,
+    "n_grade_2": 45,
+    "n_grade_3": 35,
+    "auc": 0.4888888888888889,
+    "ci_95": [
+      0.362609649122807,
+      0.629368127179187
+    ],
+    "bootstrap_resamples": 2000,
+    "bootstrap_seed": 20240517,
+    "degenerate_patients": 0,
+    "ci_excludes_chance": false,
+    "threshold": 0.7,
+    "verdict": "NO_SEPARATION",
+    "verdict_meaning": "the 95 % CI contains 0.5; the 3-class block is not shipped"
+  },
+  "collapsed_binary": {
+    "note": "out-of-fold, 397 development patients; NOT comparable to the Phase 24 held-out test figures, which describe a different cohort",
+    "balanced_accuracy": 0.6468454258675079,
+    "roc_auc": 0.8990930599369085,
+    "sensitivity_grade_4": 0.9936908517350158,
+    "sensitivity_ci": [
+      0.9772916129416744,
+      0.9982680954279464
+    ],
+    "specificity_grade_2_3": 0.3,
+    "specificity_ci": [
+      0.2106457126008134,
+      0.40768153921339734
+    ],
+    "n_grade_4": 317,
+    "n_grade_2_3": 80
+  },
+  "per_repeat": [
+    {
+      "seed": 20240517,
+      "balanced_accuracy": 0.4222689566538147,
+      "macro_f1": 0.43132378583883596,
+      "accuracy": 0.8136020151133502,
+      "macro_roc_auc_ovr": 0.829613794681679,
+      "auc_2_vs_3": 0.5015873015873016
+    },
+    {
+      "seed": 20240518,
+      "balanced_accuracy": 0.43283093819371415,
+      "macro_f1": 0.4473769957640925,
+      "accuracy": 0.8236775818639799,
+      "macro_roc_auc_ovr": 0.7904157267888596,
+      "auc_2_vs_3": 0.45904761904761904
+    },
+    {
+      "seed": 20240519,
+      "balanced_accuracy": 0.43810191444260843,
+      "macro_f1": 0.46289438836306845,
+      "accuracy": 0.8312342569269522,
+      "macro_roc_auc_ovr": 0.8059141634429859,
+      "auc_2_vs_3": 0.4863492063492063
+    }
+  ],
+  "post_hoc_sensitivity_curve": null,
+  "post_hoc_sensitivity_note": "recorded so a reader can see whether epoch 8 was lucky; it selects nothing and no number from it is the result (\u00a74.1)",
+  "folds_detail_note": "per-fold loss curves omitted here; they are in the experiment directory on the dataset volume"
+}
