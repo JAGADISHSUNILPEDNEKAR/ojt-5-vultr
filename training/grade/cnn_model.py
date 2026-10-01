@@ -132,6 +132,7 @@ def build_resnet18(
     in_channels: int = 4,
     pretrained: bool = True,
     trainable_scope: str = "all",
+    out_features: int = 1,
 ):
     """A ResNet-18 with a four-channel stem and a single-logit head.
 
@@ -139,6 +140,14 @@ def build_resnet18(
     weights cannot be fetched; whichever happened is recorded by
     :func:`describe_model`, so a run cannot silently claim ImageNet
     initialisation it did not get.
+
+    ``out_features`` defaults to 1 — the released binary grade head, which is
+    what every caller before Phase 25 wants and gets without passing anything.
+    Phase 25's exploratory 3-class experiment
+    (``docs/grade_3class_exploratory_preregistration.md`` §4) passes 3. Nothing
+    else about the network changes with it, which is the point: a difference in
+    outcome between the two is attributable to the task rather than to the
+    architecture.
     """
     import torch
     import torchvision
@@ -165,7 +174,9 @@ def build_resnet18(
     with torch.no_grad():
         model.conv1.weight.copy_(adapted)
 
-    model.fc = torch.nn.Linear(model.fc.in_features, 1)
+    if out_features < 1:
+        raise ModelError(f"out_features must be >= 1; got {out_features}")
+    model.fc = torch.nn.Linear(model.fc.in_features, out_features)
 
     prefixes = TRAINABLE_SCOPES[trainable_scope]
     if prefixes is not None:
@@ -188,7 +199,11 @@ def describe_model(model, *, pretrained: bool, trainable_scope: str) -> dict:
         "imagenet_initialised": bool(pretrained),
         "in_channels": model.conv1.in_channels,
         "input_channel_order": ["t1c", "flair", "t2", "mask"],
-        "head": "Linear(512, 1) -> BCEWithLogitsLoss -> sigmoid",
+        "head": (
+            "Linear(512, 1) -> BCEWithLogitsLoss -> sigmoid"
+            if model.fc.out_features == 1
+            else f"Linear(512, {model.fc.out_features}) -> CrossEntropyLoss -> softmax"
+        ),
         "trainable_scope": trainable_scope,
         "parameters_total": int(total),
         "parameters_trainable": int(trainable),
@@ -219,7 +234,18 @@ def save_checkpoint(model, path: pathlib.Path, payload: dict) -> dict:
             "architecture": "resnet18",
             "in_channels": model.conv1.in_channels,
             "input_channel_order": ["t1c", "flair", "t2", "mask"],
-            "output": "single logit for P(WHO CNS 2021 grade 4)",
+            # Recorded so :func:`load_checkpoint` rebuilds the head it was
+            # written from. A checkpoint predating Phase 25 carries no such key
+            # and is read back as the single-logit head it is.
+            "out_features": int(model.fc.out_features),
+            "output": (
+                "single logit for P(WHO CNS 2021 grade 4)"
+                if model.fc.out_features == 1
+                else (
+                    f"{model.fc.out_features} logits -> softmax over WHO CNS "
+                    "2021 grades [2, 3, 4]"
+                )
+            ),
             "mask_semantics": "binary whole tumour, segmentation > 0",
             "not_an_input": [
                 "has_enhancing",
@@ -255,6 +281,7 @@ def load_checkpoint(path: pathlib.Path, *, map_location="cpu"):
         in_channels=int(contract["in_channels"]),
         pretrained=False,
         trainable_scope=contract.get("trainable_scope", "all"),
+        out_features=int(contract.get("out_features", 1)),
     )
     model.load_state_dict(record["state_dict"], strict=True)
     model.eval()

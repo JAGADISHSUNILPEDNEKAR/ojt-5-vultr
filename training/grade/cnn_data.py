@@ -270,7 +270,12 @@ def load_split(records: list[dict]) -> dict:
 # --------------------------------------------------------------------------
 
 
-def channel_statistics(stacks: dict, records: list[dict]) -> dict:
+def channel_statistics(
+    stacks: dict,
+    records: list[dict],
+    *,
+    allowed_splits: tuple[str, ...] = ("train",),
+) -> dict:
     """Per-channel mean and standard deviation over **training** slices only.
 
     Guarded rather than trusted: the function refuses a record list containing
@@ -278,11 +283,26 @@ def channel_statistics(stacks: dict, records: list[dict]) -> dict:
     by a caller mistake. The mask channel is excluded on purpose — it is a
     label, not an intensity, and standardising it would give "no tumour here"
     a nonzero value.
+
+    ``allowed_splits`` defaults to train alone, so every caller written before
+    Phase 25 is guarded exactly as it was. Phase 25 widens it to ``("train",
+    "val")`` because its cohort *is* train+val
+    (``docs/grade_3class_exploratory_preregistration.md`` §3) and it re-fits
+    these statistics on each cross-validation fold's own training patients —
+    the same protection, enforced one level down. ``test`` is refused from
+    either direction: it is not a default, and a caller that named it would
+    have had to reach a frozen split that ``features.load_rows`` does not hand
+    out.
     """
-    offending = sorted({r["dataset_split"] for r in records} - {"train"})
+    if FORBIDDEN_SPLIT in allowed_splits:
+        raise CacheError(
+            f"channel statistics may never be fitted on the {FORBIDDEN_SPLIT!r} split"
+        )
+    offending = sorted({r["dataset_split"] for r in records} - set(allowed_splits))
     if offending:
         raise CacheError(
-            f"channel statistics must be fitted on train alone; got {offending} "
+            f"channel statistics must be fitted on "
+            f"{'+'.join(sorted(allowed_splits))} alone; got {offending} "
             "(pre-registration §7)"
         )
     totals = np.zeros(len(MRI_CHANNEL_INDICES), dtype=np.float64)
@@ -303,7 +323,10 @@ def channel_statistics(stacks: dict, records: list[dict]) -> dict:
     std = np.sqrt(variance)
     std[std < 1e-6] = 1.0
     return {
-        "fitted_on": "train",
+        # Derived, not asserted. For every caller before Phase 25 the record
+        # list is train-only and this is the literal "train" it always was;
+        # a Phase 25 fold says so instead of claiming something it is not.
+        "fitted_on": "+".join(sorted({r["dataset_split"] for r in records})),
         "n_train_patients": len(records),
         "n_pixels_per_channel": int(count),
         "channels": [MODEL_INPUT_CHANNELS[c] for c in MRI_CHANNEL_INDICES],
