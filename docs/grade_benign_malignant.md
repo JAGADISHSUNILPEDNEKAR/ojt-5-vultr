@@ -157,6 +157,21 @@ The grade, the group and the probability are **never** altered. The caution
 renders above them because a reader who takes only the headline is exactly the
 reader who needs it.
 
+> **Superseded for BraTS input, 2026-10-01.** `premise_for_type` is unchanged
+> and still correct, but it no longer fires on any real case: the result
+> service reads the tumour type only when that prediction is *asserted*, and
+> on the BraTS-format input this application accepts it never is (ARCHITECTURE
+> .md, *The tumour type is not asserted*). The reason is evidence —
+> hand-checked over ten studies of known glioma, the type classifier was right
+> six times, so letting it withhold the grade model's statement pointed the
+> asymmetry the wrong way: the grade model is the in-domain one here. The
+> table above describes what happens on an in-domain upload path, which is
+> reachable through `input_domain` and stays under test. On BraTS input the
+> premise is `unknown` and the malignancy derives as normal, with its
+> diffuse-glioma premise stated in `limitations` as always — and the grade
+> panel now carries its cohort limit **unconditionally**, which covers the
+> genuine non-glioma that a classifier-driven caution would have missed.
+
 ### 3.3 Why this is not the chaining §9.2 forbids
 
 `grade_task_definition.md` §9.2 rules out chaining the tumour-type classifier
