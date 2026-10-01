@@ -150,6 +150,20 @@ class Settings(BaseSettings):
     # off does NOT relax state_dict loading, which is always strict.
     classifier_strict_fingerprint: bool = True
 
+    # ── WHO CNS grade group (additive, third pipeline) ───────────────────────
+    # The frozen Phase 24 three-model ResNet-18 ensemble (ROI 1.75, epoch 8,
+    # seeds 20240517/18/19, threshold 0.5). All three checkpoints must be
+    # configured: a partial ensemble is a different model from the one that
+    # was frozen and evaluated, so the factory refuses to serve one.
+    #
+    # Leaving the paths unset gives an ordinary server whose results report
+    # who_grade "not_available". There is no mock and no synthetic fallback.
+    who_grade_enabled: bool = True
+    who_grade_checkpoint_20240517: str | None = None
+    who_grade_checkpoint_20240518: str | None = None
+    who_grade_checkpoint_20240519: str | None = None
+    who_grade_device: str = "auto"
+
     upload_dir: str = "./data/uploads"
     results_dir: str = "./data/results"
     temp_dir: str = "./data/tmp"
@@ -237,6 +251,26 @@ class Settings(BaseSettings):
         if self.frontend_origin and self.frontend_origin.strip().rstrip("/") not in origins:
             origins.append(self.frontend_origin.strip().rstrip("/"))
         return origins
+
+    @property
+    def who_grade_checkpoints(self) -> dict[int, str | None]:
+        """Configured checkpoint path per locked seed, keyed by the seed.
+
+        Returned for all three seeds whatever is set, so the factory reports
+        exactly which ones are missing rather than failing on the first.
+        """
+        return {
+            20240517: self.who_grade_checkpoint_20240517,
+            20240518: self.who_grade_checkpoint_20240518,
+            20240519: self.who_grade_checkpoint_20240519,
+        }
+
+    @property
+    def who_grade_registered(self) -> bool:
+        return self.who_grade_enabled and all(
+            bool(path and path.strip())
+            for path in self.who_grade_checkpoints.values()
+        )
 
     @property
     def model_registered(self) -> bool:
