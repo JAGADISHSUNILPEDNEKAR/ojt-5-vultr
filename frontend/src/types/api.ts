@@ -8,6 +8,8 @@ export interface HealthResponse {
   inference_source: InferenceSource | string;
   /** False is a normal state: classification is additive to segmentation. */
   classifier_loaded?: boolean;
+  /** False is a normal state: the WHO-grade ensemble is additive too. */
+  who_grade_loaded?: boolean;
 }
 
 export interface ModelInfoResponse {
@@ -21,6 +23,7 @@ export interface ModelInfoResponse {
   inference_source: InferenceSource | string;
   message: string;
   classification?: Record<string, unknown> | null;
+  who_grade?: Record<string, unknown> | null;
 }
 
 export interface ModalityFileInfo {
@@ -309,6 +312,110 @@ export interface ClassificationInfo {
   warnings: string[];
 }
 
+// ── WHO CNS grade group ─────────────────────────────────────────────────────
+//
+// A THIRD independent pipeline, separate from both segmentation and the
+// tumour-type classifier. Read `status` first: a grade appears only when
+// status is "completed". Every other status means no model produced a grade
+// for this study, and the UI must say so rather than rendering a placeholder.
+//
+//   completed       the locked three-model ensemble graded this study
+//   not_available   no grade model is registered on the server
+//   failed          a grade model is loaded but this study could not be graded
+//   not_applicable  the segmentation holds no region the locked rule can score
+//
+// The model is BINARY: grade 4 versus grade 2-3 as one class. `grade_group`
+// is therefore "4" or "2-3" and never "2" or "3", and no part of the UI may
+// split the 2-3 group into two predictions the model cannot make.
+
+export type WhoGradeStatus =
+  | "completed"
+  | "not_available"
+  | "failed"
+  | "not_applicable";
+
+export type WhoGradeGroup = "4" | "2-3";
+
+export interface WhoGradePerModel {
+  seed: number;
+  probability_grade_4: number;
+  checkpoint_id: string | null;
+}
+
+export interface WhoGradePerSlice {
+  slice_index: number;
+  probability_grade_4: number;
+}
+
+export interface WhoGradeProvenance {
+  model_version: string | null;
+  phase?: string | null;
+  experiment?: string | null;
+  architecture: string | null;
+  task?: string | null;
+  grading_edition?: string | null;
+  dataset_version: string | null;
+  dataset_doi?: string | null;
+  dataset_license?: string | null;
+  preprocessing?: string | null;
+  preprocessing_version?: string | null;
+  input_channels?: string[] | null;
+  roi_context_factor: number | null;
+  roi_size?: number | null;
+  min_tumour_pixels_per_slice?: number | null;
+  max_slices?: number | null;
+  /** How many axial slices were actually scored for this study. */
+  valid_slices: number | null;
+  selected_slices?: number[] | null;
+  dropped_slices?: number | null;
+  tumour_voxels?: number | null;
+  roi_box?: number[] | null;
+  epoch?: number | null;
+  ensemble_size: number | null;
+  seeds?: number[] | null;
+  per_model?: WhoGradePerModel[] | null;
+  slice_aggregation?: string | null;
+  ensemble_aggregation?: string | null;
+  threshold?: number | null;
+  checkpoint_ids?: Record<string, string> | null;
+  channel_statistics_id?: string | null;
+  channel_statistics_source?: string | null;
+  /** Where the whole-tumour mask came from — THIS job's segmentation. */
+  mask_source?: string | null;
+  compat_fingerprint?: string | null;
+  /**
+   * The ensemble's own held-out test figures. DATASET-level: they describe
+   * the 98-patient cohort, never the study on screen, and must never be
+   * rendered as this patient's probability.
+   */
+  held_out_test_metrics?: Record<string, number | boolean | string> | null;
+  inference_seconds: number | null;
+  inference_timestamp: string | null;
+  device: string | null;
+}
+
+export interface WhoGradeInfo {
+  status: WhoGradeStatus;
+  /** "WHO CNS Grade 4" or "WHO CNS Grade 2–3". */
+  classification: string | null;
+  grade_group: WhoGradeGroup | null;
+  description: string | null;
+  /**
+   * The ensemble's uncalibrated output. Deliberately NOT called
+   * "confidence": it is a model probability, not a calibrated statement
+   * about this patient.
+   */
+  probability_grade_4: number | null;
+  probability_grade_2_3: number | null;
+  threshold: number | null;
+  provenance: WhoGradeProvenance | null;
+  per_slice?: WhoGradePerSlice[] | null;
+  message: string | null;
+  disclaimer: string;
+  limitations: string[];
+  warnings: string[];
+}
+
 export interface ResultResponse {
   result_id: string;
   job_id: string;
@@ -320,6 +427,7 @@ export interface ResultResponse {
   measurements: Measurements;
   evaluation: EvaluationInfo;
   classification?: ClassificationInfo | null;
+  who_grade?: WhoGradeInfo | null;
   provenance: ProvenanceInfo | null;
   created_at: string;
 }
@@ -332,6 +440,7 @@ export interface ReportResponse {
   measurements: Measurements;
   evaluation: EvaluationInfo;
   classification?: ClassificationInfo | null;
+  who_grade?: WhoGradeInfo | null;
   provenance: ProvenanceInfo;
   created_at: string;
 }

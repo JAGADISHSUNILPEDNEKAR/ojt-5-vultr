@@ -1,0 +1,464 @@
+import { AlertTriangle, Activity, Info, MinusCircle, ShieldAlert } from "lucide-react";
+
+import type { WhoGradeInfo, WhoGradeStatus } from "../../types/api";
+
+const DEFAULT_DISCLAIMER =
+  "Research decision-support output — not a clinical diagnosis. This is a " +
+  "model-predicted WHO CNS grade group from a single-centre research model " +
+  "that has not been clinically validated, and it must be reviewed by a " +
+  "qualified medical professional.";
+
+const NOT_AVAILABLE_MESSAGE =
+  "No WHO CNS grade model is registered on this server, so no grade was predicted.";
+
+/**
+ * Why the panel says this even on a successful grade: the tumour-type panel
+ * above reports "WHO grade — Not implemented", which is true of THAT model
+ * (its training dataset carries no grade labels). Without this line the two
+ * statements read as a contradiction.
+ */
+const SEPARATE_MODEL_NOTE =
+  "Predicted by a separate model from the tumour-type classifier above, which " +
+  "has no grade labels in its training data. This grade is not derived from " +
+  "the tumour type, the tumour volume, or the segmentation labels.";
+
+export function normalizeWhoGrade(raw?: WhoGradeInfo | null): WhoGradeInfo {
+  const empty: WhoGradeInfo = {
+    status: "not_available",
+    classification: null,
+    grade_group: null,
+    description: null,
+    probability_grade_4: null,
+    probability_grade_2_3: null,
+    threshold: null,
+    provenance: null,
+    per_slice: null,
+    message: NOT_AVAILABLE_MESSAGE,
+    disclaimer: DEFAULT_DISCLAIMER,
+    limitations: [],
+    warnings: [],
+  };
+  if (!raw) return empty;
+
+  const validStatuses: WhoGradeStatus[] = [
+    "completed",
+    "not_available",
+    "failed",
+    "not_applicable",
+  ];
+  const status = validStatuses.includes(raw.status) ? raw.status : "not_available";
+
+  // A grade renders only when the backend said "completed" AND actually sent
+  // a group and a probability. Anything short of that is an unavailable
+  // state, never a partially rendered prediction.
+  const hasGrade =
+    status === "completed" &&
+    (raw.grade_group === "4" || raw.grade_group === "2-3") &&
+    typeof raw.probability_grade_4 === "number" &&
+    Number.isFinite(raw.probability_grade_4);
+
+  if (!hasGrade) {
+    return {
+      ...empty,
+      status: status === "completed" ? "failed" : status,
+      message:
+        raw.message ??
+        (status === "completed"
+          ? "The WHO-grade record for this result is incomplete."
+          : empty.message),
+      disclaimer: raw.disclaimer || DEFAULT_DISCLAIMER,
+      limitations: Array.isArray(raw.limitations) ? raw.limitations : [],
+      warnings: Array.isArray(raw.warnings) ? raw.warnings : [],
+    };
+  }
+
+  const probability4 = raw.probability_grade_4 as number;
+  return {
+    status: "completed",
+    classification: raw.classification ?? null,
+    grade_group: raw.grade_group,
+    description: raw.description ?? null,
+    probability_grade_4: probability4,
+    probability_grade_2_3:
+      typeof raw.probability_grade_2_3 === "number" &&
+      Number.isFinite(raw.probability_grade_2_3)
+        ? raw.probability_grade_2_3
+        : 1 - probability4,
+    threshold: typeof raw.threshold === "number" ? raw.threshold : null,
+    provenance: raw.provenance ?? null,
+    per_slice: raw.per_slice ?? null,
+    message: raw.message ?? null,
+    disclaimer: raw.disclaimer || DEFAULT_DISCLAIMER,
+    limitations: Array.isArray(raw.limitations) ? raw.limitations : [],
+    warnings: Array.isArray(raw.warnings) ? raw.warnings : [],
+  };
+}
+
+/**
+ * The WHO CNS grade-group block.
+ *
+ * Five rules this component enforces, because they are medical-safety and
+ * research-integrity rules rather than styling choices:
+ *
+ * 1. A grade renders ONLY when `status === "completed"` and the backend sent
+ *    both a group and a probability. There is no placeholder, no "—%", and
+ *    no default grade; every other state renders an explanation instead.
+ * 2. The outcome is a GROUP. "Grade 2–3" is rendered as one answer and is
+ *    never split into "Grade 2" and "Grade 3": the model was trained on the
+ *    two as a single class and cannot tell them apart.
+ * 3. The number is labelled "Model probability", never "confidence",
+ *    "accuracy", or "chance the patient has cancer". It is uncalibrated
+ *    (Brier 0.0783, ECE 0.0621) and the panel says so.
+ * 4. The model's limitations — in particular 0.474 specificity on the
+ *    grade 2–3 group — render alongside every successful grade, not only
+ *    the ones a reader might doubt.
+ * 5. No accuracy badge. The held-out test figures are dataset-level and are
+ *    labelled as describing the 98-patient cohort, not this study.
+ */
+export function WhoGradePanel({
+  whoGrade,
+  variant = "card",
+}: {
+  whoGrade?: WhoGradeInfo | null;
+  variant?: "card" | "report";
+}) {
+  const normalized = normalizeWhoGrade(whoGrade);
+  const { status } = normalized;
+  const isReport = variant === "report";
+
+  return (
+    <section
+      aria-label="WHO CNS grade"
+      data-testid="who-grade-panel"
+      data-who-grade-status={status}
+      data-who-grade-group={normalized.grade_group ?? ""}
+      className={
+        isReport
+          ? "mb-10 space-y-4"
+          : "space-y-5 rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+      }
+    >
+      <div className={isReport ? "border-b border-slate-100 pb-2" : ""}>
+        <h2
+          className={
+            isReport
+              ? "flex items-center gap-2 text-lg font-semibold text-ink-900"
+              : "flex items-center gap-2 font-display text-2xl text-ink-950"
+          }
+        >
+          <Activity className="h-5 w-5 text-accent-700" aria-hidden />
+          WHO CNS grade
+        </h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink-500">
+          Model-predicted WHO CNS 2021 grade group. The model is binary: it
+          separates grade 4 from grade 2–3 taken together, and does not
+          distinguish grade 2 from grade 3.
+        </p>
+      </div>
+
+      {status === "completed" ? (
+        <CompletedGrade grade={normalized} />
+      ) : (
+        <UnavailableState grade={normalized} />
+      )}
+
+      <p className="rounded-lg border border-slate-200 bg-paper-50 p-4 text-sm leading-relaxed text-ink-700">
+        {normalized.disclaimer}
+      </p>
+    </section>
+  );
+}
+
+function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
+  const provenance = grade.provenance;
+  const probability4 = grade.probability_grade_4 ?? 0;
+  const probability23 = grade.probability_grade_2_3 ?? 1 - probability4;
+  const isGrade4 = grade.grade_group === "4";
+  const label = grade.classification ?? (isGrade4 ? "Grade 4" : "Grade 2–3");
+  const warnings = Array.isArray(grade.warnings) ? grade.warnings : [];
+  const limitations = Array.isArray(grade.limitations) ? grade.limitations : [];
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-lg border border-accent-700/30 bg-accent-700/5 p-5">
+          <p className="text-sm font-medium text-ink-500">
+            Model-predicted grade group
+          </p>
+          <p
+            className="mt-1 font-display text-3xl text-ink-950"
+            data-testid="who-grade-label"
+          >
+            {label}
+          </p>
+          {grade.description && (
+            <p className="mt-2 text-sm leading-relaxed text-ink-700">
+              {grade.description}
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-lg border border-slate-200 bg-white p-5">
+          <p className="text-sm font-medium text-ink-500">Model probability</p>
+          <p className="mt-1 flex items-baseline gap-1">
+            <span
+              className="font-display text-3xl tabular-nums text-ink-950"
+              data-testid="who-grade-probability"
+            >
+              {(probability4 * 100).toFixed(1)}
+            </span>
+            <span className="font-medium text-ink-500">% grade 4</span>
+          </p>
+          <p className="mt-2 text-xs leading-relaxed text-ink-500">
+            Mean of the three models&apos; probabilities, each averaged over{" "}
+            {provenance?.valid_slices ?? "the"} analysed
+            {provenance?.valid_slices === 1 ? " slice" : " slices"}. Uncalibrated:
+            this is the model&apos;s output, not a clinically calibrated
+            probability for this patient.
+          </p>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <h3 className="text-sm font-medium text-ink-500">Grade-group probabilities</h3>
+        <ul className="space-y-2" data-testid="who-grade-probabilities">
+          {[
+            { key: "4", label: "WHO CNS Grade 4", value: probability4 },
+            { key: "2-3", label: "WHO CNS Grade 2–3", value: probability23 },
+          ].map((entry) => {
+            const percent = Math.max(0, Math.min(1, entry.value)) * 100;
+            const isPredicted = entry.key === grade.grade_group;
+            return (
+              <li key={entry.key} className="space-y-1">
+                <div className="flex items-baseline justify-between gap-4 text-sm">
+                  <span className={isPredicted ? "font-semibold text-ink-900" : "text-ink-700"}>
+                    {entry.label}
+                  </span>
+                  <span className="tabular-nums text-ink-700">{percent.toFixed(1)}%</span>
+                </div>
+                <div
+                  className="h-1.5 overflow-hidden rounded-full bg-slate-200"
+                  role="progressbar"
+                  aria-valuenow={Math.round(percent)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`${entry.label} probability`}
+                >
+                  <div
+                    className={`h-full rounded-full ${isPredicted ? "bg-accent-700" : "bg-slate-400"}`}
+                    style={{ width: `${percent}%` }}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {grade.threshold != null && (
+          <p className="text-xs leading-relaxed text-ink-500">
+            Decision threshold {grade.threshold}, fixed before the model was
+            evaluated and never tuned.
+          </p>
+        )}
+      </div>
+
+      <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-ink-600">
+        {SEPARATE_MODEL_NOTE}
+      </p>
+
+      {provenance && <WhoGradeProvenanceList provenance={provenance} />}
+
+      {limitations.length > 0 && <Limitations limitations={limitations} />}
+
+      {warnings.length > 0 && (
+        <div className="flex items-start gap-3 rounded-lg border border-amber-400/40 bg-caution-50 p-4">
+          <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-700" aria-hidden />
+          <ul className="space-y-1.5 text-sm leading-relaxed text-caution-800">
+            {warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Limitations({ limitations }: { limitations: string[] }) {
+  return (
+    <div
+      className="space-y-2 rounded-lg border border-amber-400/40 bg-caution-50 p-4"
+      data-testid="who-grade-limitations"
+    >
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-caution-800">
+        <AlertTriangle className="h-4 w-4 flex-shrink-0 text-amber-700" aria-hidden />
+        Known limitations of this model
+      </h3>
+      <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-caution-800">
+        {limitations.map((limitation) => (
+          <li key={limitation}>{limitation}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function WhoGradeProvenanceList({
+  provenance,
+}: {
+  provenance: NonNullable<WhoGradeInfo["provenance"]>;
+}) {
+  const metrics = provenance.held_out_test_metrics ?? null;
+  const balancedAccuracy =
+    metrics && typeof metrics.balanced_accuracy === "number"
+      ? metrics.balanced_accuracy
+      : null;
+  const specificity =
+    metrics && typeof metrics.specificity_grade_2_3 === "number"
+      ? metrics.specificity_grade_2_3
+      : null;
+
+  return (
+    <dl className="grid gap-x-6 gap-y-2 border-t border-slate-100 pt-4 text-sm sm:grid-cols-2">
+      <Row label="Grade model version" value={provenance.model_version} />
+      <Row
+        label="Model"
+        value={
+          provenance.ensemble_size
+            ? `${provenance.ensemble_size}-model ResNet-18 ensemble`
+            : null
+        }
+      />
+      <Row
+        label="ROI context"
+        value={
+          provenance.roi_context_factor
+            ? `${provenance.roi_context_factor}× tumour bounding box`
+            : null
+        }
+      />
+      <Row
+        label="ROI size"
+        value={provenance.roi_size ? `${provenance.roi_size} × ${provenance.roi_size}` : null}
+      />
+      <Row label="Slices analysed" value={provenance.valid_slices?.toString()} />
+      <Row
+        label="Input channels"
+        value={provenance.input_channels?.join(", ").toUpperCase()}
+      />
+      <Row label="Tumour mask from" value={provenance.mask_source} />
+      <Row label="Training dataset" value={provenance.dataset_version} />
+      {balancedAccuracy != null && (
+        <div className="flex justify-between gap-4 sm:col-span-2">
+          <dt className="text-ink-500">Held-out test balanced accuracy</dt>
+          <dd className="text-right font-medium text-ink-700">
+            {balancedAccuracy.toFixed(3)}
+            <span className="ml-2 font-normal text-ink-500">
+              (dataset-level, not this study)
+            </span>
+          </dd>
+        </div>
+      )}
+      {specificity != null && (
+        <div className="flex justify-between gap-4 sm:col-span-2">
+          <dt className="text-ink-500">
+            Held-out test specificity on grade 2–3
+          </dt>
+          <dd className="text-right font-medium text-ink-700">
+            {specificity.toFixed(3)}
+            <span className="ml-2 font-normal text-ink-500">
+              (dataset-level, not this study)
+            </span>
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string | null | undefined }) {
+  if (!value) return null;
+  return (
+    <div className="flex justify-between gap-4">
+      <dt className="flex-shrink-0 text-ink-500">{label}</dt>
+      <dd className="truncate text-right font-medium text-ink-700" title={value}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * Every non-completed state. Deliberately one component: whatever the reason,
+ * the visual answer is the same — there is no grade here.
+ */
+function UnavailableState({ grade }: { grade: WhoGradeInfo }) {
+  const { status, message } = grade;
+
+  interface PresentationConfig {
+    icon: typeof MinusCircle;
+    heading: string;
+    tone: string;
+    iconTone: string;
+    fallback: string;
+    role: "status" | "alert";
+  }
+
+  const defaultPresentation: PresentationConfig = {
+    icon: MinusCircle,
+    heading: "WHO grade not available",
+    tone: "border-slate-200 bg-slate-50 text-ink-700",
+    iconTone: "text-ink-500",
+    fallback: NOT_AVAILABLE_MESSAGE,
+    role: "status",
+  };
+
+  const presentationMap: Record<WhoGradeStatus, PresentationConfig> = {
+    not_available: defaultPresentation,
+    not_applicable: {
+      icon: MinusCircle,
+      heading: "No tumour region to grade",
+      tone: "border-slate-200 bg-slate-50 text-ink-700",
+      iconTone: "text-ink-500",
+      fallback:
+        "The segmentation for this study holds no tumour region large enough for the grade model's slice-selection rule, so no grade was produced.",
+      role: "status",
+    },
+    failed: {
+      icon: AlertTriangle,
+      heading: "WHO grade unavailable",
+      tone: "border-amber-400/40 bg-caution-50 text-caution-800",
+      iconTone: "text-amber-700",
+      fallback:
+        "The WHO CNS grade could not be computed for this study. The segmentation, tumour-type classification and measurements are unaffected.",
+      role: "alert",
+    },
+    completed: {
+      icon: ShieldAlert,
+      heading: "WHO grade could not be read",
+      tone: "border-red-300 bg-red-50 text-red-800",
+      iconTone: "text-red-600",
+      fallback: "The WHO-grade record for this result is incomplete.",
+      role: "alert",
+    },
+  };
+
+  const presentation: PresentationConfig = presentationMap[status] ?? defaultPresentation;
+  const Icon = presentation.icon;
+  return (
+    <div
+      className={`flex items-start gap-3 rounded-lg border p-4 ${presentation.tone}`}
+      role={presentation.role}
+      data-testid="who-grade-unavailable"
+    >
+      <Icon className={`mt-0.5 h-5 w-5 flex-shrink-0 ${presentation.iconTone}`} aria-hidden />
+      <div className="space-y-1">
+        <h3 className="text-sm font-semibold">{presentation.heading}</h3>
+        <p className="text-sm leading-relaxed">{message || presentation.fallback}</p>
+        <p className="text-sm leading-relaxed">
+          Segmentation, tumour-type classification, measurements and the 3D
+          visualisation are unaffected.
+        </p>
+      </div>
+    </div>
+  );
+}
