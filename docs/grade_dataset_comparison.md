@@ -326,7 +326,75 @@ carried into the task definition rather than argued away:
 
 ---
 
-## 8. Sources
+## 8. Benign / malignant — the separate dataset question, answered
+
+**Investigated 2026-10-01, on the question "why not train benign/malignant on
+another dataset and combine it here?". Verdict: no suitable dataset exists, and
+the task is a poor fit for a borrowed model even if one did.** No model was
+trained. The shipped behaviour remains the WHO CNS 2021 derivation documented
+in [`grade_benign_malignant.md`](grade_benign_malignant.md).
+
+### 8.1 Candidates
+
+Checked against primary sources, by the same rule as §1 — a Kaggle listing's
+description is not a source.
+
+| # | Candidate | Carries a real benign/malignant label? | Verdict |
+|---|---|---|---|
+| 12 | **Kaggle "TCD" (350 benign / 350 malignant)**, **"BTTypes" (1,200 / 1,200)** and similar | **Unverifiable** — no pathology report, no patient IDs, no provenance chain | **Rejected.** These are the same class of artefact as candidate #11, already rejected for v1. Image-level, not patient-level, so a patient's slices can straddle the split; several are re-labelled derivatives of the figshare set the tumour-type classifier already trains on. A measured accuracy here would not mean what it appears to mean |
+| 13 | **MOTUM** (multi-centre, multi-parametric) | No — the cohort is **high-grade glioma vs brain metastasis**, both malignant | **Rejected** — no benign class to learn |
+| 14 | **AJBDS-2023** | Labels are consultant **radiology reports**, not pathology | **Rejected** — 33 patients, and the label is an imaging impression, which is the thing a model is supposed to predict |
+| 15 | **Meningioma-SEG-CLASS** (TCIA, DOI [10.7937/0TKV-1A36](https://doi.org/10.7937/0TKV-1A36)) | **Grade, not malignancy** — WHO grade I vs II, neuropathology-confirmed | **Rejected for this purpose** — see §8.2. The only scientifically serious candidate found |
+
+### 8.2 Meningioma-SEG-CLASS, in full, because it is the near miss
+
+| Field | Value | Consequence |
+|---|---|---|
+| Patients | **96** (55 grade I, 41 grade II) | A 20 % patient-level test split is ~19 patients, ~8 of them grade II. **This is the exact support that produced the 0.56-wide CI in [`grade_task_definition.md`](grade_task_definition.md) §5.2 and the 0/35 grade-3 recall in [`grade_3class_exploratory_results.md`](grade_3class_exploratory_results.md).** The null result would be bought a second time |
+| Label | WHO grade I vs II, confirmed by two neuropathologists and a fellow | **Not a malignancy label.** Grade II (atypical) is intermediate, not malignant. Calling it "benign vs malignant" would be the same vocabulary substitution §4 refuses for HGG/LGG |
+| Edition | **WHO 2016 Bluebook** | Edition drift. `grade_task_definition.md` §9.5: a set graded under an earlier edition is not measuring the same target, and the gap cannot be attributed to domain shift or re-grading without the molecular data |
+| Grade III | **Absent** | Anaplastic meningioma — the one meningioma grade that is unambiguously malignant — is not in the dataset at all |
+| Sequences | T1, T1-CE, T2-FLAIR | No standalone T2. The grade model's input is `[T1c, FLAIR, T2, mask]`, so the frozen input representation cannot be reused unchanged |
+| Access | Clinical data CC BY 4.0; **imaging under NIH Controlled Data Access** | Not open. The same blocker that rejected EGD (§5) and REMBRANDT (§5) |
+
+### 8.3 Why the task resists a borrowed model, independent of the data
+
+1. **Malignancy is nearly a function of tumour type.** Diffuse glioma is
+   malignant at WHO CNS 2021 grade 2 and above; pituitary adenoma is benign
+   (carcinoma is well under 1 % of pituitary tumours); meningioma is roughly
+   four-fifths WHO grade 1. A malignancy model trained across these would
+   largely be relearning the tumour type — which the released classifier
+   already predicts at 0.9583 accuracy on its own dataset — while adding a
+   second error rate.
+2. **It would compound three domains, not two.** The tumour-type classifier is
+   already out of domain here (non-skull-stripped 0.49 mm clinical T1ce in
+   training vs skull-stripped BraTS-format 1.0 mm at inference), and the result
+   page says so. A third model from a fourth source inherits that gap with
+   nothing measuring it.
+3. **A prediction and a definition cannot be reconciled.** If the grade model
+   returns grade 4 — malignant *by definition* under WHO CNS 2021 — and a
+   borrowed classifier returns benign, there is no principled winner. The two
+   are not the same kind of claim.
+
+### 8.4 What was done instead
+
+The tumour-type prediction is used **only to withhold**, never to assert. When
+the classifier predicts meningioma or pituitary, the glioma premise behind the
+WHO definition is contradicted: the malignancy statement is suppressed and the
+grade carries a cohort caution. The grade, the group and the probability are
+unchanged.
+
+This is deliberately the opposite operation to the chaining
+`grade_task_definition.md` §9.2 rules out. That section refuses to let the
+classifier **gate** a grade prediction, because doing so compounds two
+unmeasured error rates. Suppression carries the opposite risk profile: a
+tumour-type error can only ever cost a caveat, never manufacture a claim. The
+asymmetry is the justification, and a test asserts that no tumour type can
+produce or change a malignancy call.
+
+---
+
+## 9. Sources
 
 * UCSF-PDGM collection — <https://www.cancerimagingarchive.net/collection/ucsf-pdgm/>
 * UCSF-PDGM metadata (v5) — <https://www.cancerimagingarchive.net/wp-content/uploads/UCSF-PDGM-metadata_v5.csv>
@@ -342,3 +410,6 @@ carried into the task definition rather than argued away:
 * UPenn-GBM — <https://doi.org/10.1038/s41597-022-01560-7>
 * REMBRANDT — <https://wiki.cancerimagingarchive.net/display/Public/REMBRANDT>
 * Hugging Face mirror (not used as a source of truth) — <https://huggingface.co/datasets/chehablab/UCSF_PDGM>
+* Meningioma-SEG-CLASS — <https://www.cancerimagingarchive.net/collection/meningioma-seg-class/>, <https://doi.org/10.7937/0TKV-1A36>
+* MOTUM multi-centre brain tumour dataset — <https://www.nature.com/articles/s41597-024-03634-0>
+* AJBDS-2023 — <https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10790026/>
