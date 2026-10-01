@@ -4,8 +4,10 @@ import { render, screen, within } from "@testing-library/react";
 import { WhoGradePanel, normalizeWhoGrade } from "./WhoGradePanel";
 import {
   GRADE_DISCLAIMER,
+  derivedMalignancy,
   grade23,
   grade4,
+  gradeProvenance,
   unavailableGrade,
 } from "../../test/whoGradeFixtures";
 import type { WhoGradeInfo } from "../../types/api";
@@ -41,13 +43,40 @@ describe("WhoGradePanel — a completed grade", () => {
     expect(within(panel).getByTestId("who-grade-label")).toHaveTextContent(
       "WHO CNS Grade 2–3",
     );
+
     // The model was trained on grade 2 and grade 3 as a single class. If the
     // UI ever split them it would be claiming a distinction the model cannot
     // make, which is the single most likely way this panel could mislead.
-    const text = panel.textContent ?? "";
-    expect(text).not.toMatch(/Grade 2\b(?!–)/);
-    expect(text).not.toMatch(/Grade 3\b/);
-    expect(text).not.toContain("Grade 1");
+    //
+    // The assertion is scoped to the surfaces that make a CLAIM — the
+    // predicted label and the probability list — rather than to the panel's
+    // whole text. It used to scan everything, which worked until the panel
+    // started explaining *why* the two are grouped: the Phase 25 separation
+    // finding necessarily names grade 2 and grade 3 in order to report that
+    // the model cannot tell them apart (AUC 0.489). Banning those words
+    // everywhere would ban the evidence for the very rule this test protects.
+    // What must never happen is a grade 2 or grade 3 rendered as an outcome,
+    // and that is what is checked here.
+    const label = within(panel).getByTestId("who-grade-label").textContent ?? "";
+    const probabilities =
+      within(panel).getByTestId("who-grade-probabilities").textContent ?? "";
+
+    for (const claim of [label, probabilities]) {
+      expect(claim).not.toMatch(/Grade 2\b(?!–)/);
+      expect(claim).not.toMatch(/Grade 3\b/);
+    }
+    // Exactly two rows: the group, and its complement. Never three.
+    expect(
+      within(panel).getAllByRole("progressbar").map((bar) =>
+        bar.getAttribute("aria-label"),
+      ),
+    ).toEqual([
+      "WHO CNS Grade 4 probability",
+      "WHO CNS Grade 2–3 probability",
+    ]);
+
+    // Grade 1 is outside the cohort entirely and may not appear anywhere.
+    expect(panel.textContent ?? "").not.toContain("Grade 1");
   });
 
   it("labels the number a model probability, never a confidence or an accuracy", () => {
@@ -228,5 +257,241 @@ describe("WhoGradePanel — the report variant", () => {
       "WHO CNS Grade 4",
     );
     expect(panel.textContent).toContain("not a clinical diagnosis");
+  });
+});
+
+/**
+ * Benign / malignant.
+ *
+ * The block says "Malignant" on a patient's result, so these tests are mostly
+ * negative: no percentage anywhere near it, no "benign" ever, the premise
+ * visible on the page rather than buried, and silence whenever the grade it
+ * derives from is missing.
+ */
+describe("WhoGradePanel — benign / malignant", () => {
+  it("shows the derived malignancy for a graded study", () => {
+    const panel = renderPanel(grade4());
+    const block = within(panel).getByTestId("who-grade-malignancy");
+
+    expect(within(block).getByTestId("who-grade-malignancy-call")).toHaveTextContent(
+      "Malignant",
+    );
+    expect(block).toHaveAttribute("data-malignancy-call", "malignant");
+  });
+
+  it("labels it as derived rather than predicted, in the block itself", () => {
+    const block = within(renderPanel(grade4())).getByTestId("who-grade-malignancy");
+
+    expect(block.textContent).toContain("Derived, not predicted");
+    expect(block).toHaveAttribute("data-malignancy-is-prediction", "false");
+  });
+
+  it("renders no probability, percentage or confidence anywhere in the block", () => {
+    const block = within(renderPanel(grade4())).getByTestId("who-grade-malignancy");
+
+    expect(block.textContent).not.toMatch(/\d+(\.\d+)?\s*%/);
+    expect(block.textContent).not.toMatch(/confidence/i);
+    expect(block.querySelector("[role='progressbar']")).toBeNull();
+  });
+
+  it("shows the glioma premise on the page, not only in a limitations list", () => {
+    const block = within(renderPanel(grade4())).getByTestId("who-grade-malignancy");
+
+    expect(block.textContent).toContain(
+      "conditional on the tumour being a diffuse glioma",
+    );
+    expect(block.textContent).toContain("cannot establish that");
+  });
+
+  it("names the WHO edition the definition comes from", () => {
+    const block = within(renderPanel(grade4())).getByTestId("who-grade-malignancy");
+
+    expect(block.textContent).toContain("WHO CNS 2021");
+    expect(block.textContent).toContain("10.1093/neuonc/noab106");
+  });
+
+  it("says malignant for the grade 2-3 group too, since all three grades are", () => {
+    const panel = renderPanel(grade23());
+
+    expect(
+      within(panel).getByTestId("who-grade-malignancy-call"),
+    ).toHaveTextContent("Malignant");
+  });
+
+  it("never renders the word benign as a result", () => {
+    const block = within(renderPanel(grade4())).getByTestId("who-grade-malignancy");
+    const call = within(block).getByTestId("who-grade-malignancy-call");
+
+    expect(call.textContent).not.toMatch(/benign/i);
+  });
+
+  it("renders nothing when the study was never graded", () => {
+    const panel = renderPanel(unavailableGrade());
+
+    expect(within(panel).queryByTestId("who-grade-malignancy")).toBeNull();
+  });
+
+  it("renders nothing when the backend sent no malignancy block at all", () => {
+    const panel = renderPanel(grade4({ malignancy: null }));
+
+    expect(within(panel).queryByTestId("who-grade-malignancy")).toBeNull();
+  });
+
+  it("drops a block that arrives claiming to be a prediction", () => {
+    const normalized = normalizeWhoGrade(
+      grade4({
+        malignancy: derivedMalignancy("4", {
+          is_prediction: true as unknown as false,
+        }),
+      }),
+    );
+
+    expect(normalized.malignancy).toBeNull();
+  });
+
+  it("drops a block whose call is anything other than malignant", () => {
+    const normalized = normalizeWhoGrade(
+      grade4({
+        malignancy: derivedMalignancy("4", {
+          call: "benign" as unknown as "malignant",
+        }),
+      }),
+    );
+
+    expect(normalized.malignancy).toBeNull();
+  });
+
+  it("keeps a not_derivable block but renders no call for it", () => {
+    const normalized = normalizeWhoGrade(unavailableGrade());
+
+    expect(normalized.malignancy?.status).toBe("not_derivable");
+    expect(normalized.malignancy?.call).toBeNull();
+  });
+});
+
+/**
+ * Why grade 2 and grade 3 are reported as one group.
+ *
+ * The panel used to assert the grouping. It now shows the measurement behind
+ * it, and these tests hold the measurement to the standard the finding itself
+ * demands: the AUC never renders without its interval, the exploratory label
+ * is visible, and the block states that 0.5 is chance — without which 0.489
+ * reads as a weak result rather than a null one.
+ */
+describe("WhoGradePanel — why grade 2-3 is one group", () => {
+  it("shows the measured separation finding for a graded study", () => {
+    const panel = renderPanel(grade4());
+    const block = within(panel).getByTestId("who-grade-separation");
+
+    expect(block).toHaveAttribute("data-separation-verdict", "no_separation");
+    expect(block.textContent).toContain("could not separate grade 2 from grade 3");
+  });
+
+  it("never renders the AUC without its confidence interval", () => {
+    const block = within(renderPanel(grade4())).getByTestId("who-grade-separation");
+    const measurement = within(block).getByTestId("who-grade-separation-measurement");
+
+    expect(measurement.textContent).toContain("0.489");
+    expect(measurement.textContent).toContain("95% CI 0.363");
+    expect(measurement.textContent).toContain("0.629");
+  });
+
+  it("says what 0.5 means, so a null result does not read as a weak one", () => {
+    const block = within(renderPanel(grade4())).getByTestId("who-grade-separation");
+
+    expect(block.textContent).toContain("0.5 is chance");
+    expect(block.textContent).toContain("interval contains it");
+  });
+
+  it("labels the finding exploratory and names the cohort it was measured on", () => {
+    const block = within(renderPanel(grade4())).getByTestId("who-grade-separation");
+
+    expect(block.textContent).toContain("Exploratory");
+    expect(block.textContent).toContain("80 lower-grade patients");
+    expect(block.textContent).toContain("45 grade 2, 35 grade 3");
+  });
+
+  it("states that the frozen test split was not opened for it", () => {
+    const block = within(renderPanel(grade4())).getByTestId("who-grade-separation");
+
+    expect(block.textContent).toContain("frozen test split was not opened");
+  });
+
+  it("renders the finding for the grade 2-3 group too, where it matters most", () => {
+    const panel = renderPanel(grade23());
+
+    expect(within(panel).getByTestId("who-grade-separation")).toBeInTheDocument();
+  });
+
+  it("still renders no grade 2 or grade 3 as a predicted label", () => {
+    const panel = renderPanel(grade23());
+    const label = within(panel).getByTestId("who-grade-label");
+
+    expect(label.textContent).toBe("WHO CNS Grade 2–3");
+    expect(
+      within(panel).getByTestId("who-grade-probabilities").textContent,
+    ).not.toMatch(/Grade 3\b(?!–)/);
+  });
+
+  it("renders nothing when the backend sent no separation finding", () => {
+    const panel = renderPanel(
+      grade4({ provenance: { ...gradeProvenance(), grade_2_3_separation: null } }),
+    );
+
+    expect(within(panel).queryByTestId("who-grade-separation")).toBeNull();
+  });
+
+  it("omits the measurement row but keeps the block when the numbers are absent", () => {
+    const panel = renderPanel(
+      grade4({
+        provenance: {
+          ...gradeProvenance(),
+          grade_2_3_separation: { verdict: "no_separation", summary: "Not measured." },
+        },
+      }),
+    );
+    const block = within(panel).getByTestId("who-grade-separation");
+
+    expect(within(block).queryByTestId("who-grade-separation-measurement")).toBeNull();
+    expect(block.textContent).toContain("Not measured.");
+  });
+});
+
+describe("WhoGradePanel — the separation block reads its verdict", () => {
+  it("does not claim the interval contains chance when the verdict says otherwise", () => {
+    const panel = renderPanel(
+      grade4({
+        provenance: {
+          ...gradeProvenance(),
+          grade_2_3_separation: {
+            verdict: "weak_separation",
+            auc_2_vs_3: 0.66,
+            ci_95: [0.55, 0.77],
+            n_patients: 80,
+            evaluation: "out-of-fold on the development cohort",
+          },
+        },
+      }),
+    );
+    const block = within(panel).getByTestId("who-grade-separation");
+
+    expect(block.textContent).not.toContain("interval contains it");
+    expect(block.textContent).toContain("the grade group remains binary");
+    expect(block.textContent).toContain("0.660");
+  });
+
+  it("renders no trailing stray text when the evaluation note is absent", () => {
+    const panel = renderPanel(
+      grade4({
+        provenance: {
+          ...gradeProvenance(),
+          grade_2_3_separation: { verdict: "no_separation", summary: "No signal." },
+        },
+      }),
+    );
+    const block = within(panel).getByTestId("who-grade-separation");
+
+    expect(block.textContent).not.toContain("undefined");
+    expect(block.textContent).not.toContain("0.5 is chance");
   });
 });

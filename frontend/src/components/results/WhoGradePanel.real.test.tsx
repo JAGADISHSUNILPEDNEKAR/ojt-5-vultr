@@ -69,4 +69,14 @@ describe("WhoGradePanel — the real API payload", () => {
       "a full SHA-256 reached the browser",
     ).toBeNull();
   });
+  it("renders the malignancy the production API derives for that grade", () => {
+    render(<WhoGradePanel whoGrade={REAL_WHO_GRADE_PAYLOAD} />);
+    const panel = screen.getByTestId("who-grade-panel");
+    const block = within(panel).getByTestId("who-grade-malignancy");
+
+    expect(block).toHaveAttribute("data-malignancy-call", "malignant");
+    expect(block.textContent).toContain("Derived, not predicted");
+    // No number reaches this block even on a 0.9989 grade-4 probability.
+    expect(block.textContent).not.toMatch(/\d+(\.\d+)?\s*%/);
+  });
 });

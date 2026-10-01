@@ -1,4 +1,8 @@
-import type { WhoGradeInfo, WhoGradeProvenance } from "../types/api";
+import type {
+  WhoGradeInfo,
+  WhoGradeMalignancy,
+  WhoGradeProvenance,
+} from "../types/api";
 
 /**
  * WHO CNS grade fixtures for the frontend tests.
@@ -84,10 +88,77 @@ export function gradeProvenance(
       expected_calibration_error: 0.0621,
       calibrated: false,
     },
+    // The Phase 25 exploratory finding, verbatim from the backend's
+    // GRADE_2_3_SEPARATION. The backend asserts its own copy independently.
+    grade_2_3_separation: {
+      verdict: "no_separation",
+      auc_2_vs_3: 0.4889,
+      ci_95: [0.3626, 0.6294],
+      n_patients: 80,
+      n_grade_2: 45,
+      n_grade_3: 35,
+      grade_3_recall: 0,
+      status: "exploratory",
+      evaluation:
+        "out-of-fold, repeated 5-fold stratified cross-validation over the 397 development patients; the frozen test split was not opened",
+      summary:
+        "A 3-class model trained on the same ROI could not separate grade 2 from grade 3: AUC 0.489 (95% CI 0.363-0.629), an interval that contains chance. It identified none of the 35 grade-3 patients. Grade 2-3 is reported as one group because the distinction is not recoverable here, not only because the test split is too small to measure it.",
+      reference: "docs/grade_3class_exploratory_results.md",
+    },
     inference_seconds: 3.21,
     inference_timestamp: "2026-10-01T09:15:00+00:00",
     device: "cpu",
     ...overrides,
+  };
+}
+
+/**
+ * The backend's verbatim malignancy limitations. The glioma premise is first
+ * here because it is first there, and the panel renders `limitations[0]` as
+ * the premise line — a reordering would silently change what the page shows.
+ */
+export const MALIGNANCY_LIMITATIONS = [
+  "This is conditional on the tumour being a diffuse glioma. The system cannot establish that: the tumour-type classifier was trained on an unrelated dataset and has never been evaluated as a gate for the grade model, so it is not used as one. On a meningioma, a pituitary tumour, a metastasis or a non-tumour finding, the premise fails and this statement does not apply.",
+  "This is a definition applied to a model's output, not a measurement. It inherits every error the grade prediction makes, and it carries no accuracy figure of its own because no benign/malignant ground truth exists in either training dataset.",
+  "No benign result is possible here. WHO CNS grade 1 entities are outside the grade model's cohort, so the absence of a benign call is a limit of the cohort and not evidence that a tumour is malignant.",
+  "Malignant is not a statement about prognosis, stage or treatment. No cancer stage is produced anywhere in this system.",
+];
+
+export function derivedMalignancy(
+  group: "4" | "2-3" = "4",
+  overrides: Partial<WhoGradeMalignancy> = {},
+): WhoGradeMalignancy {
+  return {
+    status: "derived",
+    call: "malignant",
+    is_prediction: false,
+    derived_from: {
+      field: "who_grade.grade_group",
+      value: group,
+      display: group === "4" ? "WHO CNS Grade 4" : "WHO CNS Grade 2\u20133",
+    },
+    basis:
+      "WHO Classification of Tumours of the Central Nervous System, 5th edition (WHO CNS 2021), doi:10.1093/neuonc/noab106",
+    derivation:
+      "Diffuse gliomas are graded 2, 3 or 4 under WHO CNS 2021, and all three grades are malignant. The predicted grade group is therefore malignant by definition of the grading system, not by a model decision.",
+    reason: null,
+    limitations: MALIGNANCY_LIMITATIONS,
+    ...overrides,
+  };
+}
+
+export function notDerivableMalignancy(): WhoGradeMalignancy {
+  return {
+    status: "not_derivable",
+    call: null,
+    is_prediction: false,
+    derived_from: null,
+    basis:
+      "WHO Classification of Tumours of the Central Nervous System, 5th edition (WHO CNS 2021), doi:10.1093/neuonc/noab106",
+    derivation: null,
+    reason:
+      "NOT DERIVED \u2014 a benign/malignant statement here is a WHO CNS 2021 definition applied to a predicted grade group, so it exists only when a grade was predicted. No grade is available for this study.",
+    limitations: MALIGNANCY_LIMITATIONS,
   };
 }
 
@@ -101,6 +172,7 @@ export function grade4(overrides: Partial<WhoGradeInfo> = {}): WhoGradeInfo {
     probability_grade_4: 0.91,
     probability_grade_2_3: 0.09,
     threshold: 0.5,
+    malignancy: derivedMalignancy("4"),
     provenance: gradeProvenance(),
     per_slice: null,
     message: null,
@@ -119,6 +191,7 @@ export function grade23(overrides: Partial<WhoGradeInfo> = {}): WhoGradeInfo {
       "The model places this study in the WHO CNS 2021 grade 2-3 group. The model does not distinguish grade 2 from grade 3 — it was trained on the two as a single class.",
     probability_grade_4: 0.2,
     probability_grade_2_3: 0.8,
+    malignancy: derivedMalignancy("2-3"),
     ...overrides,
   });
 }
@@ -135,6 +208,7 @@ export function unavailableGrade(
     probability_grade_4: null,
     probability_grade_2_3: null,
     threshold: null,
+    malignancy: notDerivableMalignancy(),
     provenance: null,
     per_slice: null,
     message,

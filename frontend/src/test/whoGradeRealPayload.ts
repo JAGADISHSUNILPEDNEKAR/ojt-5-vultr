@@ -18,6 +18,15 @@ import type { WhoGradeInfo } from "../types/api";
  *
  * UCSF-PDGM is a public dataset (DOI 10.7937/tcia.bdgf-8v37, CC BY 4.0) and
  * this payload carries no patient identifier.
+ *
+ * The `malignancy` block and `provenance.grade_2_3_separation` were added by
+ * re-running the captured payload through `build_who_grade_info` — the backend
+ * function that serves every `who_grade` block — with the live
+ * `GRADE_2_3_SEPARATION` constant, and pasting its output. Neither was
+ * hand-written, which is the property this fixture exists to preserve. The
+ * malignancy is computed on read, and the separation finding is a constant the
+ * service attaches to every provenance, so this is what the API now returns for
+ * that same run.
  */
 export const REAL_WHO_GRADE_PAYLOAD = {
   "status": "completed",
@@ -27,6 +36,25 @@ export const REAL_WHO_GRADE_PAYLOAD = {
   "probability_grade_4": 0.998901244997978,
   "probability_grade_2_3": 0.001098755002021945,
   "threshold": 0.5,
+  "malignancy": {
+    "status": "derived",
+    "call": "malignant",
+    "is_prediction": false,
+    "derived_from": {
+      "field": "who_grade.grade_group",
+      "value": "4",
+      "display": "WHO CNS Grade 4"
+    },
+    "basis": "WHO Classification of Tumours of the Central Nervous System, 5th edition (WHO CNS 2021), doi:10.1093/neuonc/noab106",
+    "derivation": "Diffuse gliomas are graded 2, 3 or 4 under WHO CNS 2021, and all three grades are malignant. The predicted grade group is therefore malignant by definition of the grading system, not by a model decision.",
+    "reason": null,
+    "limitations": [
+      "This is conditional on the tumour being a diffuse glioma. The system cannot establish that: the tumour-type classifier was trained on an unrelated dataset and has never been evaluated as a gate for the grade model, so it is not used as one. On a meningioma, a pituitary tumour, a metastasis or a non-tumour finding, the premise fails and this statement does not apply.",
+      "This is a definition applied to a model's output, not a measurement. It inherits every error the grade prediction makes, and it carries no accuracy figure of its own because no benign/malignant ground truth exists in either training dataset.",
+      "No benign result is possible here. WHO CNS grade 1 entities are outside the grade model's cohort, so the absence of a benign call is a limit of the cohort and not evidence that a tumour is malignant.",
+      "Malignant is not a statement about prognosis, stage or treatment. No cancer stage is produced anywhere in this system."
+    ]
+  },
   "provenance": {
     "model_version": "who-grade-resnet18-roi-v2",
     "phase": "24",
@@ -127,6 +155,29 @@ export const REAL_WHO_GRADE_PAYLOAD = {
       "calibrated": false,
       "primary_metric": "balanced_accuracy",
       "evaluated_once_on": "2026-10-01"
+    },
+    "grade_2_3_separation": {
+      "measured": true,
+      "verdict": "no_separation",
+      "auc_2_vs_3": 0.4889,
+      "ci_95": [
+        0.3626,
+        0.6294
+      ],
+      "n_patients": 80,
+      "n_grade_2": 45,
+      "n_grade_3": 35,
+      "grade_3_recall": 0.0,
+      "grade_3_recall_ci": [
+        0.0,
+        0.099
+      ],
+      "evaluation": "out-of-fold, repeated 5-fold stratified cross-validation over the 397 development patients; the frozen test split was not opened",
+      "phase": "25",
+      "experiment": "grade_3class_exploratory",
+      "status": "exploratory",
+      "reference": "docs/grade_3class_exploratory_results.md",
+      "summary": "A 3-class model trained on the same ROI could not separate grade 2 from grade 3: AUC 0.489 (95% CI 0.363-0.629), an interval that contains chance. It identified none of the 35 grade-3 patients. Grade 2-3 is reported as one group because the distinction is not recoverable here, not only because the test split is too small to measure it."
     },
     "inference_seconds": 1.216,
     "inference_timestamp": "2026-10-01T06:14:16.415775+00:00",
