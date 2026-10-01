@@ -427,7 +427,7 @@ export interface WhoGradeProvenance {
  * never be rendered as evidence against one.
  */
 export interface WhoGradeMalignancy {
-  status: "derived" | "not_derivable";
+  status: "derived" | "not_derivable" | "withheld";
   call: "malignant" | null;
   is_prediction: false;
   derived_from?: {
@@ -437,14 +437,41 @@ export interface WhoGradeMalignancy {
   } | null;
   basis?: string | null;
   derivation?: string | null;
-  /** Why nothing could be derived. Present only when `not_derivable`. */
+  /** Why nothing was stated. Present on `not_derivable` and `withheld`. */
   reason?: string | null;
+  /**
+   * On `withheld`: the tumour-type prediction that contradicted the glioma
+   * premise, so a client can name what withheld the statement rather than
+   * reporting an unexplained absence.
+   */
+  contradicted_by?: {
+    field?: string;
+    value?: string;
+    label?: string;
+  } | null;
   /**
    * Required, and its first entry is the premise the statement rests on: that
    * the tumour is a diffuse glioma, which this system cannot establish. A
    * client that drops it misrepresents the output.
    */
   limitations: string[];
+}
+
+/**
+ * Whether this study falls in the cohort the grade model was built on.
+ *
+ * The grade model was developed on adult diffuse glioma and runs on any
+ * segmented study — it has no tumour-type gate. This records what the
+ * tumour-type classifier says about that premise. `supported` is agreement
+ * between two models, never verification. The only action it drives is
+ * **withholding**: a contradicted premise suppresses the malignancy statement
+ * and cautions the grade. It can never add or change a prediction.
+ */
+export interface WhoGradeCohortPremise {
+  status: "supported" | "contradicted" | "unknown";
+  tumour_type?: string | null;
+  tumour_type_label?: string | null;
+  message?: string | null;
 }
 
 export interface WhoGradeInfo {
@@ -462,6 +489,7 @@ export interface WhoGradeInfo {
   probability_grade_2_3: number | null;
   threshold: number | null;
   malignancy?: WhoGradeMalignancy | null;
+  cohort_premise?: WhoGradeCohortPremise | null;
   provenance: WhoGradeProvenance | null;
   per_slice?: WhoGradePerSlice[] | null;
   message: string | null;
