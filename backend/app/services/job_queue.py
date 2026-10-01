@@ -33,6 +33,10 @@ from app.inference.classification.unavailable import (
     NOT_REGISTERED_REASON,
     UnavailableClassificationService,
 )
+from app.inference.grade.unavailable import (
+    NOT_REGISTERED_REASON as GRADE_NOT_REGISTERED_REASON,
+    UnavailableWhoGradeService,
+)
 from app.services.job_service import JobService
 from app.services.result_service import ResultService
 from app.storage.filesystem import CaseStorage
@@ -88,6 +92,31 @@ def _classification_payload(status: str, *, message: str) -> dict:
     }
 
 
+def _who_grade_payload(status: str, *, message: str) -> dict:
+    """A WHO-grade block with NO grade in it.
+
+    Used for every status other than "completed". There is no grade group, no
+    probability and no provenance: a client that reads this cannot render a
+    grade, which is the point. The limitations travel with every status so a
+    reader of a failed grade still sees what the model would and would not
+    have been able to say.
+    """
+    from app.inference.grade.config import DISCLAIMER, LIMITATIONS
+
+    return {
+        "status": status,
+        "classification": None,
+        "grade_group": None,
+        "probability_grade_4": None,
+        "probability_grade_2_3": None,
+        "provenance": None,
+        "message": message,
+        "disclaimer": DISCLAIMER,
+        "limitations": list(LIMITATIONS),
+        "warnings": [],
+    }
+
+
 class JobQueue:
     """Application-level async FIFO queue with a single inference worker.
 
@@ -104,6 +133,7 @@ class JobQueue:
         upload_root: Path,
         *,
         classification_service: ClassificationService | None = None,
+        who_grade_service=None,
     ) -> None:
         self._settings = get_settings()
         self._inference_service = inference_service
@@ -113,6 +143,13 @@ class JobQueue:
         # "not_available" rather than a crash or a missing field.
         self._classification_service = (
             classification_service or UnavailableClassificationService(NOT_REGISTERED_REASON)
+        )
+        # Third pipeline, same rule: defaulting to the unavailable service
+        # rather than to None means every downstream path has one shape to
+        # handle, and a caller that forgets to pass a grade model gets an
+        # honest "not_available" rather than a crash or a missing field.
+        self._who_grade_service = who_grade_service or UnavailableWhoGradeService(
+            GRADE_NOT_REGISTERED_REASON
         )
         self._upload_root = upload_root
         # Limit queue depth to prevent memory exhaustion from queued jobs
@@ -355,6 +392,21 @@ class JobQueue:
                     case_id=item.case_id,
                     job_id=item.job_id,
                 )
+                gc.collect()
+
+                # ── WHO CNS grade group ──────────────────────────────────────
+                # Runs AFTER segmentation and AFTER tumour-type
+                # classification, inside its own error boundary and on the
+                # segmentation THIS job produced. It is a third independent
+                # pipeline: it reads the same uploaded modalities and the same
+                # mask, and it can fail without touching either of the two
+                # results already attached above.
+                inference_result.metadata["who_grade"] = self._grade_case(
+                    case_dir=paths.input_dir,
+                    segmentation_path=seg_path,
+                    case_id=item.case_id,
+                    job_id=item.job_id,
+                )
                 (job_output_dir / "result.json").write_text(
                     json.dumps(inference_result.metadata, indent=2, default=str),
                     encoding="utf-8",
@@ -396,6 +448,12 @@ class JobQueue:
                         "classification_status": inference_result.metadata.get(
                             "classification", {}
                         ).get("status"),
+                        "who_grade_status": inference_result.metadata.get(
+                            "who_grade", {}
+                        ).get("status"),
+                        "who_grade_group": inference_result.metadata.get(
+                            "who_grade", {}
+                        ).get("grade_group"),
                         "classification_seconds": inference_result.metadata.get(
                             "classification", {}
                         ).get("provenance", {}).get("inference_seconds")
@@ -507,6 +565,75 @@ class JobQueue:
             return _classification_payload(
                 "failed",
                 message="The classifier returned an unrecognised result for this case.",
+            )
+        return payload
+
+
+    def _grade_case(
+        self,
+        *,
+        case_dir: Path,
+        segmentation_path: Path,
+        case_id: str,
+        job_id: str,
+    ) -> dict:
+        """Run WHO CNS grade inference. NEVER raises.
+
+        Additive, exactly like classification: a user must still be able to
+        inspect the segmentation, volumes, measurements, tumour type and 3D
+        visualisation when the grade model is missing, misconfigured, or
+        fails on this particular study. Every failure mode therefore returns
+        a payload with an explicit status and a safe, path-free message
+        instead of propagating — and, critically, with NO grade in it. There
+        is no code path here that fabricates a grade group or a probability.
+
+        The grade model holds the device only for the duration of this call
+        and releases its cache immediately afterwards, so the three pipelines
+        are never resident on the device at peak simultaneously.
+        """
+        service = self._who_grade_service
+        if not getattr(service, "available", False):
+            reason = getattr(service, "reason", None) or GRADE_NOT_REGISTERED_REASON
+            return _who_grade_payload("not_available", message=reason)
+
+        try:
+            with self._inference_lock:
+                payload = service.predict(
+                    case_dir=case_dir,
+                    segmentation_path=segmentation_path,
+                    case_id=case_id,
+                )
+        except Exception as exc:  # noqa: BLE001 - the grade must never fail the job
+            from app.inference.grade.service import WhoGradeNotApplicableError
+
+            if isinstance(exc, WhoGradeNotApplicableError):
+                logger.info(
+                    "who_grade_not_applicable",
+                    extra={"job_id": job_id, "case_id": case_id, "reason": str(exc)},
+                )
+                return _who_grade_payload("not_applicable", message=str(exc))
+
+            logger.exception(
+                "who_grade_failed",
+                extra={"job_id": job_id, "case_id": case_id},
+            )
+            return _who_grade_payload(
+                "failed",
+                message=(
+                    "The WHO CNS grade could not be computed for this study. "
+                    "The segmentation, tumour-type classification, "
+                    "measurements and visualisation below are unaffected."
+                ),
+            )
+
+        if not isinstance(payload, dict) or payload.get("status") != "completed":
+            logger.error(
+                "who_grade_malformed_payload",
+                extra={"job_id": job_id, "case_id": case_id},
+            )
+            return _who_grade_payload(
+                "failed",
+                message="The WHO-grade model returned an unrecognised result.",
             )
         return payload
 

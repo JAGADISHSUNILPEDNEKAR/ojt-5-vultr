@@ -4,6 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from app.schemas.classification import ClassificationInfo
+from app.schemas.grade import WhoGradeInfo
 
 
 class SegmentationInfo(BaseModel):
@@ -110,6 +111,12 @@ class ResultResponse(BaseModel):
     # A failed or absent classifier leaves segmentation, measurements and
     # evaluation above completely intact.
     classification: ClassificationInfo
+    # Always present, never optional, for the same reason as `classification`:
+    # a client reads `who_grade.status` first and a grade appears only when
+    # that status is "completed". A THIRD independent pipeline — a failed or
+    # absent grade model leaves segmentation, measurements, evaluation and
+    # tumour type above completely intact.
+    who_grade: WhoGradeInfo
     provenance: ProvenanceInfo | None = None
     created_at: datetime | None = None
 
@@ -124,5 +131,6 @@ class ReportResponse(BaseModel):
     measurements: MeasurementsInfo
     evaluation: EvaluationInfo
     classification: ClassificationInfo
+    who_grade: WhoGradeInfo
     provenance: ProvenanceInfo
     created_at: datetime

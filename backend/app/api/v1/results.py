@@ -53,6 +53,7 @@ def get_report(
         measurements=response.measurements,
         evaluation=response.evaluation,
         classification=response.classification,
+        who_grade=response.who_grade,
         provenance=response.provenance,
         created_at=response.created_at,
     )
@@ -74,6 +75,23 @@ def get_classification(
     """
     result = service.get_result(result_id)
     return service.to_response(result).classification.model_dump(mode="json")
+
+
+@router.get("/{result_id}/who-grade", response_model=dict)
+def get_who_grade(
+    result_id: str,
+    service: ResultService = Depends(get_result_service),
+) -> dict:
+    """The WHO CNS grade group for a completed job.
+
+    Always 200 for a result that exists, even when no grade was produced: the
+    body's `status` field carries that fact. A 404 here would be
+    indistinguishable from an unknown result id, and a client polling for the
+    grade would have no way to tell "no grade model on this server" from
+    "wrong URL".
+    """
+    result = service.get_result(result_id)
+    return service.to_response(result).who_grade.model_dump(mode="json")
 
 
 @router.get("/{result_id}/artifacts/segmentation")

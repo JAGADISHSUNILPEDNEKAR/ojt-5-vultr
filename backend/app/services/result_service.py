@@ -18,6 +18,7 @@ from app.inference.base import InferenceResult
 from app.services.provenance import assess_provenance, sha256_file
 from app.storage.filesystem import CaseStorage
 from app.schemas.classification import ClassificationInfo, UnsupportedTask
+from app.schemas.grade import WhoGradeInfo
 from app.schemas.results import (
     EvaluationInfo,
     MeasurementsInfo,
@@ -32,6 +33,12 @@ _CLASSIFICATION_ABSENT_MESSAGE = (
     "No tumour-type classification was recorded for this result. It was "
     "produced on a server with no classifier registered, or before the "
     "classification feature existed."
+)
+
+_WHO_GRADE_ABSENT_MESSAGE = (
+    "No WHO CNS grade was recorded for this result. It was produced on a "
+    "server with no grade model registered, or before the WHO-grade feature "
+    "existed."
 )
 
 
@@ -104,6 +111,62 @@ def build_classification_info(raw: object) -> ClassificationInfo:
             who_grade=who_grade,
             benign_malignant=benign_malignant,
             message="The stored classification is marked complete but carries no prediction.",
+        )
+    return info
+
+
+def build_who_grade_info(raw: object) -> WhoGradeInfo:
+    """Parse the stored WHO-grade block into its API shape.
+
+    Defensive by design, for the same reason as
+    :func:`build_classification_info`: this reads a JSON blob that an earlier
+    version of the application wrote, and the stakes of rendering a bad one
+    are higher here than anywhere else in the result.
+
+    * a missing block becomes an explicit ``not_available``, never an empty
+      grade;
+    * an unrecognised status is demoted to ``failed`` rather than guessed at;
+    * a block that claims ``completed`` but carries no grade group, no
+      probability, or a probability outside [0, 1] is demoted to ``failed``
+      rather than rendered as a confident grade.
+
+    Nothing in this function can invent a grade: every failure path produces a
+    status and a message and no ``grade_group`` at all.
+    """
+    if not isinstance(raw, dict):
+        return WhoGradeInfo(status="not_available", message=_WHO_GRADE_ABSENT_MESSAGE)
+
+    status = raw.get("status")
+    if status not in {"completed", "not_available", "failed", "not_applicable"}:
+        return WhoGradeInfo(
+            status="failed",
+            message="The stored WHO-grade record is not in a recognised form.",
+        )
+
+    if status != "completed":
+        return WhoGradeInfo(
+            status=status,
+            message=raw.get("message") if isinstance(raw.get("message"), str) else None,
+            limitations=[w for w in (raw.get("limitations") or []) if isinstance(w, str)],
+            warnings=[w for w in (raw.get("warnings") or []) if isinstance(w, str)],
+        )
+
+    try:
+        info = WhoGradeInfo.model_validate(raw)
+    except Exception:  # noqa: BLE001 - a malformed record is never rendered as a grade
+        logger.warning("who_grade_record_unparsable")
+        return WhoGradeInfo(
+            status="failed",
+            message="The stored WHO-grade record could not be read.",
+        )
+
+    if info.grade_group is None or info.probability_grade_4 is None:
+        return WhoGradeInfo(
+            status="failed",
+            message=(
+                "The stored WHO-grade record is marked complete but carries no "
+                "grade group."
+            ),
         )
     return info
 
@@ -247,6 +310,7 @@ class ResultService:
             measurements=measurements,
             evaluation=evaluation,
             classification=build_classification_info(metadata_data.get("classification")),
+            who_grade=build_who_grade_info(metadata_data.get("who_grade")),
             provenance=provenance,
             created_at=result.created_at,
         )
