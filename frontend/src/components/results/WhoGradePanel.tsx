@@ -200,6 +200,27 @@ export function WhoGradePanel({
           separates grade 4 from grade 2–3 taken together, and does not
           distinguish grade 2 from grade 3.
         </p>
+        {/*
+          Stated unconditionally, and that is the point. This used to be a
+          caution rendered only when the tumour-type classifier predicted a
+          non-glioma — which made the limit of the in-domain model contingent
+          on the out-of-domain one, and left it unsaid in exactly the case it
+          matters most: a genuine non-glioma the classifier failed to flag.
+          A cohort limit is a property of the model, so it is printed whenever
+          the model is.
+        */}
+        <p
+          className="mt-2 text-sm leading-relaxed text-ink-500"
+          data-testid="who-grade-cohort-scope"
+        >
+          The grade model was developed and evaluated on{" "}
+          <span className="font-medium text-ink-700">adult diffuse glioma only</span>, and it
+          has no tumour-type gate — it grades whatever was segmented. A grade
+          here means where this study falls <em>if</em> it is an adult diffuse
+          glioma. It is not a finding that the tumour is one, and WHO CNS 2021
+          grade 4 does not apply to every tumour type: meningioma, for
+          instance, is graded 1–3.
+        </p>
       </div>
 
       {status === "completed" ? (
