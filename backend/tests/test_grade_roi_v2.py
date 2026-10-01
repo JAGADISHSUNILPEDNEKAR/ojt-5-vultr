@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import csv
 import inspect
+import os
 import re
 import sys
 from pathlib import Path
@@ -54,6 +55,7 @@ pytest.importorskip("torchvision", reason="Phase 24 needs torchvision")
 from training.grade import (  # noqa: E402
     cnn_data,
     features,
+    final_test,
     preprocess,
     roi_v2,
     roi_v2_cache,
@@ -816,3 +818,196 @@ def test_the_roi_decision_uses_only_the_equal_footing_selection_seed():
     extension = summary["seed_extension"]
     assert extension["factors_with_all_three_seeds"] == [1.25, 2.8]
     assert "barred from re-opening" in extension["role"]
+
+
+# --------------------------------------------------------------------------
+# The final test evaluation — prepared, gated, and exercised before it counts
+#
+# These drive training/grade/final_test.py on the synthetic cache. The point is
+# the same one commit f53bee4 made about Stage C: a defect in the final
+# evaluation would surface at the single moment it must not, because the test
+# split is opened once and cannot be re-opened to fix a bug.
+# --------------------------------------------------------------------------
+
+
+def test_the_final_lock_pins_the_stage_a_decision():
+    """The lock is Stage A's output, not a number someone typed."""
+    assert final_test.LOCK["context_factor"] == 1.75
+    assert final_test.LOCK["final_epochs"] == 8
+    assert final_test.LOCK["seeds"] == list(roi_v2.SEEDS)
+    assert final_test.LOCK["threshold"] == roi_v2.THRESHOLD
+    # Stage B must inherit the Stage A schedule, not re-anneal over 8 epochs.
+    assert final_test.LOCK["schedule_epochs"] == roi_v2.EPOCH_BUDGET
+    assert final_test.EXPECTED_TEST_PATIENTS == 98
+
+
+def test_the_existing_test_split_guards_are_not_weakened():
+    """final_test adds a path; it must not open one for anybody else."""
+    assert "test" not in roi_v2_cache.ALLOWED_SPLITS
+    with pytest.raises(features.TestSplitAccessError):
+        features.load_rows(DOCS_DIR / "grade_manifest.csv", splits=("test",))
+    with pytest.raises(cnn_data.TestSplitAccessError):
+        cnn_data.load_patient_index(
+            DOCS_DIR / "grade_manifest.csv", Path("/nonexistent"), splits=("test",)
+        )
+
+
+def test_the_cache_builder_still_refuses_test_by_default(cache: dict):
+    """The new authorised_splits parameter defaults to refusing the test split."""
+    rows = [r for r in cache["rows"] if r["dataset_split"] == "test"]
+    assert rows
+    with pytest.raises(features.TestSplitAccessError):
+        roi_v2_cache.build_one_factor(
+            rows, Path("/nonexistent"), cache["cache_root"],
+            context_factor=1.25, progress=False,
+        )
+
+
+def test_test_rows_are_refused_without_explicit_authorisation(cache: dict):
+    with pytest.raises(features.TestSplitAccessError):
+        final_test.load_test_rows(cache["manifest"], authorised=False)
+
+
+def test_authorised_test_rows_exclude_follow_ups_and_other_splits(
+    cache: dict, monkeypatch
+):
+    monkeypatch.setattr(final_test, "EXPECTED_TEST_PATIENTS", 4)
+    rows = final_test.load_test_rows(cache["manifest"], authorised=True)
+    assert len(rows) == 4
+    assert {r["dataset_split"] for r in rows} == {"test"}
+    assert not [r for r in rows if "_FU" in r["study_id"]]
+
+
+def test_a_test_cohort_of_the_wrong_size_stops_the_evaluation(cache: dict):
+    """A mis-pointed manifest fails loudly rather than scoring a different cohort."""
+    with pytest.raises(final_test.FinalTestError, match="98 test patients"):
+        final_test.load_test_rows(cache["manifest"], authorised=True)
+
+
+def test_the_final_evaluation_scores_test_and_never_opens_validation(
+    cache: dict, monkeypatch
+):
+    """The whole path, on the toy cache, with every np.load recorded."""
+    monkeypatch.setattr(final_test, "EXPECTED_TEST_PATIENTS", 4)
+    monkeypatch.setattr(roi_v2, "EXPECTED_TRAIN_PATIENTS", 10)
+    monkeypatch.setitem(final_test.LOCK, "context_factor", 1.25)
+    monkeypatch.setitem(final_test.LOCK, "final_epochs", 1)
+    monkeypatch.setitem(final_test.LOCK, "seeds", [20240517])
+
+    opened: list[str] = []
+    real_load = np.load
+
+    def recording_load(path, *args, **kwargs):
+        opened.append(str(path))
+        return real_load(path, *args, **kwargs)
+
+    monkeypatch.setattr(np, "load", recording_load)
+
+    result = final_test.final_test_evaluation(
+        cache_root=cache["cache_root"],
+        manifest=cache["manifest"],
+        device="cpu",
+        authorised=True,
+        progress=False,
+    )
+
+    assert result["n_test_patients"] == 4
+    assert result["report"]["split"] == "test"
+    assert result["report"]["n_patients"] == 4
+    assert result["threshold_tuned"] is False
+    assert result["calibration_fitted_on_test"] is False
+    assert result["model_selection_used_test"] is False
+    assert result["validation_used_for_this_result"] is False
+
+    # Only train and test files were read; no validation patient and no
+    # follow-up study was opened at any point.
+    assert opened, "the instrumentation recorded nothing"
+    assert not [p for p in opened if f"{os.sep}val{os.sep}" in p]
+    assert not [p for p in opened if "_FU" in p]
+    assert [p for p in opened if f"{os.sep}test{os.sep}" in p]
+
+
+def test_the_final_evaluation_aggregates_patients_not_slices(
+    cache: dict, monkeypatch
+):
+    monkeypatch.setattr(final_test, "EXPECTED_TEST_PATIENTS", 4)
+    monkeypatch.setattr(roi_v2, "EXPECTED_TRAIN_PATIENTS", 10)
+    monkeypatch.setitem(final_test.LOCK, "context_factor", 1.25)
+    monkeypatch.setitem(final_test.LOCK, "final_epochs", 1)
+    monkeypatch.setitem(final_test.LOCK, "seeds", [20240517])
+
+    result = final_test.final_test_evaluation(
+        cache_root=cache["cache_root"],
+        manifest=cache["manifest"],
+        device="cpu",
+        authorised=True,
+        progress=False,
+    )
+    ensemble = result["ensemble"]
+    # Four patients, each one row — not one row per cached slice.
+    assert len(ensemble["patient_id"]) == 4
+    assert len(set(ensemble["patient_id"])) == 4
+    assert len(ensemble["probability"]) == 4
+    assert result["ensemble"]["prediction"] == [
+        int(p >= final_test.LOCK["threshold"]) for p in ensemble["probability"]
+    ]
+
+
+def test_the_seed_ensemble_is_the_mean_of_its_seeds(cache: dict, monkeypatch):
+    monkeypatch.setattr(final_test, "EXPECTED_TEST_PATIENTS", 4)
+    monkeypatch.setattr(roi_v2, "EXPECTED_TRAIN_PATIENTS", 10)
+    monkeypatch.setitem(final_test.LOCK, "context_factor", 1.25)
+    monkeypatch.setitem(final_test.LOCK, "final_epochs", 1)
+    monkeypatch.setitem(final_test.LOCK, "seeds", [20240517, 20240518])
+
+    captured: list[np.ndarray] = []
+    real_scores = roi_v2.patient_scores
+
+    def capturing(table, probabilities, **kwargs):
+        out = real_scores(table, probabilities, **kwargs)
+        captured.append(np.asarray(out["probability"], dtype=float))
+        return out
+
+    monkeypatch.setattr(roi_v2, "patient_scores", capturing)
+    result = final_test.final_test_evaluation(
+        cache_root=cache["cache_root"],
+        manifest=cache["manifest"],
+        device="cpu",
+        authorised=True,
+        progress=False,
+    )
+    assert len(captured) == 2
+    np.testing.assert_allclose(
+        result["ensemble"]["probability"], np.mean(np.vstack(captured), axis=0),
+        rtol=1e-9, atol=1e-12,
+    )
+
+
+def test_the_cli_refuses_without_the_authorisation_flag(monkeypatch, capsys):
+    monkeypatch.setattr(
+        sys, "argv",
+        ["final_test.py", "--step", "evaluate",
+         "--cache-root", "/nonexistent", "--out-dir", "/nonexistent"],
+    )
+    assert final_test.main() == 2
+    assert "REFUSED" in capsys.readouterr().err
+
+
+def test_a_completed_final_evaluation_is_never_overwritten(tmp_path, monkeypatch):
+    """'Evaluated once' is enforced, not merely intended."""
+    target = tmp_path / "predictions" / "final_test_cf_1p75.json"
+    target.parent.mkdir(parents=True)
+    target.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv",
+        ["final_test.py", "--step", "evaluate",
+         "--cache-root", str(tmp_path), "--out-dir", str(tmp_path),
+         final_test.AUTHORISATION_FLAG],
+    )
+    monkeypatch.setattr(final_test, "verify_lock", lambda *a, **k: {"manifest_sha256": "x", "lock_document": "x", "lock_document_sha256": "x"})
+    monkeypatch.setattr(final_test, "verify_stage_a", lambda *a, **k: {
+        "roi_decision": {"selected_context_factor": 1.75, "rule": "r"},
+        "stage_b_epoch": {"final_epochs": 8},
+    })
+    with pytest.raises(final_test.FinalTestError, match="refusing to overwrite"):
+        final_test.main()
