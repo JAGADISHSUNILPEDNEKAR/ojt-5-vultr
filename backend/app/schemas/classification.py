@@ -18,7 +18,7 @@ Design rules these types enforce structurally, not by convention:
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -48,6 +48,37 @@ class TumourTypePrediction(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     description: str
     probabilities: list[ClassProbability]
+
+
+class TumourTypeCall(BaseModel):
+    """Whether the tumour-type prediction may be stated as this study's type.
+
+    The classifier was trained on non-skull-stripped clinical T1ce; this
+    application accepts only skull-stripped BraTS-format studies, so it is out
+    of domain on every case it receives. ``app/inference/classification/
+    domain.py`` owns that decision and the measurement behind it.
+
+    The shape keeps the two facts apart, because a client must be able to show
+    the distribution without stating a type:
+
+    * ``status`` is ``"withheld"`` or ``"asserted"``, read structurally. A
+      client renders a headline tumour type ONLY on ``"asserted"``.
+    * ``prediction`` on the parent block stays populated either way. It is the
+      model's output and it is true as such; what ``withheld`` denies is that
+      it is a finding about the patient.
+    * ``measured`` carries the observed cost of the domain gap, so a client
+      can quantify the caveat instead of asserting a bare "unreliable".
+    """
+
+    status: Literal["asserted", "withheld"]
+    input_domain: str | None = None
+    reason: str | None = None
+    """Why nothing was stated. Present on ``withheld``."""
+    summary: str | None = None
+    """A short headline replacement, for the slot the type would have filled."""
+    note: str | None = None
+    """Present on ``asserted``."""
+    measured: dict[str, Any] | None = None
 
 
 class UnsupportedTask(BaseModel):
@@ -99,6 +130,13 @@ class ClassificationInfo(BaseModel):
 
     status: ClassificationStatus
     prediction: TumourTypePrediction | None = None
+    call: TumourTypeCall | None = None
+    """Whether ``prediction`` may be read as this study's tumour type.
+
+    Separate from ``prediction`` on purpose: the model's output and the
+    claim that the output describes this patient are different statements,
+    and out-of-domain input makes the second one false while leaving the
+    first one true. See :class:`TumourTypeCall`."""
     who_grade: UnsupportedTask
     benign_malignant: UnsupportedTask
     provenance: ClassificationProvenance | None = None
