@@ -4,11 +4,14 @@ from app.api.deps import get_subject_service
 from app.auth.dependencies import get_current_user
 from app.schemas.subjects import (
     SubjectCreate,
-    SubjectRanoResponse,
     SubjectListResponse,
+    SubjectRanoResponse,
     SubjectResponse,
     SubjectTimelineResponse,
     SubjectUpdate,
+    TreatmentEventInput,
+    TreatmentEventListResponse,
+    TreatmentEventResponse,
 )
 from app.services.subject_service import SubjectService
 
@@ -110,3 +113,51 @@ def get_rano_series(
     excluded and listed; studies with no entered assessment are listed too.
     """
     return service.rano_series(subject_id)
+
+
+@router.get("/{subject_id}/treatment", response_model=TreatmentEventListResponse)
+def list_treatment_events(
+    subject_id: str,
+    service: SubjectService = Depends(get_subject_service),
+) -> TreatmentEventListResponse:
+    """The subject's treatment events, earliest first.
+
+    Also reports every radiotherapy course end the RANO window is taken from, and
+    which source supplied them, so a legacy single date is distinguishable from
+    real courses.
+    """
+    return service.treatment_events(subject_id)
+
+
+@router.post("/{subject_id}/treatment", response_model=TreatmentEventResponse, status_code=201)
+def add_treatment_event(
+    subject_id: str,
+    payload: TreatmentEventInput,
+    service: SubjectService = Depends(get_subject_service),
+) -> TreatmentEventResponse:
+    """Record a treatment event.
+
+    A radiotherapy event changes what a response assessment may assert, because
+    its end opens the 12-week window in which RANO will not call progression from
+    imaging alone.
+    """
+    return service.treatment_event_response(service.add_treatment_event(subject_id, payload))
+
+
+@router.put("/treatment/{event_id}", response_model=TreatmentEventResponse)
+def update_treatment_event(
+    event_id: str,
+    payload: TreatmentEventInput,
+    service: SubjectService = Depends(get_subject_service),
+) -> TreatmentEventResponse:
+    return service.treatment_event_response(service.update_treatment_event(event_id, payload))
+
+
+@router.delete("/treatment/{event_id}", status_code=204)
+def delete_treatment_event(
+    event_id: str,
+    service: SubjectService = Depends(get_subject_service),
+) -> Response:
+    """Delete a treatment event. Never touches imaging or an assessment."""
+    service.delete_treatment_event(event_id)
+    return Response(status_code=204)
