@@ -267,6 +267,31 @@ export interface EvaluationInfo {
 }
 
 /**
+ * How much this study's intensity distribution resembles the reference set.
+ *
+ * Indicative, never a gate and never a verdict. `not_available` means no
+ * comparison was made — it is NOT a passing result, and the UI must not render
+ * it as one.
+ */
+export type InputSimilarityStatus =
+  | "below_reference"
+  | "within_reference"
+  | "above_reference"
+  | "not_available";
+
+export interface InputSimilarityInfo {
+  status: InputSimilarityStatus;
+  /** Mean of IQR / (p95 - p5) over the four modalities' foreground. */
+  mean_bulk_fraction: number | null;
+  per_modality_bulk_fraction: Record<string, number>;
+  reference_range: number[] | null;
+  reference_n: number | null;
+  comparison_domain: string | null;
+  comparison_range: number[] | null;
+  detail: string;
+}
+
+/**
  * The backend's authoritative provenance verdict for a stored result
  * (backend/app/services/provenance.py). Anything other than these literal
  * values must be treated as invalid by clients.
@@ -661,6 +686,7 @@ export interface ResultResponse {
   evaluation: EvaluationInfo;
   classification?: ClassificationInfo | null;
   who_grade?: WhoGradeInfo | null;
+  input_similarity?: InputSimilarityInfo | null;
   provenance: ProvenanceInfo | null;
   created_at: string;
 }
@@ -674,6 +700,7 @@ export interface ReportResponse {
   evaluation: EvaluationInfo;
   classification?: ClassificationInfo | null;
   who_grade?: WhoGradeInfo | null;
+  input_similarity?: InputSimilarityInfo | null;
   provenance: ProvenanceInfo;
   created_at: string;
 }
