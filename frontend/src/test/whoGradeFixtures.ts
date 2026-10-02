@@ -217,6 +217,103 @@ export function withheldMalignancy(
   };
 }
 
+export const CALIBRATION_SOURCE =
+  "75-patient inner calibration subset (not the test split). Bin counts are " +
+  "small, so these are indicative of where the model is trustworthy, not a " +
+  "measured error rate for this study.";
+
+export const OPERATING_POINT = {
+  test_patients: 98,
+  sensitivity_grade_4: 0.9747,
+  specificity_grade_2_3: 0.4737,
+  predicted_grade_4_rate: 87 / 98,
+  test_prevalence_grade_4: 79 / 98,
+  training_patients_grade_4: 396,
+  training_patients_lower_grade: 99,
+  summary:
+    "On its own 98-patient test split this model returned grade 4 for 87 of " +
+    "98 studies and identified fewer than half of the grade 2/3 patients " +
+    "(specificity 0.47, sensitivity 0.97). It was trained on 396 grade-4 " +
+    "against 99 lower-grade patients. Grade 4 is its majority answer, so a " +
+    "grade-4 result carries less information than a grade 2-3 one.",
+};
+
+/** A unanimous ensemble in the one calibration bin that is trustworthy. */
+export function decisiveReliability(
+  overrides: Partial<NonNullable<WhoGradeInfo["reliability"]>> = {},
+): NonNullable<WhoGradeInfo["reliability"]> {
+  return {
+    status: "decisive",
+    probability: 0.91,
+    threshold: 0.5,
+    distance_from_threshold: 0.41,
+    seed_agreement: {
+      unanimous: true,
+      total: 3,
+      above_threshold: 3,
+      below_threshold: 0,
+      per_seed: [
+        { seed: 20240517, probability_grade_4: 0.93 },
+        { seed: 20240518, probability_grade_4: 0.9 },
+        { seed: 20240519, probability_grade_4: 0.9 },
+      ],
+      spread: 0.03,
+    },
+    calibration_bin: { lower: 0.9, upper: 1.0, n: 49, predicted: 0.97, observed: 0.959 },
+    calibration_source: CALIBRATION_SOURCE,
+    operating_point: OPERATING_POINT,
+    message: "All 3 models in the ensemble place this study on the same side of the decision threshold.",
+    ...overrides,
+  };
+}
+
+/**
+ * The real `BraTS-SSA-00040`: mean 0.5176 from seeds 0.4106 / 0.7762 / 0.3660,
+ * so two of three members predict grade 2-3 while the panel says grade 4.
+ */
+export function unresolvedReliability(
+  overrides: Partial<NonNullable<WhoGradeInfo["reliability"]>> = {},
+): NonNullable<WhoGradeInfo["reliability"]> {
+  return {
+    status: "unresolved",
+    probability: 0.5176,
+    threshold: 0.5,
+    distance_from_threshold: 0.0176,
+    seed_agreement: {
+      unanimous: false,
+      total: 3,
+      above_threshold: 1,
+      below_threshold: 2,
+      per_seed: [
+        { seed: 20240517, probability_grade_4: 0.4106 },
+        { seed: 20240518, probability_grade_4: 0.7762 },
+        { seed: 20240519, probability_grade_4: 0.366 },
+      ],
+      spread: 0.4102,
+    },
+    calibration_bin: { lower: 0.5, upper: 0.6, n: 0, predicted: null, observed: null },
+    calibration_source: CALIBRATION_SOURCE,
+    operating_point: OPERATING_POINT,
+    message:
+      "The three models in this ensemble do not agree on which side of the " +
+      "decision threshold this study falls: 2 of 3 predict grade 2-3. The " +
+      "reported group is the mean of their probabilities, which is the locked " +
+      "output and is unchanged — but it is one threshold crossing away from " +
+      "the opposite answer, and should not be read as a settled call.",
+    ...overrides,
+  };
+}
+
+/** The real `BraTS-SSA-00040`, end to end. */
+export function unresolvedGrade4(overrides: Partial<WhoGradeInfo> = {}): WhoGradeInfo {
+  return grade4({
+    probability_grade_4: 0.5176,
+    probability_grade_2_3: 0.4824,
+    reliability: unresolvedReliability(),
+    ...overrides,
+  });
+}
+
 export function grade4(overrides: Partial<WhoGradeInfo> = {}): WhoGradeInfo {
   return {
     status: "completed",
@@ -228,6 +325,7 @@ export function grade4(overrides: Partial<WhoGradeInfo> = {}): WhoGradeInfo {
     probability_grade_2_3: 0.09,
     threshold: 0.5,
     malignancy: derivedMalignancy("4"),
+    reliability: decisiveReliability(),
     cohort_premise: supportedPremise(),
     provenance: gradeProvenance(),
     per_slice: null,

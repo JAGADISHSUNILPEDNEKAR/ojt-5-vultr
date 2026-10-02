@@ -510,6 +510,58 @@ export interface WhoGradeCohortPremise {
   message?: string | null;
 }
 
+/**
+ * Whether the three ensemble members agree on the side of the threshold.
+ *
+ * The locked primary model is the MEAN of the three seeds' probabilities, so
+ * the mean can cross the threshold while most members sit on the other side.
+ * Measured on `BraTS-SSA-00040`: mean 0.5176, seeds 0.4106 / 0.7762 / 0.3660
+ * — two of three predict grade 2-3, and the UI printed "WHO CNS Grade 4".
+ */
+export interface WhoGradeSeedAgreement {
+  unanimous: boolean;
+  total: number;
+  above_threshold: number;
+  below_threshold: number;
+  per_seed: { seed?: number | null; probability_grade_4: number }[];
+  spread?: number | null;
+}
+
+/**
+ * How much weight the grade probability can carry.
+ *
+ * Qualifies the grade and never changes it. Render `status === "unresolved"`
+ * as a grade that is one threshold crossing from the opposite answer, not as
+ * a settled call, and show `calibration_bin` so a reader can tell p = 0.52
+ * from p = 0.99 — the 0.5 threshold renders both as the same string.
+ */
+export interface WhoGradeReliability {
+  status: "decisive" | "unresolved" | "unknown";
+  probability?: number | null;
+  threshold?: number | null;
+  distance_from_threshold?: number | null;
+  seed_agreement?: WhoGradeSeedAgreement | null;
+  calibration_bin?: {
+    lower: number;
+    upper: number;
+    n: number;
+    predicted?: number | null;
+    observed?: number | null;
+  } | null;
+  calibration_source?: string | null;
+  operating_point?: {
+    test_patients?: number;
+    sensitivity_grade_4?: number;
+    specificity_grade_2_3?: number;
+    predicted_grade_4_rate?: number;
+    test_prevalence_grade_4?: number;
+    training_patients_grade_4?: number;
+    training_patients_lower_grade?: number;
+    summary?: string;
+  } | null;
+  message?: string | null;
+}
+
 export interface WhoGradeInfo {
   status: WhoGradeStatus;
   /** "WHO CNS Grade 4" or "WHO CNS Grade 2–3". */
@@ -525,6 +577,7 @@ export interface WhoGradeInfo {
   probability_grade_2_3: number | null;
   threshold: number | null;
   malignancy?: WhoGradeMalignancy | null;
+  reliability?: WhoGradeReliability | null;
   cohort_premise?: WhoGradeCohortPremise | null;
   provenance: WhoGradeProvenance | null;
   per_slice?: WhoGradePerSlice[] | null;
