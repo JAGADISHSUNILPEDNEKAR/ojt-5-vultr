@@ -8,6 +8,7 @@ import { REGION_CONFIG } from "../types/viewer";
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
 import { WhoGradePanel } from "../components/results/WhoGradePanel";
 import { TumorBurdenPanel } from "../components/results/TumorBurdenPanel";
+import { InputSimilarityPanel } from "../components/results/InputSimilarityPanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
 export function ReportPage() {
@@ -222,6 +223,16 @@ export function ReportPage() {
            </div>
         </section>
 
+        <section aria-labelledby="input-similarity-heading" className="mb-10 space-y-4">
+          <h2 id="input-similarity-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">5b. Input Similarity</h2>
+          <ErrorBoundary
+            fallbackTitle="Input similarity could not be displayed."
+            fallbackMessage="An unexpected error occurred while rendering the input-similarity panel. Treat this result's similarity to the model's reference data as unassessed."
+          >
+            <InputSimilarityPanel similarity={report.input_similarity} variant="report" />
+          </ErrorBoundary>
+        </section>
+
         <section aria-labelledby="ai-analysis-heading" className="mb-10 space-y-4">
           <h2 id="ai-analysis-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">6. AI Analysis (Tumour Type)</h2>
           <ErrorBoundary
@@ -345,6 +356,7 @@ export function ReportPage() {
             <li><strong>Research Prototype:</strong> This software is a research prototype and is <strong>not a medical device</strong>.</li>
             <li><strong>Not Clinically Validated:</strong> The outputs are not clinically validated and must not be used for diagnosis, treatment, or clinical decision-making. No clinical diagnosis is produced.</li>
             <li><strong>Model Dependence:</strong> Segmentation performance depends heavily on the training data distribution and the specific trained model loaded.</li>
+            <li><strong>Input similarity is indicative:</strong> the similarity check in section 5b compares the shape of this study&apos;s intensity distribution against a small set of reference studies. It is not a validated out-of-distribution detector, it has no measured detection rate, and a result inside the reference range is not a statement that the segmentation or any prediction is correct.</li>
             <li><strong>Extents are automated, not caliper measurements:</strong> maximal 3D extent and the major/minor pair are computed from the segmentation mask between voxel centres, so each reads up to one voxel width shorter than an edge-to-edge measurement. The bidimensional product is <strong>not a RANO measurement</strong> — RANO requires a reader-chosen slice and reader-drawn perpendiculars — and no response category (CR/PR/SD/PD) is computed anywhere in this report.</li>
             <li><strong>Metrics Availability:</strong> Quantitative evaluation metrics (such as Dice score) require the presence of a ground truth segmentation and are unavailable otherwise.</li>
             <li><strong>Performance Variables:</strong> Inference performance (speed) depends significantly on the underlying hardware (CPU vs. GPU) and the specific patch size configured.</li>

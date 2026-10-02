@@ -20,6 +20,7 @@ import { assessResultProvenance, type ProvenanceAssessment } from "../lib/proven
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
 import { WhoGradePanel } from "../components/results/WhoGradePanel";
 import { TumorBurdenPanel } from "../components/results/TumorBurdenPanel";
+import { InputSimilarityPanel } from "../components/results/InputSimilarityPanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
 /** Milliseconds between job-status polls while a job is QUEUED or RUNNING. */
@@ -313,6 +314,19 @@ export function ResultsPage() {
               </div>
             )}
           </section>
+
+          {/* How much this study resembles the model's reference data sits
+              ABOVE every prediction, because it qualifies all of them. A
+              reader must pass it before reaching a grade, not find it as a
+              footnote afterwards. */}
+          {result && (
+            <ErrorBoundary
+              fallbackTitle="Input similarity could not be displayed."
+              fallbackMessage="An unexpected error occurred while rendering the input-similarity panel. Treat this result's similarity to the model's reference data as unassessed."
+            >
+              <InputSimilarityPanel similarity={result.input_similarity} />
+            </ErrorBoundary>
+          )}
 
           {/* AI analysis sits above the measurements it is derived alongside,
               but is rendered independently of them: a failed classification

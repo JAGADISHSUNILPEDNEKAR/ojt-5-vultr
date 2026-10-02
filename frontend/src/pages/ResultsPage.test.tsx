@@ -24,6 +24,7 @@ import {
   unavailableClassification,
 } from "../test/classificationFixtures";
 import { grade23, grade4, unavailableGrade } from "../test/whoGradeFixtures";
+import { belowReference, withinReference } from "../test/similarityFixtures";
 import { fetchJob, fetchResult } from "../lib/api";
 import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
@@ -212,6 +213,7 @@ function result(): ResultResponse {
         mean_composite_hd95: { value_mm: 2.3333, defined: true, reason: null },
     },
     classification: unavailableClassification(),
+    input_similarity: withinReference(),
     provenance: syntheticProvenance(CASE_ID, JOB_ID),
     created_at: "2026-01-01T00:00:02Z",
   };
@@ -230,6 +232,42 @@ function renderResults() {
 describe("ResultsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("puts input similarity above every prediction it qualifies", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue(result());
+    renderResults();
+
+    const panel = await screen.findByTestId("input-similarity-panel");
+    const burden = screen.getByTestId("tumor-burden-panel");
+    // A reader must pass the caveat before reaching the numbers it qualifies.
+    expect(panel.compareDocumentPosition(burden) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("surfaces a below-reference study as an alert on the results page", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      input_similarity: belowReference(),
+    });
+    renderResults();
+
+    const panel = await screen.findByTestId("input-similarity-panel");
+    expect(panel).toHaveAttribute("data-similarity-status", "below_reference");
+    expect(panel).toHaveAttribute("role", "alert");
+  });
+
+  it("reports similarity as unassessed when the backend sent no block", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    const { input_similarity: _omitted, ...withoutSimilarity } = result();
+    vi.mocked(fetchResult).mockResolvedValue(withoutSimilarity as typeof _omitted extends never ? never : ResultResponse);
+    renderResults();
+
+    expect(await screen.findByTestId("input-similarity-panel")).toHaveAttribute(
+      "data-similarity-status",
+      "not_available",
+    );
   });
 
   it("renders the nested-region burden above the per-label breakdown", async () => {

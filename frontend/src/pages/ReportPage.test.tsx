@@ -13,6 +13,7 @@ import { ApiError, type JobStatusResponse, type ReportResponse } from "../types/
 import { REGION_CONFIG } from "../types/viewer";
 import { syntheticProvenance } from "../test/provenanceFixtures";
 import { unavailableClassification } from "../test/classificationFixtures";
+import { belowReference } from "../test/similarityFixtures";
 
 const CASE_ID = "case-123";
 const JOB_ID = "job-456";
@@ -142,6 +143,7 @@ function mockReport(): ReportResponse {
         mean_composite_hd95: { value_mm: 1.0, defined: true, reason: null },
     },
     classification: unavailableClassification(),
+    input_similarity: belowReference(),
     provenance: syntheticProvenance(CASE_ID, JOB_ID, {
         model_version: "v1.0",
         checkpoint_id: "ckpt-1",
@@ -272,5 +274,36 @@ describe("ReportPage — nested regions", () => {
     expect(item).toHaveTextContent(/not a RANO measurement/i);
     expect(item).toHaveTextContent(/no response category/i);
     expect(item).toHaveTextContent(/between voxel centres/i);
+  });
+});
+
+describe("ReportPage — input similarity", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("carries the similarity section before the AI analysis it qualifies", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(mockJob());
+    vi.mocked(fetchReport).mockResolvedValue(mockReport());
+    renderReport();
+
+    const panel = await screen.findByTestId("input-similarity-panel");
+    expect(panel).toHaveAttribute("data-similarity-status", "below_reference");
+
+    const aiHeading = screen.getByRole("heading", { name: /^6\. AI Analysis/i });
+    expect(panel.compareDocumentPosition(aiHeading) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBeTruthy();
+  });
+
+  it("limits the similarity check in the disclaimer section", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(mockJob());
+    vi.mocked(fetchReport).mockResolvedValue(mockReport());
+    renderReport();
+
+    await screen.findByTestId("input-similarity-panel");
+    const item = screen.getByText(/Input similarity is indicative/i).closest("li");
+    expect(item).not.toBeNull();
+    expect(item).toHaveTextContent(/not a validated out-of-distribution detector/i);
+    expect(item).toHaveTextContent(/no measured detection rate/i);
   });
 });
