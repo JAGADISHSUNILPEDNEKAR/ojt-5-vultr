@@ -66,6 +66,8 @@ Upload UX needs per-file progress, so these case endpoints are **additive**
 Subjects and longitudinal comparison:
 
 - `GET    /api/v1/subjects/{id}/rano` — response assessment over the series
+- `GET/POST /api/v1/subjects/{id}/treatment` — treatment events on the chronology
+- `PUT/DELETE /api/v1/subjects/treatment/{event_id}` — edit or remove one event
 - `PUT    /api/v1/cases/{case_id}/rano` / `GET` — the reader's entered criteria
 
 - `POST   /api/v1/subjects` — create a subject (a pseudonymous study label)
@@ -608,6 +610,32 @@ while still 48 % below baseline. Using one base for both changes the answer.
 dose is not progression; a decrease on an increased dose is not a response. The
 gate applies to the measurement criterion only — a new lesion on a reduced dose
 is still progression.
+
+**The radiotherapy window comes from treatment events, per study.** A
+`TreatmentEventRecord` holds a type, a date range and a free-text label; dose,
+fractionation and regimen are *not* modelled, because nothing computes on them
+and a structured schema for them would be wrong in a dozen ways before it was
+right in one. The one value that is computed on is the end of a radiotherapy
+course.
+
+Several courses are supported, and **each study is judged against the most
+recent course that ended on or before it**. Re-irradiation is ordinary in
+recurrent glioma, and the single global date this replaced would judge an early
+study against a course that had not happened yet. A course with no end date uses
+its start, since a single-day entry is how a reader usually records "radiotherapy
+finished here".
+
+`SubjectRecord.radiotherapy_end_date` is superseded but still read **as a
+fallback**, so a date entered before treatment events existed keeps working; a
+radiotherapy event always wins, and the response payload reports
+`radiotherapy_window_source` so a legacy single date is distinguishable from real
+courses. The UI says so too, and points at the replacement.
+
+Treatment and imaging render on **one merged chronology**, not side by side. The
+reading that matters is the adjacency — "radiotherapy ended 31 March, MRI 1 May,
+inside the window" — and two separate lists leave the reader to do that alignment
+in their head, which is exactly where pseudoprogression gets misread as
+progression.
 
 **Inside 12 weeks of radiotherapy an imaging-only progression is withheld.**
 RANO requires two scans ≥ 4 weeks apart, a new lesion clearly outside the

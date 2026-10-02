@@ -78,6 +78,16 @@ fire and the reason says which rule applies instead.
 
 ## 3. The post-radiotherapy window
 
+The window dates come from the subject's **treatment events** — every
+radiotherapy course's end — and each study is judged against the most recent
+course that ended **on or before** it. Re-irradiation is ordinary in recurrent
+glioma, and judging an early study against a later course would be wrong in the
+direction that matters: it would withhold a genuine progression.
+
+`SubjectRecord.radiotherapy_end_date` is a fallback for dates entered before
+treatment events existed. A radiotherapy event always takes precedence, and
+`radiotherapy_window_source` on the response payload says which was used.
+
 Within **12 weeks** of the end of radiotherapy, pseudoprogression is common, and
 RANO does not allow progression to be called from imaging alone. It requires two
 sequential scans ≥ 4 weeks apart, a new lesion clearly **outside the radiation
@@ -124,9 +134,12 @@ omission is visible. This is the same rule the volume timeline applies.
 - **RANO 2.0 (2023) is not implemented.** It revises the baseline for newly
   diagnosed glioblastoma, the handling of non-enhancing tumour, and confirmation
   requirements. `criteria_version` names the rule set that produced every result.
-- **One radiotherapy course.** `radiotherapy_end_date` lives on the subject;
-  re-irradiation is not modelled. A fuller treatment timeline — chemotherapy
-  cycles, steroid history, surgery dates — is a later increment.
+- **Treatment detail is free text.** Dose, fractionation and regimen live in a
+  label and nothing computes on them. Only a radiotherapy course's end changes an
+  assessment.
+- **Steroid dose is per study, not a history.** It is entered on each study's
+  assessment rather than tracked as a continuous record, so a dose change between
+  studies is visible only through those two values.
 - **The radiation field is unknown**, so the "outside the field" branch of the
   new-lesion rule is left to the reader, and every new-lesion reason says so.
 - **Clinical deterioration "not attributable to another cause"** is the reader's
