@@ -17,6 +17,7 @@ from app.db.models import JobRecord, ResultRecord
 from app.inference.base import InferenceResult
 from app.inference.classification.domain import BRATS_INPUT_DOMAIN, tumour_type_call
 from app.inference.grade.malignancy import malignancy_for_group, premise_for_type
+from app.inference.grade.reliability import reliability_for
 from app.services.provenance import assess_provenance, sha256_file
 from app.storage.filesystem import CaseStorage
 from app.schemas.classification import (
@@ -28,6 +29,7 @@ from app.schemas.grade import (
     WhoGradeCohortPremise,
     WhoGradeInfo,
     WhoGradeMalignancy,
+    WhoGradeReliability,
 )
 from app.schemas.results import (
     EvaluationInfo,
@@ -243,6 +245,25 @@ def build_who_grade_info(
         malignancy_for_group(info.grade_group, premise)
     )
     info.cohort_premise = WhoGradeCohortPremise.model_validate(premise)
+
+    # Also derived on read. The ensemble's seed probabilities are already in
+    # the stored provenance, so every result written before this field existed
+    # gains it without re-running inference — and a blob cannot carry a
+    # "decisive" that disagrees with its own per-seed numbers.
+    per_model = None
+    if info.provenance is not None and info.provenance.per_model is not None:
+        per_model = [
+            entry.model_dump() if hasattr(entry, "model_dump") else entry
+            for entry in info.provenance.per_model
+        ]
+    info.reliability = WhoGradeReliability.model_validate(
+        reliability_for(
+            info.probability_grade_4,
+            info.grade_group,
+            per_model,
+            threshold=info.threshold if info.threshold is not None else 0.5,
+        )
+    )
 
     # A contradicted premise cautions the grade itself, not only the malignancy
     # line. The grade model's cohort is adult diffuse glioma; a grade for a

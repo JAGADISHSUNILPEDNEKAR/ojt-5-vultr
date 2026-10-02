@@ -167,6 +167,56 @@ class WhoGradeMalignancy(BaseModel):
     limitations: list[str] = Field(default_factory=list)
 
 
+class WhoGradeSeedAgreement(BaseModel):
+    """Whether the three ensemble members agree on the side of the threshold.
+
+    The locked primary model is the MEAN of the three seeds' probabilities
+    (pre-registration §10), so the mean can cross the threshold while most
+    members sit on the other side. Measured on `BraTS-SSA-00040`: mean 0.5176,
+    seeds 0.4106 / 0.7762 / 0.3660 — two of three predict grade 2-3.
+
+    This qualifies the call and never overturns it: the group and the
+    probability stay exactly what the locked ensemble produced.
+    """
+
+    unanimous: bool
+    total: int
+    above_threshold: int
+    below_threshold: int
+    per_seed: list[dict[str, Any]] = Field(default_factory=list)
+    spread: float | None = None
+
+
+class WhoGradeReliability(BaseModel):
+    """How much weight this study's probability can carry.
+
+    Read-only. Nothing here changes the grade, the group or the probability;
+    it describes a number already computed, so that a reader can tell a
+    near-certainty from a coin flip that the 0.5 threshold rendered as the
+    same string.
+
+    * ``status`` is ``"unresolved"`` when the ensemble members disagree about
+      which side of the threshold this study falls on, ``"decisive"`` when
+      they agree, ``"unknown"`` when the stored record cannot be read.
+    * ``calibration_bin`` is the model's OWN observed grade-4 rate among
+      patients it gave a similar probability to. Bins are small and come from
+      the inner calibration subset, so ``calibration_source`` states that
+      wherever the bin is shown.
+    * ``operating_point`` is DATASET level: what this model does across its
+      test split, never a statement about this study.
+    """
+
+    status: Literal["decisive", "unresolved", "unknown"]
+    probability: float | None = None
+    threshold: float | None = None
+    distance_from_threshold: float | None = None
+    seed_agreement: WhoGradeSeedAgreement | None = None
+    calibration_bin: dict[str, Any] | None = None
+    calibration_source: str | None = None
+    operating_point: dict[str, Any] | None = None
+    message: str | None = None
+
+
 class WhoGradeInfo(BaseModel):
     """The WHO CNS grade block of a result. Read ``status`` first."""
 
@@ -181,6 +231,10 @@ class WhoGradeInfo(BaseModel):
     malignancy: WhoGradeMalignancy | None = None
     """Benign/malignant, derived from ``grade_group`` by definition. Never a
     model output; see :class:`WhoGradeMalignancy`."""
+    reliability: WhoGradeReliability | None = None
+    """How much weight the probability can carry: ensemble agreement, the
+    model's observed accuracy at this probability, and its operating point.
+    Qualifies the grade; never changes it. See :class:`WhoGradeReliability`."""
     cohort_premise: WhoGradeCohortPremise | None = None
     """Whether the tumour-type prediction supports the diffuse-glioma cohort
     this grade model was built on. Qualifies the grade; never changes it."""
