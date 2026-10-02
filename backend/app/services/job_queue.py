@@ -354,6 +354,9 @@ class JobQueue:
                     spacing=spacing,
                     is_synthetic=is_synthetic,
                     description=desc,
+                    # Needed for a scanner-space centroid and to resolve which
+                    # axis the axial plane slices along.
+                    affine=seg_img.affine,
                 )
                 
                 evaluation = None
