@@ -19,14 +19,16 @@ import {
   Eye,
   FileText,
   Loader2,
+  CalendarClock,
   Trash2,
   Upload,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { deleteCase, fetchCases } from "../lib/api";
-import { ApiError, type CaseSummary } from "../types/api";
+import { deleteCase, fetchCases, fetchSubjects } from "../lib/api";
+import { ApiError, type CaseSummary, type SubjectResponse } from "../types/api";
+import { TimepointDialog } from "../components/longitudinal/TimepointDialog";
 
 const PAGE_SIZE = 25;
 
@@ -86,6 +88,10 @@ export function CasesPage() {
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [pendingTimepoint, setPendingTimepoint] = useState<string | null>(null);
+  // Loaded once for the assignment dialog's subject picker; a failure here must
+  // not break the listing, so the dialog simply offers no subjects.
+  const [subjects, setSubjects] = useState<SubjectResponse[]>([]);
 
   const load = useCallback(async (nextOffset: number) => {
     try {
@@ -105,6 +111,12 @@ export function CasesPage() {
   useEffect(() => {
     void load(offset);
   }, [load, offset]);
+
+  useEffect(() => {
+    fetchSubjects()
+      .then((body) => setSubjects(body.subjects))
+      .catch(() => setSubjects([]));
+  }, []);
 
   async function handleDelete(caseId: string) {
     setDeleting(caseId);
@@ -183,6 +195,7 @@ export function CasesPage() {
               <thead className="bg-slate-50 text-xs uppercase tracking-wider text-ink-500">
                 <tr>
                   <th scope="col" className="px-4 py-3 font-semibold">Case</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Subject</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Uploaded</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Sequences</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Size</th>
@@ -201,6 +214,23 @@ export function CasesPage() {
                       </span>
                       <span className="mt-0.5 block text-xs text-ink-500">{row.status}</span>
                     </th>
+                    <td className="px-4 py-3 text-xs">
+                      {row.subject_label ? (
+                        <>
+                          <span className="block font-medium text-ink-900">
+                            {row.subject_label}
+                          </span>
+                          <span className="mt-0.5 block text-ink-500">
+                            {row.study_date ?? (
+                              <span className="text-caution-800">No date</span>
+                            )}
+                            {row.timepoint_label ? ` · ${row.timepoint_label}` : ""}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-ink-500">Not assigned</span>
+                      )}
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-700">
                       {formatTimestamp(row.created_at)}
                     </td>
@@ -253,6 +283,15 @@ export function CasesPage() {
                         </Link>
                         <button
                           type="button"
+                          onClick={() => setPendingTimepoint(row.case_id)}
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-xs font-medium text-ink-700 transition-colors hover:bg-slate-50"
+                          aria-label={`Set subject and timepoint for case ${row.case_id}`}
+                        >
+                          <CalendarClock className="h-3.5 w-3.5" aria-hidden />
+                          Timepoint
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => {
                             setDeleteError(null);
                             setPendingDelete(row.case_id);
@@ -297,6 +336,18 @@ export function CasesPage() {
             <ChevronRight className="h-4 w-4" aria-hidden />
           </button>
         </nav>
+      )}
+
+      {pendingTimepoint && rows && (
+        <TimepointDialog
+          row={rows.find((row) => row.case_id === pendingTimepoint)!}
+          subjects={subjects}
+          onCancel={() => setPendingTimepoint(null)}
+          onSaved={() => {
+            setPendingTimepoint(null);
+            void load(offset);
+          }}
+        />
       )}
 
       {pendingDelete && (

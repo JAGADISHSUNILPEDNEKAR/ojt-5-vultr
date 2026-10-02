@@ -15,10 +15,12 @@ import { MemoryRouter } from "react-router-dom";
 vi.mock("../lib/api", () => ({
   fetchCases: vi.fn(),
   deleteCase: vi.fn(),
+  fetchSubjects: vi.fn(),
+  updateCaseTimepoint: vi.fn(),
 }));
 
 import { CasesPage } from "./CasesPage";
-import { deleteCase, fetchCases } from "../lib/api";
+import { deleteCase, fetchCases, fetchSubjects, updateCaseTimepoint } from "../lib/api";
 import { ApiError, type CaseListResponse, type CaseSummary } from "../types/api";
 
 function summary(overrides: Partial<CaseSummary> = {}): CaseSummary {
@@ -27,6 +29,10 @@ function summary(overrides: Partial<CaseSummary> = {}): CaseSummary {
     status: "READY",
     created_at: "2026-10-01T09:30:00Z",
     updated_at: "2026-10-01T09:35:00Z",
+    subject_id: null,
+    subject_label: null,
+    study_date: null,
+    timepoint_label: null,
     modalities_present: ["flair", "t1", "t1ce", "t2"],
     has_ground_truth: false,
     total_bytes: 12_582_912,
@@ -55,6 +61,7 @@ function renderPage() {
 describe("CasesPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(fetchSubjects).mockResolvedValue({ subjects: [], total: 0 });
   });
 
   it("lists the account's cases with their sequences and size", async () => {
