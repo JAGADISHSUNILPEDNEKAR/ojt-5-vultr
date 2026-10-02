@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("../lib/api", () => ({
@@ -59,9 +59,71 @@ function mockReport(): ReportResponse {
           volume_cm3: 0.202,
           present: true,
           bounding_box: null,
-          centroid_mm: null,
+          centroid_voxel_mm_offset: null,
+          centroid_scanner_mm: null,
+          extent: null,
         },
       ],
+      composites: [
+        {
+          key: "WT",
+          region: "WT (Whole Tumor)",
+          labels: [1, 2, 4],
+          voxel_count: 1037,
+          volume_mm3: 1037.0,
+          volume_cm3: 1.037,
+          present: true,
+          bounding_box: null,
+          centroid_voxel_mm_offset: null,
+          centroid_scanner_mm: null,
+          extent: {
+            max_3d_mm: 24.6,
+            major_axis_mm: 21.1,
+            minor_axis_mm: 15.3,
+            bidimensional_product_mm2: 322.8,
+            reference_slice_index: 72,
+            reference_slice_axis: 2,
+          },
+        },
+        {
+          key: "TC",
+          region: "TC (Tumor Core)",
+          labels: [1, 4],
+          voxel_count: 202,
+          volume_mm3: 202.0,
+          volume_cm3: 0.202,
+          present: true,
+          bounding_box: null,
+          centroid_voxel_mm_offset: null,
+          centroid_scanner_mm: null,
+          extent: {
+            max_3d_mm: 11.2,
+            major_axis_mm: 9.8,
+            minor_axis_mm: 7.1,
+            bidimensional_product_mm2: 69.6,
+            reference_slice_index: 72,
+            reference_slice_axis: 2,
+          },
+        },
+        {
+          key: "ET",
+          region: "ET (Enhancing Tumor)",
+          labels: [4],
+          voxel_count: 0,
+          volume_mm3: 0.0,
+          volume_cm3: 0.0,
+          present: false,
+          bounding_box: null,
+          centroid_voxel_mm_offset: null,
+          centroid_scanner_mm: null,
+          extent: null,
+        },
+      ],
+      derived: {
+        enhancing_tumor_present: false,
+        necrotic_fraction_of_core: 1.0,
+        edema_to_core_ratio: 0.0,
+      },
     },
     evaluation: {
         available: true,
@@ -71,6 +133,13 @@ function mockReport(): ReportResponse {
         ],
         mean_dice: { value: 0.95, both_empty: false },
         mean_hd95: { value_mm: 1.5, defined: true, reason: null },
+        per_composite: [
+            { key: "WT", class_name: "WT (Whole Tumor)", labels: [1, 2, 4], dice: { value: 0.93, both_empty: false }, hd95: { value_mm: 1.2, defined: true, reason: null } },
+            { key: "TC", class_name: "TC (Tumor Core)", labels: [1, 4], dice: { value: 0.91, both_empty: false }, hd95: { value_mm: 1.8, defined: true, reason: null } },
+            { key: "ET", class_name: "ET (Enhancing Tumor)", labels: [4], dice: { value: 1.0, both_empty: true }, hd95: { value_mm: 0.0, defined: true, reason: "both_empty" } },
+        ],
+        mean_composite_dice: { value: 0.92, both_empty: false },
+        mean_composite_hd95: { value_mm: 1.0, defined: true, reason: null },
     },
     classification: unavailableClassification(),
     provenance: syntheticProvenance(CASE_ID, JOB_ID, {
@@ -114,8 +183,11 @@ describe("ReportPage", () => {
 
     // Verify measurements
     expect(screen.getByRole("heading", { name: /quantitative measurements/i })).toBeInTheDocument();
-    expect(screen.getByText("0.20")).toBeInTheDocument(); // NCR cm3
-    expect(screen.getByText("1.04")).toBeInTheDocument(); // Foreground cm3
+    // With no enhancing region, the tumour core equals NCR, so both volumes
+    // appear twice on the page. Each assertion names the table it means.
+    const perLabel = within(screen.getByTestId("per-label-measurements"));
+    expect(perLabel.getByText("0.20")).toBeInTheDocument(); // NCR cm3
+    expect(perLabel.getByText("1.04")).toBeInTheDocument(); // Foreground cm3
 
     // Verify evaluation
     expect(screen.getByRole("heading", { name: /evaluation metrics/i })).toBeInTheDocument();
@@ -149,5 +221,56 @@ describe("ReportPage", () => {
     expect(await screen.findByText("Segmentation Report")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /6\. AI Analysis/i })).toBeInTheDocument();
     expect(screen.getByTestId("classification-unavailable")).toBeInTheDocument();
+  });
+});
+
+describe("ReportPage — nested regions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("includes the tumour burden table in the quantitative section", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(mockJob());
+    vi.mocked(fetchReport).mockResolvedValue(mockReport());
+    renderReport();
+
+    const panel = await screen.findByTestId("tumor-burden-panel");
+    expect(within(panel).getByText("Whole tumor")).toBeInTheDocument();
+    expect(within(panel).getByText("Tumor core")).toBeInTheDocument();
+    expect(within(panel).getByText("1.04")).toBeInTheDocument();
+  });
+
+  it("marks an unsegmented enhancing region as absent, not as zero", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(mockJob());
+    vi.mocked(fetchReport).mockResolvedValue(mockReport());
+    renderReport();
+
+    const row = within(await screen.findByTestId("burden-row-ET"));
+    expect(row.getByText("Not present")).toBeInTheDocument();
+    expect(screen.getByTestId("derived-et-present")).toHaveTextContent("Not segmented");
+  });
+
+  it("reports both evaluation means and says they are not interchangeable", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(mockJob());
+    vi.mocked(fetchReport).mockResolvedValue(mockReport());
+    renderReport();
+
+    expect(await screen.findByText("Mean (BraTS convention)")).toBeInTheDocument();
+    expect(screen.getByText("Mean (per-label)")).toBeInTheDocument();
+    expect(screen.getByText(/not\s+interchangeable/i)).toBeInTheDocument();
+  });
+
+  it("limits the extent numbers in the disclaimer section", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(mockJob());
+    vi.mocked(fetchReport).mockResolvedValue(mockReport());
+    renderReport();
+
+    await screen.findByTestId("tumor-burden-panel");
+    // The bold lead-in is its own element; the limitation is the list item.
+    const item = screen.getByText(/Extents are automated/i).closest("li");
+    expect(item).not.toBeNull();
+    expect(item).toHaveTextContent(/not a RANO measurement/i);
+    expect(item).toHaveTextContent(/no response category/i);
+    expect(item).toHaveTextContent(/between voxel centres/i);
   });
 });

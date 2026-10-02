@@ -7,6 +7,7 @@ import { ApiError, type ReportResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
 import { WhoGradePanel } from "../components/results/WhoGradePanel";
+import { TumorBurdenPanel } from "../components/results/TumorBurdenPanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
 export function ReportPage() {
@@ -167,9 +168,23 @@ export function ReportPage() {
           </div>
         </section>
 
-        <section aria-labelledby="tumor-regions-heading" className="mb-10 space-y-4">
+        <section aria-labelledby="tumor-regions-heading" className="mb-10 space-y-6">
            <h2 id="tumor-regions-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">4 & 5. Tumor Regions & Quantitative Measurements</h2>
-           <div className="overflow-hidden rounded-lg border border-slate-200">
+           <ErrorBoundary
+             fallbackTitle="Tumour burden could not be displayed."
+             fallbackMessage="An unexpected error occurred while rendering the nested-region measurements. The per-label table below is unaffected."
+           >
+             <TumorBurdenPanel
+               composites={report.measurements?.composites}
+               derived={report.measurements?.derived}
+               variant="report"
+             />
+           </ErrorBoundary>
+           <h3 className="text-sm font-medium text-ink-500">Per-label breakdown</h3>
+           <div
+             data-testid="per-label-measurements"
+             className="overflow-hidden rounded-lg border border-slate-200"
+           >
                <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                    <thead className="bg-slate-50 text-ink-500">
                        <tr>
@@ -256,11 +271,38 @@ export function ReportPage() {
         {report.evaluation?.available && report.evaluation.per_class ? (
            <section aria-labelledby="evaluation-heading" className="mb-10 space-y-4">
               <h2 id="evaluation-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">8. Evaluation Metrics</h2>
+              {report.evaluation.per_composite && (
+                <div className="overflow-hidden rounded-lg border border-slate-200">
+                   <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                       <thead className="bg-slate-50 text-ink-500">
+                           <tr>
+                               <th scope="col" className="px-6 py-3 font-semibold uppercase">Nested region</th>
+                               <th scope="col" className="px-6 py-3 font-semibold uppercase">Dice Score</th>
+                               <th scope="col" className="px-6 py-3 font-semibold uppercase">95% Hausdorff (mm)</th>
+                           </tr>
+                       </thead>
+                       <tbody className="divide-y divide-slate-200 bg-white font-mono text-ink-900">
+                          {report.evaluation.per_composite.map(cls => (
+                              <tr key={cls.key}>
+                                  <td className="px-6 py-4 font-sans font-medium">{cls.class_name}</td>
+                                  <td className="px-6 py-4">{cls.dice ? cls.dice.value.toFixed(4) : "N/A"}</td>
+                                  <td className="px-6 py-4">{cls.hd95?.defined && cls.hd95.value_mm != null ? cls.hd95.value_mm.toFixed(2) : "N/A"}</td>
+                              </tr>
+                          ))}
+                          <tr className="bg-slate-50/50">
+                              <td className="px-6 py-4 font-sans font-bold">Mean (BraTS convention)</td>
+                              <td className="px-6 py-4 font-bold text-accent-700">{report.evaluation.mean_composite_dice ? report.evaluation.mean_composite_dice.value.toFixed(4) : "N/A"}</td>
+                              <td className="px-6 py-4 font-bold text-accent-700">{report.evaluation.mean_composite_hd95 ? report.evaluation.mean_composite_hd95.value_mm?.toFixed(2) : "N/A"}</td>
+                          </tr>
+                       </tbody>
+                   </table>
+                </div>
+              )}
               <div className="overflow-hidden rounded-lg border border-slate-200">
                  <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                      <thead className="bg-slate-50 text-ink-500">
                          <tr>
-                             <th scope="col" className="px-6 py-3 font-semibold uppercase">Region</th>
+                             <th scope="col" className="px-6 py-3 font-semibold uppercase">Per-label class</th>
                              <th scope="col" className="px-6 py-3 font-semibold uppercase">Dice Score</th>
                              <th scope="col" className="px-6 py-3 font-semibold uppercase">95% Hausdorff (mm)</th>
                          </tr>
@@ -274,13 +316,18 @@ export function ReportPage() {
                             </tr>
                         ))}
                         <tr className="bg-slate-50/50">
-                            <td className="px-6 py-4 font-sans font-bold">Mean</td>
+                            <td className="px-6 py-4 font-sans font-bold">Mean (per-label)</td>
                             <td className="px-6 py-4 font-bold text-accent-700">{report.evaluation.mean_dice ? report.evaluation.mean_dice.value.toFixed(4) : "N/A"}</td>
                             <td className="px-6 py-4 font-bold text-accent-700">{report.evaluation.mean_hd95 ? report.evaluation.mean_hd95.value_mm?.toFixed(2) : "N/A"}</td>
                         </tr>
                      </tbody>
                  </table>
               </div>
+              <p className="text-xs text-ink-500">
+                The two means are computed over different region sets — nested
+                WT/TC/ET against the disjoint per-label classes — and are not
+                interchangeable.
+              </p>
            </section>
         ) : (
            <section aria-labelledby="evaluation-heading" className="mb-10 space-y-4">
@@ -298,6 +345,7 @@ export function ReportPage() {
             <li><strong>Research Prototype:</strong> This software is a research prototype and is <strong>not a medical device</strong>.</li>
             <li><strong>Not Clinically Validated:</strong> The outputs are not clinically validated and must not be used for diagnosis, treatment, or clinical decision-making. No clinical diagnosis is produced.</li>
             <li><strong>Model Dependence:</strong> Segmentation performance depends heavily on the training data distribution and the specific trained model loaded.</li>
+            <li><strong>Extents are automated, not caliper measurements:</strong> maximal 3D extent and the major/minor pair are computed from the segmentation mask between voxel centres, so each reads up to one voxel width shorter than an edge-to-edge measurement. The bidimensional product is <strong>not a RANO measurement</strong> — RANO requires a reader-chosen slice and reader-drawn perpendiculars — and no response category (CR/PR/SD/PD) is computed anywhere in this report.</li>
             <li><strong>Metrics Availability:</strong> Quantitative evaluation metrics (such as Dice score) require the presence of a ground truth segmentation and are unavailable otherwise.</li>
             <li><strong>Performance Variables:</strong> Inference performance (speed) depends significantly on the underlying hardware (CPU vs. GPU) and the specific patch size configured.</li>
             <li><strong>Tumour type only:</strong> the classifier predicts tumour type (meningioma / glioma / pituitary). It does <strong>not</strong> predict WHO grade or benign/malignant status, because its training dataset carries no such labels. The WHO CNS grade in this report comes from a separate model trained on a different dataset.</li>
