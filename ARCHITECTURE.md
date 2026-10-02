@@ -63,12 +63,18 @@ Upload UX needs per-file progress, so these case endpoints are **additive**
 - `POST /api/v1/cases/{case_id}/predict` — 202, or 409 if the case is not READY
 - `GET  /api/v1/cases/{case_id}/artifacts/{artifact}` — streams an allowlisted NIfTI
 
+Worklist and deletion:
+
+- `GET    /api/v1/cases` — the account's cases, newest first, paged
+- `DELETE /api/v1/cases/{case_id}` — irreversible; 409 while a job is active
+
 Job, result, and report endpoints:
 
 - `GET /api/v1/jobs/{job_id}` — status, progress, `result_id` when COMPLETED
 - `GET /api/v1/results/{result_id}` — measurements, evaluation, segmentation availability
 - `GET /api/v1/results/{result_id}/measurements` — granular tumor volumes and bounding boxes
 - `GET /api/v1/results/{result_id}/report` — diagnostic report summary payload
+- `GET /api/v1/results/{result_id}/measurements.csv` — one row per region, as an attachment
 
 ## Inference boundary
 
@@ -461,5 +467,58 @@ grade, so it can never fail a job, and it never alters a segmentation, a
 measurement or a prediction. On both the results page and the report it is
 rendered **above** every prediction, because it qualifies all of them — a reader
 has to pass it before reaching a grade rather than finding it as a footnote.
+
+## Worklist, deletion and exports
+
+**Worklist.** `GET /api/v1/cases` is owner-scoped exactly like every other case
+route, so it lists one account's work and cannot reveal that another account's
+case exists. A row is a `CaseSummary`, deliberately cheaper than `CaseResponse`:
+no per-file detail and no validation report, with the case's most recent job
+folded in from the already-loaded relationship, so listing 25 cases costs no
+query per row and links straight to a result without a second request.
+
+**Deletion.** `DELETE /api/v1/cases/{case_id}` removes the case, its jobs, its
+results (by cascade) and its directory on disk. Three decisions in it:
+
+- **A case with a QUEUED or RUNNING job is refused with 409
+  `CASE_HAS_ACTIVE_JOB`.** An active job holds the case's input directory open,
+  and deleting it from under the worker would turn a user's delete into a
+  confusing job failure somewhere else.
+- **Rows first, then files, and a filesystem error does not undo the rows.**
+  `get_session` rolls back on any non-`AppError`, so a raising `rmtree` would
+  resurrect the case rows while its directory is already partly gone — a case
+  listed with broken files, which is worse than an unreachable orphan directory.
+  `OSError` is therefore caught and logged as `case_files_orphaned`, the delete
+  still returns 204, and the bytes become an operator problem with a log line to
+  find them by. Reporting failure here would tell the user deletion failed when
+  the case is in fact gone.
+- **The path is built by `_case_root`**, which rejects traversal and asserts the
+  result sits inside the upload root; `delete_case` re-asserts immediately before
+  `rmtree` and refuses to delete a storage root. A case whose directory is
+  already gone is not an error — the caller's intent is that it not exist.
+
+Another account's case is a **404 on delete**, exactly as on read, so ids cannot
+be probed for existence.
+
+**Exports.** `app/services/export_service.py` serialises a result; it never
+recomputes anything, so an export cannot disagree with the screen. One row per
+region — nested regions first, then per-label, then a `total` row so a sheet
+summed by hand cannot double-count the nested ones — and the case, result, job,
+model and input-similarity identifiers repeat on **every** row, so rows from many
+cases concatenate into one sheet and each stays self-describing.
+
+The segmentation route gained `?download=true`, which switches the content
+disposition to attachment and names the file after its result so two downloads
+from different jobs cannot collide on disk. The viewer keeps the inline form.
+
+Both downloads go through the frontend API client rather than a plain anchor, so
+the session cookie, CSRF header and 401-refresh apply; an anchor straight to the
+API path would fail silently on an expired session.
+
+**Server-side PDF is not implemented.** It needs a dependency this project does
+not have — weasyprint pulls in cairo and pango, which complicates the Docker
+image and the Hugging Face Space, and reportlab means hand-duplicating the report
+layout that `ReportPage` already renders. The print stylesheet remains the path
+to a PDF. This is a dependency decision, not an oversight.
 
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).

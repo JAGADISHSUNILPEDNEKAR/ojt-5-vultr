@@ -161,8 +161,8 @@ must land before any departmental use.
 | P0-3 ET flag + derived ratios | **done** |
 | P0-4 Centroid fix | **done** |
 | P0-5 Composite Dice / HD95 | **done** |
-| P0-6 Exports | not started |
-| P0-7 Worklist | not started |
-| P0-8 Deletion + retention | not started |
+| P0-6 Exports | **partly done** — measurements CSV and segmentation NIfTI shipped; server-side PDF deferred, needs a dependency decision (see ARCHITECTURE) |
+| P0-7 Worklist | **done** |
+| P0-8 Deletion + retention | **partly done** — owner-scoped delete with files removed and a 409 guard while a job is active; no scheduled retention sweep yet |
 | P0-9 Domain-shift flag | **done** — shipped as the input-similarity check; see [docs/input_domain_check.md](docs/input_domain_check.md) |
 | P1 (all) | not started |
