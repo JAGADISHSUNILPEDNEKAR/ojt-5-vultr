@@ -11,6 +11,7 @@ from app.services.case_service import CaseService
 from app.services.job_queue import JobQueue
 from app.services.job_service import JobService
 from app.services.result_service import ResultService
+from app.services.subject_service import SubjectService
 
 
 # Every data service handed to a route is scoped to the authenticated user.
@@ -38,6 +39,13 @@ def get_result_service(
     user: User = Depends(get_current_user),
 ) -> Generator[ResultService, None, None]:
     yield ResultService(session, owner_id=user.id)
+
+
+def get_subject_service(
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> Generator[SubjectService, None, None]:
+    yield SubjectService(session, owner_id=user.id)
 
 
 def get_job_queue(request: Request) -> JobQueue:

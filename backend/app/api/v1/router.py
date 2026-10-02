@@ -5,6 +5,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.predict import router as predict_router
 from app.api.v1.results import router as results_router
+from app.api.v1.subjects import router as subjects_router
 from app.api.v1.upload import router as upload_router
 from app.api.v1.voice import router as voice_router
 from app.auth.router import router as auth_router
@@ -16,6 +17,7 @@ api_router.include_router(cases_router)
 api_router.include_router(predict_router)
 api_router.include_router(jobs_router)
 api_router.include_router(results_router)
+api_router.include_router(subjects_router)
 api_router.include_router(upload_router)
 api_router.include_router(voice_router)
 

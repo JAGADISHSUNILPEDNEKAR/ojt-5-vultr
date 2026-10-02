@@ -1,13 +1,15 @@
 from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 
-from app.api.deps import get_case_service, get_result_service
+from app.api.deps import get_case_service, get_result_service, get_subject_service
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.auth.security import create_upload_token
 from app.core.config import Settings, get_settings
 from app.schemas.cases import CaseCreateResponse, CaseListResponse, CaseResponse
+from app.schemas.subjects import CaseTimepointUpdate
 from app.services.case_service import CaseService
+from app.services.subject_service import SubjectService
 from app.services.result_service import ResultService
 
 router = APIRouter(prefix="/cases", tags=["cases"], dependencies=[Depends(get_current_user)])
@@ -78,6 +80,30 @@ def list_cases(
 @router.get("/{case_id}", response_model=CaseResponse)
 def get_case(case_id: str, service: CaseService = Depends(get_case_service)) -> CaseResponse:
     return service.to_response(service.get_case(case_id))
+
+
+@router.patch("/{case_id}", response_model=CaseResponse)
+def update_case_timepoint(
+    case_id: str,
+    payload: CaseTimepointUpdate,
+    service: CaseService = Depends(get_case_service),
+    subjects: SubjectService = Depends(get_subject_service),
+) -> CaseResponse:
+    """Attach a case to a subject and place it in time.
+
+    Changes only the grouping, the acquisition date and the timepoint label.
+    Nothing here touches the uploaded volumes, any result or any prediction, so
+    it is safe to correct a date after an analysis has already run.
+    """
+    case = service.get_case(case_id)
+    subjects.assign_case(
+        case,
+        subject_id=payload.subject_id,
+        study_date=payload.study_date,
+        timepoint_label=payload.timepoint_label,
+        detach=payload.detach,
+    )
+    return service.to_response(case)
 
 
 @router.delete("/{case_id}", status_code=204)
