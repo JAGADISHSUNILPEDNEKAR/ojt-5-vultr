@@ -1,0 +1,320 @@
+{
+  "statistic": "bulk_fraction = IQR / (p95 - p5) of the non-zero foreground, per modality",
+  "statistic_properties": [
+    "Invariant to affine rescaling of intensity, to within float rounding.",
+    "Unaffected by the per-case foreground z-score the model's preprocessing applies.",
+    "Falls when tissue contrast falls, which is what the acquisition changes."
+  ],
+  "built_on": "2026-10-02",
+  "built_by": "backend/scripts/build_input_domain_reference.py",
+  "reference": {
+    "domain": "BraTS 2021",
+    "why": "The segmentation checkpoint's training distribution.",
+    "n": 7,
+    "limitation": "These are the BraTS 2021 studies available locally, not the 1251-case training set. The spread is estimated from a handful of studies, so the range is indicative and no detection rate is claimed from it.",
+    "studies": {
+      "BraTS2021_00002": {
+        "bulk_fraction": {
+          "t1": 0.384615,
+          "t1ce": 0.331237,
+          "t2": 0.195455,
+          "flair": 0.310909
+        },
+        "mean_bulk_fraction": 0.305554,
+        "brain_fraction": 0.155957,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "BraTS2021_00003": {
+        "bulk_fraction": {
+          "t1": 0.332657,
+          "t1ce": 0.351831,
+          "t2": 0.198617,
+          "flair": 0.337104
+        },
+        "mean_bulk_fraction": 0.305052,
+        "brain_fraction": 0.181146,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "BraTS2021_00005": {
+        "bulk_fraction": {
+          "t1": 0.336207,
+          "t1ce": 0.333781,
+          "t2": 0.202578,
+          "flair": 0.280628
+        },
+        "mean_bulk_fraction": 0.288299,
+        "brain_fraction": 0.144873,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "BraTS2021_00102": {
+        "bulk_fraction": {
+          "t1": 0.352,
+          "t1ce": 0.277311,
+          "t2": 0.308036,
+          "flair": 0.258065
+        },
+        "mean_bulk_fraction": 0.298853,
+        "brain_fraction": 0.169271,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "BraTS2021_00495": {
+        "bulk_fraction": {
+          "t1": 0.424414,
+          "t1ce": 0.408298,
+          "t2": 0.23777,
+          "flair": 0.355466
+        },
+        "mean_bulk_fraction": 0.356487,
+        "brain_fraction": 0.164982,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "BraTS2021_00621": {
+        "bulk_fraction": {
+          "t1": 0.400563,
+          "t1ce": 0.339002,
+          "t2": 0.195455,
+          "flair": 0.310403
+        },
+        "mean_bulk_fraction": 0.311356,
+        "brain_fraction": 0.17442,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "BraTS2021_01630": {
+        "bulk_fraction": {
+          "t1": 0.400619,
+          "t1ce": 0.341719,
+          "t2": 0.375744,
+          "flair": 0.294325
+        },
+        "mean_bulk_fraction": 0.353102,
+        "brain_fraction": 0.168399,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "mean_bulk_fraction": {
+      "mean": 0.316958,
+      "sd": 0.026837,
+      "min": 0.288299,
+      "max": 0.356487
+    },
+    "per_modality": {
+      "t1": {
+        "mean": 0.375868,
+        "sd": 0.035743,
+        "min": 0.332657,
+        "max": 0.424414
+      },
+      "t1ce": {
+        "mean": 0.340454,
+        "sd": 0.038411,
+        "min": 0.277311,
+        "max": 0.408298
+      },
+      "t2": {
+        "mean": 0.244808,
+        "sd": 0.070687,
+        "min": 0.195455,
+        "max": 0.375744
+      },
+      "flair": {
+        "mean": 0.3067,
+        "sd": 0.032995,
+        "min": 0.258065,
+        "max": 0.355466
+      }
+    }
+  },
+  "comparison": {
+    "domain": "BraTS-SSA",
+    "why": "The measured degradation domain for both shipped models. Geometrically identical to the reference domain, so a geometry check cannot see it.",
+    "n": 5,
+    "studies": {
+      "BraTS-SSA-00002-000": {
+        "bulk_fraction": {
+          "t1": 0.25,
+          "t1ce": 0.227758,
+          "t2": 0.166506,
+          "flair": 0.143866
+        },
+        "mean_bulk_fraction": 0.197032,
+        "brain_fraction": 0.170196,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "BraTS-SSA-00009-000": {
+        "bulk_fraction": {
+          "t1": 0.324271,
+          "t1ce": 0.251831,
+          "t2": 0.143314,
+          "flair": 0.22587
+        },
+        "mean_bulk_fraction": 0.236322,
+        "brain_fraction": 0.20311,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "BraTS-SSA-00018-000": {
+        "bulk_fraction": {
+          "t1": 0.313249,
+          "t1ce": 0.261476,
+          "t2": 0.27808,
+          "flair": 0.220625
+        },
+        "mean_bulk_fraction": 0.268357,
+        "brain_fraction": 0.179494,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "BraTS-SSA-00028-000": {
+        "bulk_fraction": {
+          "t1": 0.32976,
+          "t1ce": 0.278696,
+          "t2": 0.121185,
+          "flair": 0.153315
+        },
+        "mean_bulk_fraction": 0.220739,
+        "brain_fraction": 0.181129,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "BraTS-SSA-00040-000": {
+        "bulk_fraction": {
+          "t1": 0.252747,
+          "t1ce": 0.190578,
+          "t2": 0.230514,
+          "flair": 0.229885
+        },
+        "mean_bulk_fraction": 0.225931,
+        "brain_fraction": 0.166489,
+        "shape": [
+          240,
+          240,
+          155
+        ],
+        "spacing_mm": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "mean_bulk_fraction": {
+      "mean": 0.229676,
+      "sd": 0.02598,
+      "min": 0.197032,
+      "max": 0.268357
+    }
+  },
+  "observed_separation": {
+    "reference_range": [
+      0.288299,
+      0.356487
+    ],
+    "comparison_range": [
+      0.197032,
+      0.268357
+    ],
+    "disjoint": true,
+    "margin": 0.019942,
+    "comparison_studies_below_reference_range": 5,
+    "reference_studies_below_leave_one_out_range": [
+      "BraTS2021_00005"
+    ],
+    "interpretation": "On the studies available, 5 of 5 comparison studies fell below the reference range, and under leave-one-out so did 1 of 7 reference studies. A below-range result therefore raises the likelihood that a study resembles the degradation domain; it is not a verdict, and the check has not been shown to catch every shifted study."
+  }
+}
