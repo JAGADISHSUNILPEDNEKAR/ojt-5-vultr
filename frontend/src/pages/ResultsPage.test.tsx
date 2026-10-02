@@ -8,11 +8,15 @@
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("../lib/api", () => ({
   fetchJob: vi.fn(),
   fetchResult: vi.fn(),
+  predictCase: vi.fn(),
+  downloadMeasurementsCsv: vi.fn(),
+  downloadSegmentation: vi.fn(),
 }));
 
 import { ResultsPage } from "./ResultsPage";
@@ -25,7 +29,12 @@ import {
 } from "../test/classificationFixtures";
 import { grade23, grade4, unavailableGrade } from "../test/whoGradeFixtures";
 import { belowReference, withinReference } from "../test/similarityFixtures";
-import { fetchJob, fetchResult } from "../lib/api";
+import {
+  downloadMeasurementsCsv,
+  downloadSegmentation,
+  fetchJob,
+  fetchResult,
+} from "../lib/api";
 import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
 
@@ -232,6 +241,38 @@ function renderResults() {
 describe("ResultsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("offers the measurements CSV and the segmentation NIfTI as downloads", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue(result());
+    vi.mocked(downloadMeasurementsCsv).mockResolvedValue(undefined);
+    vi.mocked(downloadSegmentation).mockResolvedValue(undefined);
+    renderResults();
+
+    await screen.findByTestId("export-row");
+    await userEvent.click(screen.getByRole("button", { name: /measurements \(csv\)/i }));
+    await waitFor(() => expect(downloadMeasurementsCsv).toHaveBeenCalledWith("result-789"));
+
+    await userEvent.click(screen.getByRole("button", { name: /segmentation \(nifti\)/i }));
+    await waitFor(() => expect(downloadSegmentation).toHaveBeenCalledWith("result-789"));
+  });
+
+  it("reports a failed download instead of appearing to succeed", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue(result());
+    vi.mocked(downloadMeasurementsCsv).mockRejectedValue(
+      new ApiError("The result could not be read.", 404, "RESULT_NOT_FOUND"),
+    );
+    renderResults();
+
+    await screen.findByTestId("export-row");
+    await userEvent.click(screen.getByRole("button", { name: /measurements \(csv\)/i }));
+
+    const row = await screen.findByTestId("export-row");
+    expect(await within(row).findByRole("alert")).toHaveTextContent(
+      "The result could not be read.",
+    );
   });
 
   it("puts input similarity above every prediction it qualifies", async () => {

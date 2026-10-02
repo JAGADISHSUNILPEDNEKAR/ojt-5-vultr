@@ -9,11 +9,18 @@ import {
   RotateCcw,
   ShieldAlert,
   TestTube2,
+  Download,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
-import { fetchJob, fetchResult, predictCase } from "../lib/api";
+import {
+  downloadMeasurementsCsv,
+  downloadSegmentation,
+  fetchJob,
+  fetchResult,
+  predictCase,
+} from "../lib/api";
 import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
 import { assessResultProvenance, type ProvenanceAssessment } from "../lib/provenance";
@@ -516,6 +523,8 @@ export function ResultsPage() {
                 </div>
               )}
 
+              <ExportRow resultId={result.result_id} />
+
               <div className="grid gap-3 sm:grid-cols-2">
                 <button
                   type="button"
@@ -538,6 +547,81 @@ export function ResultsPage() {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * Downloads for the numbers and the mask.
+ *
+ * Both go through the API client rather than a plain anchor, so the session
+ * cookie and the 401-refresh apply; an anchor straight to the API path would
+ * silently fail on an expired session.
+ */
+function ExportRow({ resultId }: { resultId: string }) {
+  const [busy, setBusy] = useState<"csv" | "nifti" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(kind: "csv" | "nifti") {
+    setBusy(kind);
+    setError(null);
+    try {
+      if (kind === "csv") {
+        await downloadMeasurementsCsv(resultId);
+      } else {
+        await downloadSegmentation(resultId);
+      }
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "The download could not be started.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-4" data-testid="export-row">
+      <h3 className="text-sm font-medium text-ink-500">Export</h3>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => void run("csv")}
+          disabled={busy !== null}
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-ink-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {busy === "csv" ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          ) : (
+            <Download className="h-4 w-4" aria-hidden />
+          )}
+          Measurements (CSV)
+        </button>
+        <button
+          type="button"
+          onClick={() => void run("nifti")}
+          disabled={busy !== null}
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-ink-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {busy === "nifti" ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          ) : (
+            <Download className="h-4 w-4" aria-hidden />
+          )}
+          Segmentation (NIfTI)
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="text-xs font-medium text-red-700">
+          {error}
+        </p>
+      )}
+      <p className="text-xs text-ink-500">
+        The CSV holds one row per region with the case, result and model
+        identifiers on every row, so rows from several cases concatenate into one
+        sheet. The NIfTI is this job&apos;s own segmentation, named after the
+        result it came from.
+      </p>
     </div>
   );
 }
