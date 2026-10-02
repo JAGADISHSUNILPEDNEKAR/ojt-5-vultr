@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -45,6 +45,12 @@ class CaseResponse(BaseModel):
     case_id: str
     status: str
     created_at: datetime
+    # Longitudinal placement. All nullable: a standalone case is the normal
+    # case, and every case uploaded before subjects existed has none.
+    subject_id: str | None = None
+    subject_label: str | None = None
+    study_date: date | None = None
+    timepoint_label: str | None = None
     modalities_present: list[str]
     has_ground_truth: bool
     total_bytes: int
@@ -68,6 +74,10 @@ class CaseSummary(BaseModel):
     status: str
     created_at: datetime
     updated_at: datetime
+    subject_id: str | None = None
+    subject_label: str | None = None
+    study_date: date | None = None
+    timepoint_label: str | None = None
     modalities_present: list[str]
     has_ground_truth: bool
     total_bytes: int
