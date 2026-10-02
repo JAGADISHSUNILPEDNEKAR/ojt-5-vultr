@@ -30,9 +30,9 @@ class SubjectRecord(Base):
         String(36), ForeignKey("users.id"), nullable=True, index=True
     )
     label: Mapped[str] = mapped_column(String(64), nullable=False)
-    # End of the radiotherapy course, which opens the 12-week window where RANO
-    # will not call progression from imaging alone. One course only: a full
-    # treatment timeline, including re-irradiation, is not modelled yet.
+    # Superseded by `treatment_events`, which supports several radiotherapy
+    # courses. Still read as a fallback so dates entered before treatment events
+    # existed keep working, and still writable; a radiotherapy event always wins.
     radiotherapy_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -40,6 +40,9 @@ class SubjectRecord(Base):
     )
 
     cases: Mapped[list[CaseRecord]] = relationship(back_populates="subject")
+    treatment_events: Mapped[list[TreatmentEventRecord]] = relationship(
+        back_populates="subject", cascade="all, delete-orphan"
+    )
 
 
 class CaseRecord(Base):
@@ -86,6 +89,46 @@ class CaseRecord(Base):
     jobs: Mapped[list[JobRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
+
+
+class TreatmentEventRecord(Base):
+    """One treatment event for a subject.
+
+    A subject's treatment timeline is free-form by design: dose, fractionation
+    and regimen are not modelled, because nothing computes on them and a
+    structured schema for them would be wrong in a dozen ways before it was right
+    in one. `label` takes whatever free text the oncologist needs to see.
+
+    The one field that *is* computed on is the end of a radiotherapy course: it
+    opens the 12-week window in which RANO will not call progression from imaging
+    alone. Several courses are supported, which is why this replaced the single
+    `SubjectRecord.radiotherapy_end_date`.
+    """
+
+    __tablename__ = "treatment_events"
+
+    event_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    subject_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("subjects.subject_id"), nullable=False, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    # "surgery" | "radiotherapy" | "systemic_therapy" | "other"
+    event_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # End of a course. None for a point event such as surgery, or for a course
+    # still running.
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    subject: Mapped[SubjectRecord] = relationship(back_populates="treatment_events")
 
 
 class RanoAssessmentRecord(Base):

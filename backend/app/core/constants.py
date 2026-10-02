@@ -126,6 +126,7 @@ class ErrorCode(StrEnum):
     SUBJECT_NOT_FOUND = "SUBJECT_NOT_FOUND"
     # Deleting a subject must never delete the imaging attached to it.
     SUBJECT_HAS_CASES = "SUBJECT_HAS_CASES"
+    TREATMENT_EVENT_NOT_FOUND = "TREATMENT_EVENT_NOT_FOUND"
 
     # Job/inference errors (Phase 3)
     JOB_NOT_FOUND = "JOB_NOT_FOUND"
