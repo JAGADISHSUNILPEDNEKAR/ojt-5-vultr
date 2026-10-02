@@ -54,6 +54,7 @@ def get_report(
         evaluation=response.evaluation,
         classification=response.classification,
         who_grade=response.who_grade,
+        input_similarity=response.input_similarity,
         provenance=response.provenance,
         created_at=response.created_at,
     )

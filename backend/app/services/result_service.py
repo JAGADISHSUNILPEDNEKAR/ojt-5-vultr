@@ -33,6 +33,7 @@ from app.schemas.grade import (
 )
 from app.schemas.results import (
     EvaluationInfo,
+    InputSimilarityInfo,
     MeasurementsInfo,
     ProvenanceInfo,
     ResultResponse,
@@ -62,6 +63,40 @@ def _unsupported_tasks() -> tuple[UnsupportedTask, UnsupportedTask]:
         UnsupportedTask(reason=TASKS_NOT_IMPLEMENTED["who_grade"]),
         UnsupportedTask(reason=TASKS_NOT_IMPLEMENTED["benign_malignant"]),
     )
+
+
+_SIMILARITY_ABSENT_DETAIL = (
+    "No input-similarity comparison was recorded for this result. It was "
+    "produced before the check existed, or the check could not run, so nothing "
+    "is claimed about how well this study matches the data the model was "
+    "evaluated on."
+)
+
+
+def build_input_similarity_info(raw: object) -> InputSimilarityInfo:
+    """Parse the stored input-similarity block into its API shape.
+
+    Defensive for the same reason `build_classification_info` is: this reads a
+    JSON blob that an earlier version of the application may have written, or
+    not written at all. An unreadable record becomes an explicit
+    ``not_available`` — never a reassuring ``within_reference``, which would be
+    a claim the record does not support.
+    """
+    if not isinstance(raw, dict):
+        return InputSimilarityInfo(status="not_available", detail=_SIMILARITY_ABSENT_DETAIL)
+
+    try:
+        info = InputSimilarityInfo.model_validate(raw)
+    except Exception:  # noqa: BLE001 - a malformed record never reassures
+        logger.warning("input_similarity_record_unparsable")
+        return InputSimilarityInfo(
+            status="not_available",
+            detail=(
+                "The stored input-similarity record could not be read, so no "
+                "comparison is reported for this study."
+            ),
+        )
+    return info
 
 
 def build_classification_info(
@@ -417,6 +452,9 @@ class ResultService:
             who_grade=build_who_grade_info(
                 metadata_data.get("who_grade"),
                 metadata_data.get("classification"),
+            ),
+            input_similarity=build_input_similarity_info(
+                metadata_data.get("input_similarity")
             ),
             provenance=provenance,
             created_at=result.created_at,

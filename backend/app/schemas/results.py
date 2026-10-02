@@ -147,6 +147,35 @@ class EvaluationInfo(BaseModel):
     mean_composite_hd95: HD95Metric | None = None
 
 
+class InputSimilarityInfo(BaseModel):
+    """How much this study's intensity distribution resembles the reference set.
+
+    An **indicative** comparison, never a gate and never a verdict. The
+    statistic is the bulk fraction `IQR / (p95 - p5)` of each modality's
+    foreground, which is invariant to intensity rescaling and falls when tissue
+    contrast falls. The reference range comes from a handful of BraTS 2021
+    studies, so no detection rate is claimed from it; see
+    docs/input_domain_check.md.
+
+    `status` values:
+
+    * ``below_reference``  — narrower than every reference study. The direction
+                             the measured degradation domain sits in.
+    * ``within_reference`` — inside the range. Not a clean bill of health.
+    * ``above_reference``  — wider than every reference study. Unmeasured.
+    * ``not_available``    — no reference, or the statistic could not be formed.
+    """
+
+    status: Literal["below_reference", "within_reference", "above_reference", "not_available"]
+    mean_bulk_fraction: float | None = None
+    per_modality_bulk_fraction: dict[str, float] = Field(default_factory=dict)
+    reference_range: list[float] | None = None
+    reference_n: int | None = None
+    comparison_domain: str | None = None
+    comparison_range: list[float] | None = None
+    detail: str
+
+
 class ProvenanceInfo(BaseModel):
     """Where a result came from, and whether that can be trusted.
 
@@ -197,6 +226,10 @@ class ResultResponse(BaseModel):
     # absent grade model leaves segmentation, measurements, evaluation and
     # tumour type above completely intact.
     who_grade: WhoGradeInfo
+    # Always present, never optional, for the same reason as `classification`
+    # and `who_grade`: a client reads `input_similarity.status` rather than
+    # probing for a field. It never gates a job and never alters an output.
+    input_similarity: InputSimilarityInfo
     provenance: ProvenanceInfo | None = None
     created_at: datetime | None = None
 
@@ -212,5 +245,6 @@ class ReportResponse(BaseModel):
     evaluation: EvaluationInfo
     classification: ClassificationInfo
     who_grade: WhoGradeInfo
+    input_similarity: InputSimilarityInfo
     provenance: ProvenanceInfo
     created_at: datetime

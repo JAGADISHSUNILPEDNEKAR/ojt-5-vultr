@@ -56,6 +56,23 @@ def test_complete_e2e_flow(client: TestClient, tmp_path, monkeypatch):
     assert result_data["inference_source"] == "mock"
     assert result_data["segmentation"]["available"] is True
     
+    # 6b. Nested regions and the input-similarity verdict travel with the
+    # result, so a client never has to probe for either.
+    composites = {c["key"]: c for c in result_data["measurements"]["composites"]}
+    assert set(composites) == {"WT", "TC", "ET"}
+    assert composites["WT"]["voxel_count"] == result_data["measurements"]["foreground_voxels"]
+    assert result_data["measurements"]["derived"] is not None
+
+    similarity = result_data["input_similarity"]
+    assert similarity["status"] in {
+        "below_reference",
+        "within_reference",
+        "above_reference",
+        "not_available",
+    }
+    # Whatever the verdict, it always explains itself.
+    assert similarity["detail"]
+
     # 7. Obtain Measurements
     meas_resp = client.get(f"/api/v1/results/{result_id}/measurements")
     assert meas_resp.status_code == 200
@@ -72,6 +89,8 @@ def test_complete_e2e_flow(client: TestClient, tmp_path, monkeypatch):
     assert report_data["case_id"] == case_id
     assert "provenance" in report_data
     assert report_data["provenance"]["inference_source"] == "mock"
+    assert "input_similarity" in report_data
+    assert report_data["input_similarity"]["status"] == similarity["status"]
     
     # 9. Obtain Segmentation Artifact
     artifact_resp = client.get(f"/api/v1/cases/{case_id}/artifacts/segmentation")

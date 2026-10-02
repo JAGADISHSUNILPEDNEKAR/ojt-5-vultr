@@ -389,6 +389,16 @@ class JobQueue:
                 # always reports a status rather than an absent field.
                 job_svc.update_progress(item.job_id, 90)
                 session.commit()
+                # ── Input similarity ─────────────────────────────────────────
+                # Describes the case's own MRI, so it is independent of whether
+                # inference, classification or grading succeeded. Its own error
+                # boundary: a check that cannot run must report that it could
+                # not, never fail the job and never reassure.
+                inference_result.metadata["input_similarity"] = self._assess_input_domain(
+                    case_dir=paths.input_dir,
+                    case_id=item.case_id,
+                )
+
                 inference_result.metadata["classification"] = self._classify_case(
                     case_dir=paths.input_dir,
                     segmentation_path=seg_path,
@@ -504,6 +514,68 @@ class JobQueue:
             storage.cleanup_temp_files(item.case_id)
             session.close()
 
+
+    def _assess_input_domain(self, *, case_dir: Path, case_id: str) -> dict:
+        """Compare this case's intensity distribution to the reference. NEVER raises.
+
+        The comparison is indicative and additive. It does not gate the job, it
+        does not alter the segmentation, the measurements or any prediction, and
+        a failure here leaves all of them intact. A check that cannot run
+        reports ``not_available`` rather than the reassuring
+        ``within_reference``, because an absent comparison is not a passing one.
+        """
+        # Deferred like the other heavy imports in this module, so a mock-mode
+        # host pays for them only when a job actually runs.
+        import nibabel as nib
+        import numpy as np
+
+        from app.validation import input_domain
+
+        try:
+            volumes = {}
+            for modality in input_domain.DOMAIN_MODALITIES:
+                path = next(
+                    (
+                        candidate
+                        for candidate in (
+                            case_dir / f"{modality}.nii.gz",
+                            case_dir / f"{modality}.nii",
+                        )
+                        if candidate.is_file()
+                    ),
+                    None,
+                )
+                if path is None:
+                    continue
+                volumes[modality] = np.asanyarray(nib.load(str(path)).dataobj).astype(
+                    np.float32
+                )
+
+            assessment = input_domain.assess(volumes)
+            del volumes
+            gc.collect()
+
+            logger.info(
+                "input_similarity_assessed",
+                extra={"case_id": case_id, "similarity_status": assessment.status},
+            )
+            return assessment.as_dict()
+        except Exception:  # noqa: BLE001 - never fail a job over an advisory check
+            logger.warning("input_similarity_failed", extra={"case_id": case_id})
+            return {
+                "status": "not_available",
+                "mean_bulk_fraction": None,
+                "per_modality_bulk_fraction": {},
+                "reference_range": None,
+                "reference_n": None,
+                "comparison_domain": None,
+                "comparison_range": None,
+                "detail": (
+                    "The input-similarity check could not be completed for this "
+                    "study, so nothing is claimed about how well it matches the "
+                    "data the model was evaluated on."
+                ),
+            }
 
     def _classify_case(
         self,
