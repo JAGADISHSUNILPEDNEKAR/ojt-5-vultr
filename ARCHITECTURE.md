@@ -659,4 +659,40 @@ implemented and `criteria_version` names the rule set behind every result. See
 [docs/rano_response_assessment.md](docs/rano_response_assessment.md) for the
 full rule set, its sources and its limits.
 
+## Side by side makes the registration caveat literal
+
+On the volume timeline, "the images are not co-registered" qualified a *number*.
+In two linked panes it qualifies what the reader is looking at: someone scrolling
+linked slices will assume the two panes show the same anatomical plane, and
+nothing in this application has established that. So the caveat renders **above**
+the images, not under them, and the linking control states what it links.
+
+`frontend/src/lib/comparison.ts` decides which linking is defensible from the two
+grids alone:
+
+- **Identical shape and spacing → link by slice index.** The same index is the
+  same grid position, which is the strongest statement available without
+  registration, and still not the same anatomy: two scans of one head are not
+  aligned by having the same dimensions.
+- **Different grid → link by relative depth.** Index linking would be actively
+  misleading — slice 77 of 155 and slice 77 of 60 are nowhere near each other — so
+  the position is scaled instead: rough and monotonic, explicitly not anatomical.
+  The differences are listed on screen.
+- **Either volume unusable → no linking**, and the toggle is disabled.
+
+Spacing is compared with a tolerance, because two headers' floats are not
+bit-identical and that is not a real difference. `mapSliceIndex` always clamps
+into the target volume rather than returning an index that would read outside it,
+and a single-slice source maps to the middle of the target rather than its first
+slice.
+
+One sequence shows on both sides at once, since comparing T1ce against T1ce is
+the clinical reading, and the selector moves both panes together. Each pane reads
+its own volume at its own index: no resampling, no reorientation and no
+registration is applied to either study, which the page says in as many words.
+
+A study that fails to load reports on its own side and leaves the other pane
+working; a study with no segmentation shows its MRI rather than erroring, since a
+missing overlay is not a failure of the comparison.
+
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).

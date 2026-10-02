@@ -167,6 +167,6 @@ must land before any departmental use.
 | P0-9 Domain-shift flag | **done** — shipped as the input-similarity check; see [docs/input_domain_check.md](docs/input_domain_check.md) |
 | P1-1 Subject + study date + timepoint | **done** |
 | P1-2 Longitudinal volume panel | **done** |
-| P1-3 Prior/current side-by-side viewer | not started |
+| P1-3 Prior/current side-by-side viewer | **done** — linked panes with grid-aware slice linking; see `frontend/src/lib/comparison.ts` |
 | P1-4 RANO calculator | **done** — RANO 2010 HGG; see [docs/rano_response_assessment.md](docs/rano_response_assessment.md) |
 | P1-5 Treatment timeline | **done** — merged treatment/imaging chronology; multi-course radiotherapy now drives the RANO window per study |
