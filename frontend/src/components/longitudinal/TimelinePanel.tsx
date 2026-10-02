@@ -16,13 +16,15 @@
  *  - No response category is computed. The backend owns both caveats' wording.
  */
 
-import { ArrowDown, ArrowRight, ArrowUp, Info, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Columns2, Info, TriangleAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import type { SubjectTimelineResponse, TimelineEntry, TimepointChange } from "../../types/api";
 
 interface TimelinePanelProps {
   timeline: SubjectTimelineResponse;
+  /** Subject id, so a row can link to a side-by-side comparison. */
+  subjectId?: string;
 }
 
 function formatDate(iso: string | null): string {
@@ -87,7 +89,14 @@ function IntervalCell({ change }: { change: TimepointChange }) {
   );
 }
 
-function Row({ entry }: { entry: TimelineEntry }) {
+function Row({
+  entry,
+  compareHref,
+}: {
+  entry: TimelineEntry;
+  /** Link to compare this study against the previous dated one, when there is one. */
+  compareHref?: string;
+}) {
   return (
     <tr data-testid={`timeline-row-${entry.case_id}`}>
       <th scope="row" className="px-4 py-3 text-left font-normal align-top">
@@ -116,6 +125,16 @@ function Row({ entry }: { entry: TimelineEntry }) {
         >
           {entry.case_id.slice(0, 8)}…
         </Link>
+        {compareHref && (
+          <Link
+            to={compareHref}
+            data-testid={`compare-link-${entry.case_id}`}
+            className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-accent-700 hover:underline"
+          >
+            <Columns2 className="h-3 w-3" aria-hidden />
+            Compare with previous
+          </Link>
+        )}
       </th>
       <td className="px-4 py-3 align-top tabular-nums text-sm text-ink-700">
         {formatVolume(entry.volumes?.whole_tumor_cm3)}
@@ -164,8 +183,21 @@ function Row({ entry }: { entry: TimelineEntry }) {
   );
 }
 
-export function TimelinePanel({ timeline }: TimelinePanelProps) {
+export function TimelinePanel({ timeline, subjectId }: TimelinePanelProps) {
   const { entries, subject } = timeline;
+
+  /**
+   * The dated study immediately before this one, which is what a comparison is
+   * against. An undated study has no position in the series, so it neither gets
+   * a comparison nor serves as one.
+   */
+  const previousDated = (index: number): TimelineEntry | undefined => {
+    for (let candidate = index - 1; candidate >= 0; candidate -= 1) {
+      const entry = entries[candidate];
+      if (entry && entry.study_date !== null) return entry;
+    }
+    return undefined;
+  };
 
   if (entries.length === 0) {
     return (
@@ -221,9 +253,20 @@ export function TimelinePanel({ timeline }: TimelinePanelProps) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {entries.map((entry) => (
-              <Row key={entry.case_id} entry={entry} />
-            ))}
+            {entries.map((entry, index) => {
+              const prior = entry.study_date !== null ? previousDated(index) : undefined;
+              return (
+                <Row
+                  key={entry.case_id}
+                  entry={entry}
+                  compareHref={
+                    subjectId && prior
+                      ? `/app/subjects/${subjectId}/compare?prior=${encodeURIComponent(prior.case_id)}&current=${encodeURIComponent(entry.case_id)}`
+                      : undefined
+                  }
+                />
+              );
+            })}
           </tbody>
         </table>
       </div>

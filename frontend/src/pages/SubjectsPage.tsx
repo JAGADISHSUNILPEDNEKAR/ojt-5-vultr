@@ -373,7 +373,7 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
         )}
       </section>
 
-      <TimelinePanel timeline={timeline} />
+      <TimelinePanel timeline={timeline} subjectId={subjectId} />
 
       {rano && <RanoPanel rano={rano} onEdit={setEditingCaseId} />}
 

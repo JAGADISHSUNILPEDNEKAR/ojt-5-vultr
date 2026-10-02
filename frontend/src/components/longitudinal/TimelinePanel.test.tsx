@@ -20,10 +20,10 @@ import {
   partiallyDatedTimeline,
 } from "../../test/timelineFixtures";
 
-function renderPanel(timeline = growingTimeline()) {
+function renderPanel(timeline = growingTimeline(), subjectId?: string) {
   return render(
     <MemoryRouter>
-      <TimelinePanel timeline={timeline} />
+      <TimelinePanel timeline={timeline} subjectId={subjectId} />
     </MemoryRouter>,
   );
 }
@@ -152,6 +152,32 @@ describe("TimelinePanel", () => {
 
     // A date-only string parsed as UTC and shown locally can land on the 9th.
     expect(screen.getByText(/Jan 10, 2026/)).toBeInTheDocument();
+  });
+
+  it("offers a comparison against the previous dated study", () => {
+    renderPanel(growingTimeline(), "subject-1");
+
+    const link = screen.getByTestId("compare-link-case-followup");
+    expect(link).toHaveAttribute(
+      "href",
+      "/app/subjects/subject-1/compare?prior=case-baseline&current=case-followup",
+    );
+    // The earliest study has nothing before it to compare against.
+    expect(screen.queryByTestId("compare-link-case-baseline")).not.toBeInTheDocument();
+  });
+
+  it("offers no comparison for an undated study", () => {
+    renderPanel(partiallyDatedTimeline(), "subject-1");
+
+    // An undated study has no position in the series, so it is neither a
+    // comparison target nor a baseline for one.
+    expect(screen.queryByTestId("compare-link-case-undated")).not.toBeInTheDocument();
+  });
+
+  it("offers no comparison without a subject id", () => {
+    renderPanel();
+
+    expect(screen.queryByTestId(/^compare-link-/)).not.toBeInTheDocument();
   });
 
   it("links each study to its result", () => {
