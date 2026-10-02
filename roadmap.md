@@ -164,5 +164,5 @@ must land before any departmental use.
 | P0-6 Exports | not started |
 | P0-7 Worklist | not started |
 | P0-8 Deletion + retention | not started |
-| P0-9 Domain-shift flag | not started |
+| P0-9 Domain-shift flag | **done** — shipped as the input-similarity check; see [docs/input_domain_check.md](docs/input_domain_check.md) |
 | P1 (all) | not started |

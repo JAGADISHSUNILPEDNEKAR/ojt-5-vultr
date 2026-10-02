@@ -415,4 +415,51 @@ and the edema-to-core ratio. A ratio whose denominator is empty is `null`,
 never `0.0`: "no tumour core was segmented" and "the core is 0% necrotic" are
 different statements, and a zero would read as the second.
 
+## Input similarity is advisory, and a geometry check could not have done it
+
+Both shipped models degrade on BraTS-SSA, and that was documented only in
+markdown — not on screen, for the case in front of the reader. It is now
+assessed per case and reported on every result.
+
+The natural first instinct, a training-geometry guard, **cannot see this
+domain**: measured locally, BraTS-SSA is 240×240×155 at 1.0 mm and
+skull-stripped, exactly like BraTS 2021. A geometry guard passes all of it. What
+differs is acquisition quality, which shows up as tissue contrast.
+
+`app/validation/input_domain.py` measures, per modality over the non-zero
+foreground, the **bulk fraction** `IQR / (p95 - p5)` — the share of the
+distribution's spread held in its middle half. It is a ratio of two spreads, so
+any affine rescaling of intensity cancels (verified to ~3e-8): a scanner's gain
+cannot move it, and neither can the per-case z-score the model's own
+preprocessing applies. It measures distribution shape, which is what the
+acquisition changes.
+
+Measured on the studies available: BraTS 2021 (n=7) 0.2883–0.3565, BraTS-SSA
+(n=5) 0.1970–0.2697 — **disjoint**, all five shift studies below the reference
+range. Under leave-one-out, 1 of 7 reference studies also falls below. Both
+numbers are reported, in `docs/input_domain_reference.json` and in the panel.
+
+**No threshold and no score.** A cut at the midpoint of that gap would separate
+12 of 12 studies, and the number would be meaningless — fitted to the same 12 it
+was tested on, at n=7 and n=5. Two aggregations that looked more sophisticated
+(max |z| and RMS z over nine features) were tried first and **failed to
+separate**; the negative result is recorded in
+[docs/input_domain_check.md](docs/input_domain_check.md) §4 because it is the
+reason the shipped check reports a side of a range rather than a score. This is
+the same rule the grade calibration bins already follow: report what was
+measured, label it indicative, refuse to turn it into a confidence number.
+
+Four statuses: `below_reference`, `within_reference` (explicitly **not** a clean
+bill of health), `above_reference` (unmeasured — the degradation domain sat
+below, not above) and `not_available`. The last is load-bearing: a missing
+reference, an unreadable stored record, or fewer than four measurable modalities
+all report it rather than the reassuring `within_reference`, and the panel never
+styles it as reassurance.
+
+It runs in its own error boundary after inference, like classification and the
+grade, so it can never fail a job, and it never alters a segmentation, a
+measurement or a prediction. On both the results page and the report it is
+rendered **above** every prediction, because it qualifies all of them — a reader
+has to pass it before reaching a grade rather than finding it as a footnote.
+
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).
