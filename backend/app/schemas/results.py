@@ -13,6 +13,25 @@ class SegmentationInfo(BaseModel):
     available: bool
 
 
+class ExtentStats(BaseModel):
+    """Automated extent of a mask, in millimetres.
+
+    Every distance is measured between voxel *centres* scaled by the header
+    spacing, so it is up to one voxel width shorter than the edge-to-edge
+    distance a reader measures with an on-screen caliper. These are mask
+    extents, not a radiologist's caliper measurement, and
+    `bidimensional_product_mm2` is not a RANO measurement: RANO requires a
+    reader-chosen slice and reader-drawn perpendiculars.
+    """
+
+    max_3d_mm: float
+    major_axis_mm: float
+    minor_axis_mm: float
+    bidimensional_product_mm2: float
+    reference_slice_index: int
+    reference_slice_axis: int
+
+
 class RegionStats(BaseModel):
     """Per-region geometry and statistics."""
 
@@ -23,7 +42,47 @@ class RegionStats(BaseModel):
     volume_cm3: float
     present: bool
     bounding_box: dict[str, list[int]] | None = None
-    centroid_mm: list[float] | None = None
+    # Voxel index × spacing, with no affine applied. Named for what it is: the
+    # earlier `centroid_mm` read as a scanner coordinate and was not one.
+    centroid_voxel_mm_offset: list[float] | None = None
+    # The same centroid through the affine, so it can be quoted as a position.
+    # None when the result carries no usable affine.
+    centroid_scanner_mm: list[float] | None = None
+    extent: ExtentStats | None = None
+
+
+class CompositeRegionStats(BaseModel):
+    """A nested region: the union of several BraTS labels.
+
+    These are the regions the BraTS evaluation convention and clinical reading
+    both use. They are reported beside — never instead of — the per-label
+    numbers, and carry no single `label`, so a client cannot mistake one for a
+    raw segmentation value.
+    """
+
+    key: Literal["WT", "TC", "ET"]
+    region: str
+    labels: list[int]
+    voxel_count: int
+    volume_mm3: float
+    volume_cm3: float
+    present: bool
+    bounding_box: dict[str, list[int]] | None = None
+    centroid_voxel_mm_offset: list[float] | None = None
+    centroid_scanner_mm: list[float] | None = None
+    extent: ExtentStats | None = None
+
+
+class DerivedMeasures(BaseModel):
+    """Ratios read straight off the volumes above.
+
+    A ratio whose denominator is empty is `None`, never `0.0`: "no tumour core
+    was segmented" and "the core is 0% necrotic" are different statements.
+    """
+
+    enhancing_tumor_present: bool
+    necrotic_fraction_of_core: float | None = None
+    edema_to_core_ratio: float | None = None
 
 
 class MeasurementsInfo(BaseModel):
@@ -37,6 +96,8 @@ class MeasurementsInfo(BaseModel):
     foreground_volume_mm3: float = 0.0
     foreground_volume_cm3: float = 0.0
     regions: list[RegionStats] | None = None
+    composites: list[CompositeRegionStats] | None = None
+    derived: DerivedMeasures | None = None
 
 
 class DiceMetric(BaseModel):
@@ -57,14 +118,33 @@ class PerClassMetrics(BaseModel):
     hd95: HD95Metric | None = None
 
 
+class CompositeMetrics(BaseModel):
+    """Dice and HD95 over a nested region."""
+
+    key: Literal["WT", "TC", "ET"]
+    class_name: str
+    labels: list[int]
+    dice: DiceMetric | None = None
+    hd95: HD95Metric | None = None
+
+
 class EvaluationInfo(BaseModel):
-    """Evaluation metrics availability."""
+    """Evaluation metrics availability.
+
+    `mean_dice` / `mean_hd95` are the mean over the per-label classes and keep
+    that meaning unchanged. The BraTS-convention mean over WT/TC/ET is
+    reported separately as `mean_composite_dice` / `mean_composite_hd95`; the
+    two are different numbers and are never conflated.
+    """
 
     available: bool
     ground_truth_available: bool = False
     per_class: list[PerClassMetrics] | None = None
     mean_dice: DiceMetric | None = None
     mean_hd95: HD95Metric | None = None
+    per_composite: list[CompositeMetrics] | None = None
+    mean_composite_dice: DiceMetric | None = None
+    mean_composite_hd95: HD95Metric | None = None
 
 
 class ProvenanceInfo(BaseModel):
