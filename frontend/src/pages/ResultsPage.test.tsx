@@ -78,7 +78,9 @@ function result(): ResultResponse {
           volume_cm3: 0.404,
           present: true,
           bounding_box: null,
-          centroid_mm: null,
+          centroid_voxel_mm_offset: null,
+          centroid_scanner_mm: null,
+          extent: null,
         },
         {
           region: "ED (Peritumoral Edema)",
@@ -88,7 +90,9 @@ function result(): ResultResponse {
           volume_cm3: 1.608,
           present: true,
           bounding_box: null,
-          centroid_mm: null,
+          centroid_voxel_mm_offset: null,
+          centroid_scanner_mm: null,
+          extent: null,
         },
         {
           region: "ET (Enhancing Tumor)",
@@ -98,16 +102,114 @@ function result(): ResultResponse {
           volume_cm3: 0.062,
           present: true,
           bounding_box: null,
-          centroid_mm: null,
+          centroid_voxel_mm_offset: null,
+          centroid_scanner_mm: null,
+          extent: null,
         },
       ],
+      // Nested regions over the same label map: WT = 202+804+31, TC = 202+31,
+      // ET = 31 voxels at 2 mm³ each.
+      composites: [
+        {
+          key: "WT",
+          region: "WT (Whole Tumor)",
+          labels: [1, 2, 4],
+          voxel_count: 1037,
+          volume_mm3: 2074,
+          volume_cm3: 2.074,
+          present: true,
+          bounding_box: null,
+          centroid_voxel_mm_offset: null,
+          centroid_scanner_mm: null,
+          extent: {
+            max_3d_mm: 31.4,
+            major_axis_mm: 28.2,
+            minor_axis_mm: 19.6,
+            bidimensional_product_mm2: 552.7,
+            reference_slice_index: 77,
+            reference_slice_axis: 2,
+          },
+        },
+        {
+          key: "TC",
+          region: "TC (Tumor Core)",
+          labels: [1, 4],
+          voxel_count: 233,
+          volume_mm3: 466,
+          volume_cm3: 0.466,
+          present: true,
+          bounding_box: null,
+          centroid_voxel_mm_offset: null,
+          centroid_scanner_mm: null,
+          extent: {
+            max_3d_mm: 14.1,
+            major_axis_mm: 12.0,
+            minor_axis_mm: 9.4,
+            bidimensional_product_mm2: 112.8,
+            reference_slice_index: 77,
+            reference_slice_axis: 2,
+          },
+        },
+        {
+          key: "ET",
+          region: "ET (Enhancing Tumor)",
+          labels: [4],
+          voxel_count: 31,
+          volume_mm3: 62,
+          volume_cm3: 0.062,
+          present: true,
+          bounding_box: null,
+          centroid_voxel_mm_offset: null,
+          centroid_scanner_mm: null,
+          extent: {
+            max_3d_mm: 6.9,
+            major_axis_mm: 5.7,
+            minor_axis_mm: 4.2,
+            bidimensional_product_mm2: 23.9,
+            reference_slice_index: 78,
+            reference_slice_axis: 2,
+          },
+        },
+      ],
+      derived: {
+        enhancing_tumor_present: true,
+        necrotic_fraction_of_core: 202 / 233,
+        edema_to_core_ratio: 804 / 233,
+      },
+      voxel_spacing_mm: [1.0, 1.0, 2.0],
+      voxel_volume_mm3: 2.0,
     },
-    evaluation: { 
-        available: true, 
-        ground_truth_available: true, 
-        mean_dice: { value: 0.85, both_empty: false }, 
+    evaluation: {
+        available: true,
+        ground_truth_available: true,
+        mean_dice: { value: 0.85, both_empty: false },
         mean_hd95: { value_mm: 2.1, defined: true, reason: null },
-        per_class: []
+        per_class: [],
+        per_composite: [
+          {
+            key: "WT",
+            class_name: "WT (Whole Tumor)",
+            labels: [1, 2, 4],
+            dice: { value: 0.9123, both_empty: false },
+            hd95: { value_mm: 1.4, defined: true, reason: null },
+          },
+          {
+            key: "TC",
+            class_name: "TC (Tumor Core)",
+            labels: [1, 4],
+            dice: { value: 0.8777, both_empty: false },
+            hd95: { value_mm: 2.0, defined: true, reason: null },
+          },
+          {
+            key: "ET",
+            class_name: "ET (Enhancing Tumor)",
+            labels: [4],
+            dice: { value: 0.7412, both_empty: false },
+            hd95: { value_mm: 3.6, defined: true, reason: null },
+          },
+        ],
+        mean_composite_dice: { value: 0.8437, both_empty: false },
+        mean_composite_hd95: { value_mm: 2.3333, defined: true, reason: null },
     },
     classification: unavailableClassification(),
     provenance: syntheticProvenance(CASE_ID, JOB_ID),
@@ -128,6 +230,41 @@ function renderResults() {
 describe("ResultsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("renders the nested-region burden above the per-label breakdown", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue(result());
+    renderResults();
+
+    const panel = await screen.findByTestId("tumor-burden-panel");
+    expect(within(panel).getByTestId("burden-row-WT")).toBeInTheDocument();
+    expect(within(panel).getByTestId("burden-row-TC")).toBeInTheDocument();
+    expect(within(panel).getByTestId("burden-row-ET")).toBeInTheDocument();
+    expect(screen.getByText(/per-label breakdown/i)).toBeInTheDocument();
+  });
+
+  it("reports the BraTS-convention mean separately from the per-label mean", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue(result());
+    renderResults();
+
+    // The two means are computed over different region sets; the page must not
+    // let one stand in for the other.
+    expect(await screen.findByTestId("mean-composite-dice")).toHaveTextContent("0.8437");
+    expect(screen.getByText(/0\.8500 Dice/)).toBeInTheDocument();
+    expect(screen.getByText(/not interchangeable/i)).toBeInTheDocument();
+  });
+
+  it("renders a Dice and HD95 row per nested region", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue(result());
+    renderResults();
+
+    const core = await screen.findByTestId("composite-metric-TC");
+    expect(within(core).getByText("TC (Tumor Core)")).toBeInTheDocument();
+    expect(within(core).getByText("0.8777")).toBeInTheDocument();
+    expect(within(core).getByText("2.00")).toBeInTheDocument();
   });
 
   it("labels an explicitly synthetic result as a synthetic demo", async () => {
@@ -166,9 +303,12 @@ describe("ResultsPage", () => {
     vi.mocked(fetchResult).mockResolvedValue(result());
     renderResults();
 
-    expect(await screen.findByText("2.07")).toBeInTheDocument();
+    const total = await screen.findByTestId("total-foreground-volume");
+    expect(within(total).getByText("2.07")).toBeInTheDocument();
     expect(screen.getByText("0.40", { exact: false })).toBeInTheDocument();
     expect(screen.getByText("1.61", { exact: false })).toBeInTheDocument();
+    // The same volume is the whole-tumour region, reported as such.
+    expect(within(screen.getByTestId("burden-row-WT")).getByText("2.07")).toBeInTheDocument();
   });
 
   it("colours each region by its BraTS label, not by the display string", async () => {
@@ -176,7 +316,7 @@ describe("ResultsPage", () => {
     vi.mocked(fetchResult).mockResolvedValue(result());
     const { container } = renderResults();
 
-    await screen.findByText("2.07");
+    await screen.findByTestId("total-foreground-volume");
 
     const swatches = Array.from(
       container.querySelectorAll<HTMLElement>("li span[style*='background-color']"),
@@ -280,7 +420,7 @@ describe("ResultsPage", () => {
     expect(await screen.findByTestId("classification-unavailable")).toBeInTheDocument();
     // The whole point of the error boundary: this must survive.
     expect(screen.getByText(/total foreground volume/i)).toBeInTheDocument();
-    expect(screen.getByText("2.07")).toBeInTheDocument();
+    expect(within(screen.getByTestId("total-foreground-volume")).getByText("2.07")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /open medical image viewer/i })).toBeInTheDocument();
   });
 
@@ -429,7 +569,7 @@ describe("ResultsPage — WHO CNS grade", () => {
     renderResults();
 
     expect(await screen.findByTestId("who-grade-unavailable")).toBeInTheDocument();
-    expect(screen.getByText("2.07")).toBeInTheDocument();
+    expect(within(screen.getByTestId("total-foreground-volume")).getByText("2.07")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /open medical image viewer/i }),
     ).toBeInTheDocument();

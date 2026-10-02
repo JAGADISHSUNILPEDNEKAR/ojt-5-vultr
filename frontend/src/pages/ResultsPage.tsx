@@ -19,6 +19,7 @@ import { REGION_CONFIG } from "../types/viewer";
 import { assessResultProvenance, type ProvenanceAssessment } from "../lib/provenance";
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
 import { WhoGradePanel } from "../components/results/WhoGradePanel";
+import { TumorBurdenPanel } from "../components/results/TumorBurdenPanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
 /** Milliseconds between job-status polls while a job is QUEUED or RUNNING. */
@@ -355,8 +356,21 @@ export function ResultsPage() {
                 )}
               </div>
 
+              <ErrorBoundary
+                fallbackTitle="Tumour burden could not be displayed."
+                fallbackMessage="An unexpected error occurred while rendering the nested-region measurements. The per-label breakdown below is unaffected."
+              >
+                <TumorBurdenPanel
+                  composites={result.measurements?.composites}
+                  derived={result.measurements?.derived}
+                />
+              </ErrorBoundary>
+
               <div className="grid gap-6 md:grid-cols-2">
-                <div className="flex flex-col justify-center rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+                <div
+                  data-testid="total-foreground-volume"
+                  className="flex flex-col justify-center rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+                >
                   <p className="text-sm font-medium text-ink-500">
                     Total foreground volume
                   </p>
@@ -376,7 +390,7 @@ export function ResultsPage() {
 
                 <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
                   <h3 className="text-sm font-medium text-ink-500">
-                    Regional breakdown
+                    Per-label breakdown
                   </h3>
                   <ul className="space-y-3">
                     {result.measurements?.regions && result.measurements.regions.map((region) => {
@@ -418,20 +432,53 @@ export function ResultsPage() {
                   </h3>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="flex flex-col rounded-md border border-slate-100 bg-slate-50 p-4">
-                       <p className="text-xs font-semibold text-ink-500 uppercase">Mean Dice Score</p>
-                       <p className="mt-1 text-2xl font-mono text-ink-900">
-                          {result.evaluation.mean_dice?.value != null ? result.evaluation.mean_dice.value.toFixed(4) : "N/A"}
+                       <p className="text-xs font-semibold text-ink-500 uppercase">Mean Dice — WT/TC/ET</p>
+                       <p className="mt-1 text-2xl font-mono text-ink-900" data-testid="mean-composite-dice">
+                          {result.evaluation.mean_composite_dice?.value != null ? result.evaluation.mean_composite_dice.value.toFixed(4) : "N/A"}
                        </p>
+                       <p className="mt-1 text-xs text-ink-500">BraTS convention</p>
                     </div>
                     <div className="flex flex-col rounded-md border border-slate-100 bg-slate-50 p-4">
-                       <p className="text-xs font-semibold text-ink-500 uppercase">Mean HD95 (mm)</p>
+                       <p className="text-xs font-semibold text-ink-500 uppercase">Mean HD95 — WT/TC/ET (mm)</p>
                        <p className="mt-1 text-2xl font-mono text-ink-900">
-                          {result.evaluation.mean_hd95?.value_mm != null ? result.evaluation.mean_hd95.value_mm.toFixed(2) : "N/A"}
+                          {result.evaluation.mean_composite_hd95?.value_mm != null ? result.evaluation.mean_composite_hd95.value_mm.toFixed(2) : "N/A"}
                        </p>
+                       <p className="mt-1 text-xs text-ink-500">BraTS convention</p>
                     </div>
                   </div>
+
+                  {result.evaluation.per_composite && (
+                    <div className="border-t border-slate-100 pt-4">
+                      <table className="w-full text-left text-sm text-ink-700">
+                        <thead>
+                          <tr className="text-ink-500">
+                            <th className="pb-2 font-medium">Nested region</th>
+                            <th className="pb-2 font-medium">Dice</th>
+                            <th className="pb-2 font-medium">HD95 (mm)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 font-mono">
+                          {result.evaluation.per_composite.map((c) => (
+                            <tr key={c.key} data-testid={`composite-metric-${c.key}`}>
+                              <td className="py-2 font-sans font-medium text-ink-900">{c.class_name}</td>
+                              <td className="py-2">{c.dice?.value != null ? c.dice.value.toFixed(4) : "N/A"}</td>
+                              <td className="py-2">{c.hd95?.defined && c.hd95.value_mm != null ? c.hd95.value_mm.toFixed(2) : "N/A"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                   {result.evaluation.per_class && (
                      <div className="mt-4 border-t border-slate-100 pt-4">
+                        <p className="pb-2 text-xs text-ink-500">
+                          Per-label classes. Their mean is{" "}
+                          {result.evaluation.mean_dice?.value != null
+                            ? result.evaluation.mean_dice.value.toFixed(4)
+                            : "N/A"}{" "}
+                          Dice — computed over a different region set than the
+                          WT/TC/ET mean above, and not interchangeable with it.
+                        </p>
                         <table className="w-full text-left text-sm text-ink-700">
                           <thead>
                              <tr className="text-ink-500">
