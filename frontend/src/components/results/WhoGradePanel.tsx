@@ -72,6 +72,7 @@ export function normalizeWhoGrade(raw?: WhoGradeInfo | null): WhoGradeInfo {
     probability_grade_2_3: null,
     threshold: null,
     malignancy: null,
+    reliability: null,
     cohort_premise: null,
     provenance: null,
     per_slice: null,
@@ -109,7 +110,8 @@ export function normalizeWhoGrade(raw?: WhoGradeInfo | null): WhoGradeInfo {
           ? "The WHO-grade record for this result is incomplete."
           : empty.message),
       malignancy: normalizeMalignancy(raw.malignancy),
-      cohort_premise: raw.cohort_premise ?? null,
+      reliability: raw.reliability ?? null,
+    cohort_premise: raw.cohort_premise ?? null,
       disclaimer: raw.disclaimer || DEFAULT_DISCLAIMER,
       limitations: Array.isArray(raw.limitations) ? raw.limitations : [],
       warnings: Array.isArray(raw.warnings) ? raw.warnings : [],
@@ -130,6 +132,7 @@ export function normalizeWhoGrade(raw?: WhoGradeInfo | null): WhoGradeInfo {
         : 1 - probability4,
     threshold: typeof raw.threshold === "number" ? raw.threshold : null,
     malignancy: normalizeMalignancy(raw.malignancy),
+    reliability: raw.reliability ?? null,
     cohort_premise: raw.cohort_premise ?? null,
     provenance: raw.provenance ?? null,
     per_slice: raw.per_slice ?? null,
@@ -250,6 +253,7 @@ function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
     (warning) => warning !== premiseMessage,
   );
   const limitations = Array.isArray(grade.limitations) ? grade.limitations : [];
+  const isUnresolved = grade.reliability?.status === "unresolved";
 
   return (
     <div className="space-y-5">
@@ -257,16 +261,36 @@ function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
         <CohortCaution premise={grade.cohort_premise} />
       )}
 
+      {isUnresolved && <UnresolvedCall reliability={grade.reliability!} />}
+
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-lg border border-accent-700/30 bg-accent-700/5 p-5">
+        <div
+          className={
+            isUnresolved
+              ? "rounded-lg border border-slate-300 bg-slate-50 p-5"
+              : "rounded-lg border border-accent-700/30 bg-accent-700/5 p-5"
+          }
+        >
           <p className="text-sm font-medium text-ink-500">
             Model-predicted grade group
           </p>
           <p
-            className="mt-1 font-display text-3xl text-ink-950"
+            className={
+              isUnresolved
+                ? "mt-1 font-display text-3xl text-ink-700"
+                : "mt-1 font-display text-3xl text-ink-950"
+            }
             data-testid="who-grade-label"
           >
             {label}
+            {isUnresolved && (
+              <span
+                className="ml-2 align-middle rounded border border-amber-500/50 bg-caution-50 px-2 py-0.5 font-sans text-xs font-semibold uppercase tracking-wide text-caution-800"
+                data-testid="who-grade-unresolved-chip"
+              >
+                Unresolved
+              </span>
+            )}
           </p>
           {grade.description && (
             <p className="mt-2 text-sm leading-relaxed text-ink-700">
@@ -338,6 +362,8 @@ function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
         )}
       </div>
 
+      {grade.reliability && <GradeReliability reliability={grade.reliability} />}
+
       {provenance?.grade_2_3_separation && (
         <SeparationFinding separation={provenance.grade_2_3_separation} />
       )}
@@ -382,6 +408,121 @@ function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
  * does not alter the grade, the group or the probability: the model's output
  * is shown unchanged, and this says how to read it.
  */
+/**
+ * Shown when the ensemble members disagree about the side of the threshold.
+ *
+ * This is the defect that prompted it: `BraTS-SSA-00040` returned mean 0.5176
+ * from seeds 0.4106 / 0.7762 / 0.3660 — TWO of the three models predict grade
+ * 2-3 — and the panel printed "WHO CNS Grade 4" in the same 3xl type it uses
+ * for p = 0.9989. The mean is the locked, pre-registered output and is not
+ * second-guessed here; what changes is that the reader can see the call rests
+ * on one threshold crossing.
+ */
+function UnresolvedCall({
+  reliability,
+}: {
+  reliability: NonNullable<WhoGradeInfo["reliability"]>;
+}) {
+  const seeds = reliability.seed_agreement?.per_seed ?? [];
+  const threshold = reliability.threshold ?? 0.5;
+  return (
+    <div
+      className="flex items-start gap-3 rounded-lg border border-amber-400/40 bg-caution-50 p-4"
+      data-testid="who-grade-unresolved"
+    >
+      <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-700" aria-hidden />
+      <div className="space-y-2">
+        <p className="text-sm font-semibold text-caution-800">
+          The ensemble is split on this study
+        </p>
+        <p className="text-sm leading-relaxed text-caution-800">{reliability.message}</p>
+        {seeds.length > 0 && (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-caution-800">
+            {seeds.map((entry, index) => (
+              <li key={entry.seed ?? index} className="tabular-nums">
+                <span className="text-ink-500">seed {entry.seed ?? index + 1}:</span>{" "}
+                <span
+                  className={
+                    entry.probability_grade_4 >= threshold ? "font-semibold" : ""
+                  }
+                >
+                  {(entry.probability_grade_4 * 100).toFixed(1)}%
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What a probability of this size has been worth historically, and what this
+ * model does across a whole cohort.
+ *
+ * Both are DATASET-level and neither is a statement about this study. They are
+ * here because the 0.5 threshold renders p = 0.52 and p = 0.99 as the same
+ * string, and because a reader has no way to know that grade 4 is this
+ * model's majority answer.
+ */
+function GradeReliability({
+  reliability,
+}: {
+  reliability: NonNullable<WhoGradeInfo["reliability"]>;
+}) {
+  const bin = reliability.calibration_bin;
+  const op = reliability.operating_point;
+  if (!bin && !op) return null;
+  return (
+    <div
+      className="space-y-3 rounded-lg border border-slate-200 bg-paper-50 p-4"
+      data-testid="who-grade-reliability"
+    >
+      <h3 className="text-sm font-medium text-ink-700">
+        How far this probability goes
+      </h3>
+
+      {bin && (
+        <p className="text-sm leading-relaxed text-ink-700">
+          {bin.n === 0 ? (
+            <>
+              Among the patients this model was calibrated on,{" "}
+              <strong>none</strong> received a probability between{" "}
+              {(bin.lower * 100).toFixed(0)}% and {(bin.upper * 100).toFixed(0)}%.
+              Its accuracy in this range has never been measured.
+            </>
+          ) : (
+            <>
+              Of the {bin.n} calibration patient{bin.n === 1 ? "" : "s"} given a
+              probability between {(bin.lower * 100).toFixed(0)}% and{" "}
+              {(bin.upper * 100).toFixed(0)}%,{" "}
+              <strong>
+                {bin.observed != null
+                  ? `${(bin.observed * 100).toFixed(0)}% were actually grade 4`
+                  : "the outcome was not recorded"}
+              </strong>
+              .
+            </>
+          )}
+        </p>
+      )}
+
+      {op?.summary && (
+        <p className="text-sm leading-relaxed text-ink-700" data-testid="who-grade-operating-point">
+          {op.summary}
+        </p>
+      )}
+
+      {reliability.calibration_source && (
+        <p className="text-xs leading-relaxed text-ink-500">
+          {reliability.calibration_source}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function CohortCaution({
   premise,
 }: {
