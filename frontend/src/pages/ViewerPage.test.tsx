@@ -167,7 +167,9 @@ describe("ViewerPage", () => {
     expect(
       await screen.findByText(/region visibility/i),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText(/toggle tumor core/i)).toBeInTheDocument();
+    // Label 1 is the necrotic / non-enhancing core. It is not the tumour
+    // core, which is the union of labels 1 and 4 and is reported separately.
+    expect(screen.getByLabelText(/toggle necrotic core/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/toggle edema/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/toggle enhancing tumor/i)).toBeInTheDocument();
   });

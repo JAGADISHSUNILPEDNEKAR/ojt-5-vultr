@@ -156,6 +156,24 @@ export interface JobStatusResponse {
   completed_at: string | null;
 }
 
+/** Key of a nested BraTS region. Matches `TumorRegionDef.short`. */
+export type CompositeRegionKey = "WT" | "TC" | "ET";
+
+/**
+ * Automated extent of a mask, in mm. Distances are between voxel *centres*,
+ * so each is up to one voxel width shorter than an edge-to-edge caliper
+ * reading. `bidimensional_product_mm2` is not a RANO measurement: RANO needs
+ * a reader-chosen slice and reader-drawn perpendiculars.
+ */
+export interface ExtentStats {
+  max_3d_mm: number;
+  major_axis_mm: number;
+  minor_axis_mm: number;
+  bidimensional_product_mm2: number;
+  reference_slice_index: number;
+  reference_slice_axis: number;
+}
+
 export interface RegionMeasurement {
   region: string;
   label: number;
@@ -164,7 +182,36 @@ export interface RegionMeasurement {
   volume_cm3: number;
   present: boolean;
   bounding_box: { min: number[]; max: number[] } | null;
-  centroid_mm: number[] | null;
+  /** Voxel index × spacing, with no affine applied. Not a scanner coordinate. */
+  centroid_voxel_mm_offset: number[] | null;
+  /** The same centroid through the affine; null when none was recorded. */
+  centroid_scanner_mm: number[] | null;
+  extent: ExtentStats | null;
+}
+
+/** A nested region: the union of several BraTS labels, with no single label. */
+export interface CompositeRegionMeasurement {
+  key: CompositeRegionKey;
+  region: string;
+  labels: number[];
+  voxel_count: number;
+  volume_mm3: number;
+  volume_cm3: number;
+  present: boolean;
+  bounding_box: { min: number[]; max: number[] } | null;
+  centroid_voxel_mm_offset: number[] | null;
+  centroid_scanner_mm: number[] | null;
+  extent: ExtentStats | null;
+}
+
+/**
+ * Ratios off the volumes. A ratio whose denominator is empty is `null`, never
+ * 0 — "no core was segmented" and "the core is 0% necrotic" differ.
+ */
+export interface DerivedMeasures {
+  enhancing_tumor_present: boolean;
+  necrotic_fraction_of_core: number | null;
+  edema_to_core_ratio: number | null;
 }
 
 export interface Measurements {
@@ -176,6 +223,8 @@ export interface Measurements {
   foreground_volume_mm3: number;
   foreground_volume_cm3: number;
   regions: RegionMeasurement[] | null;
+  composites: CompositeRegionMeasurement[] | null;
+  derived: DerivedMeasures | null;
 }
 
 export interface DiceMetric {
@@ -196,12 +245,25 @@ export interface PerClassMetrics {
   hd95: HD95Metric | null;
 }
 
+export interface CompositeMetrics {
+  key: CompositeRegionKey;
+  class_name: string;
+  labels: number[];
+  dice: DiceMetric | null;
+  hd95: HD95Metric | null;
+}
+
 export interface EvaluationInfo {
   available: boolean;
   ground_truth_available: boolean;
   per_class: PerClassMetrics[] | null;
+  /** Mean over the per-label classes. Not the BraTS-convention mean. */
   mean_dice: DiceMetric | null;
   mean_hd95: HD95Metric | null;
+  per_composite: CompositeMetrics[] | null;
+  /** Mean over WT/TC/ET — the BraTS convention. A different number. */
+  mean_composite_dice: DiceMetric | null;
+  mean_composite_hd95: HD95Metric | null;
 }
 
 /**

@@ -87,7 +87,7 @@ export interface RegionConfig {
  */
 export const REGION_CONFIG: Record<number, RegionConfig> = {
   [BRATS_LABELS.NCR]: {
-    name: "Tumor core",
+    name: "Necrotic core",
     fullName: "Necrotic / non-enhancing core (BraTS NCR)",
     color: "#F0B44C",
     rgba: [240, 180, 76, 255],
