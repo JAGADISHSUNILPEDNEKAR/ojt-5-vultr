@@ -11,6 +11,7 @@ import {
   gradeProvenance,
   unavailableGrade,
   withheldMalignancy,
+  unresolvedGrade4,
 } from "../../test/whoGradeFixtures";
 import type { WhoGradeInfo } from "../../types/api";
 
@@ -623,5 +624,94 @@ describe("WhoGradePanel — the cohort message is not duplicated", () => {
     );
 
     expect(panel.textContent).toContain("Only 4 axial slices met the rule.");
+  });
+});
+
+/**
+ * The defect: `BraTS-SSA-00040` returned mean 0.5176 from seeds
+ * 0.4106 / 0.7762 / 0.3660 — two of three members predict grade 2-3 — and the
+ * panel rendered "WHO CNS Grade 4" in the same 3xl type it uses for 0.9989.
+ * A reader taking the headline could not tell a coin flip from a near-certainty.
+ */
+describe("WhoGradePanel — a split ensemble", () => {
+  it("marks the grade unresolved instead of printing it bare", () => {
+    render(<WhoGradePanel whoGrade={unresolvedGrade4()} />);
+
+    expect(screen.getByTestId("who-grade-unresolved-chip")).toHaveTextContent(
+      /unresolved/i,
+    );
+    expect(screen.getByTestId("who-grade-unresolved")).toHaveTextContent(
+      /2 of 3 predict grade 2-3/i,
+    );
+  });
+
+  it("still reports the locked output unchanged", () => {
+    // The mean is the pre-registered primary model. Qualifying it must never
+    // silently become overturning it.
+    render(<WhoGradePanel whoGrade={unresolvedGrade4()} />);
+
+    expect(screen.getByTestId("who-grade-label")).toHaveTextContent("WHO CNS Grade 4");
+    expect(screen.getByText("51.8")).toBeInTheDocument();
+  });
+
+  it("shows each seed, so the split is visible and not just asserted", () => {
+    render(<WhoGradePanel whoGrade={unresolvedGrade4()} />);
+    const block = screen.getByTestId("who-grade-unresolved");
+
+    expect(block).toHaveTextContent("41.1%");
+    expect(block).toHaveTextContent("77.6%");
+    expect(block).toHaveTextContent("36.6%");
+  });
+
+  it("says plainly when the probability lands in an unmeasured bin", () => {
+    render(<WhoGradePanel whoGrade={unresolvedGrade4()} />);
+
+    expect(screen.getByTestId("who-grade-reliability")).toHaveTextContent(
+      /none.*received a probability between 50% and 60%/i,
+    );
+    expect(screen.getByTestId("who-grade-reliability")).toHaveTextContent(
+      /never been measured/i,
+    );
+  });
+
+  it("does not mark a unanimous ensemble unresolved", () => {
+    render(<WhoGradePanel whoGrade={grade4()} />);
+
+    expect(screen.queryByTestId("who-grade-unresolved")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("who-grade-unresolved-chip")).not.toBeInTheDocument();
+  });
+});
+
+describe("WhoGradePanel — how far the probability goes", () => {
+  it("reports the observed rate for this probability's bin", () => {
+    render(<WhoGradePanel whoGrade={grade4()} />);
+
+    expect(screen.getByTestId("who-grade-reliability")).toHaveTextContent(
+      /49 calibration patients.*between 90% and 100%.*96% were actually grade 4/i,
+    );
+  });
+
+  it("states the grade-4 bias on every completed grade", () => {
+    render(<WhoGradePanel whoGrade={grade4()} />);
+
+    const op = screen.getByTestId("who-grade-operating-point");
+    expect(op).toHaveTextContent(/87 of 98/);
+    expect(op).toHaveTextContent(/fewer than half of the grade 2\/3 patients/i);
+    expect(op).toHaveTextContent(/majority answer/i);
+  });
+
+  it("labels the calibration figures as indicative, not a measured error rate", () => {
+    render(<WhoGradePanel whoGrade={grade4()} />);
+
+    expect(screen.getByTestId("who-grade-reliability")).toHaveTextContent(
+      /not a measured error rate for this study/i,
+    );
+  });
+
+  it("renders nothing extra when the server sent no reliability block", () => {
+    render(<WhoGradePanel whoGrade={grade4({ reliability: null })} />);
+
+    expect(screen.queryByTestId("who-grade-reliability")).not.toBeInTheDocument();
+    expect(screen.getByTestId("who-grade-label")).toHaveTextContent("WHO CNS Grade 4");
   });
 });
