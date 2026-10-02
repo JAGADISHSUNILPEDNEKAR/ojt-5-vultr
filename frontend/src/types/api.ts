@@ -691,6 +691,30 @@ export interface ResultResponse {
   created_at: string;
 }
 
+/** One row of the worklist. Cheaper than `CaseResponse` by design. */
+export interface CaseSummary {
+  case_id: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  modalities_present: string[];
+  has_ground_truth: boolean;
+  total_bytes: number;
+  job_count: number;
+  latest_job_id: string | null;
+  latest_job_status: string | null;
+  latest_job_progress: number | null;
+  latest_result_id: string | null;
+  error_code: string | null;
+}
+
+export interface CaseListResponse {
+  cases: CaseSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 export interface ReportResponse {
   result_id: string;
   case_id: string;

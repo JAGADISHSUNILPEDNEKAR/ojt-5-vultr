@@ -4,6 +4,7 @@ import {
   type AuthSessionResponse,
   type AuthUser,
   type CaseCreateResponse,
+  type CaseListResponse,
   type CaseResponse,
   type HealthResponse,
   type JobStatusResponse,
@@ -373,6 +374,69 @@ export function predictCase(caseId: string): Promise<PredictAcceptedResponse> {
 }
 
 /** The signed-in user's most recent jobs, newest first. */
+export function fetchCases(limit = 25, offset = 0): Promise<CaseListResponse> {
+  return getJson<CaseListResponse>(`/api/v1/cases?limit=${limit}&offset=${offset}`);
+}
+
+/** Delete a case, its jobs, its results and its files. Irreversible. */
+export async function deleteCase(caseId: string): Promise<void> {
+  const response = await apiFetch(`/api/v1/cases/${encodeURIComponent(caseId)}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    await readError(response);
+  }
+}
+
+/**
+ * Download this result's measurements as CSV.
+ *
+ * The browser does the saving: the CSV is fetched through `apiFetch` so the
+ * session cookie, CSRF header and 401-refresh all apply exactly as they do to
+ * every other request, then handed to a temporary object URL. A plain anchor to
+ * the API path would bypass that and fail on an expired session.
+ */
+export async function downloadMeasurementsCsv(resultId: string): Promise<void> {
+  const path = `/api/v1/results/${encodeURIComponent(resultId)}/measurements.csv`;
+  await downloadToDisk(path, `measurements_${resultId}.csv`);
+}
+
+/** Download this result's segmentation NIfTI. */
+export async function downloadSegmentation(resultId: string): Promise<void> {
+  const path = `/api/v1/results/${encodeURIComponent(
+    resultId,
+  )}/artifacts/segmentation?download=true`;
+  await downloadToDisk(path, `segmentation_${resultId}.nii.gz`);
+}
+
+async function downloadToDisk(path: string, fallbackFilename: string): Promise<void> {
+  const response = await apiFetch(path);
+  if (!response.ok) {
+    await readError(response);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filenameFromDisposition(response, fallbackFilename);
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    // Revoking immediately after click() is safe: the navigation the click
+    // starts has already captured the blob.
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Prefer the server's filename so a download is named by the result it came from. */
+function filenameFromDisposition(response: Response, fallback: string): string {
+  const disposition = response.headers.get("content-disposition");
+  const match = disposition?.match(/filename="?([^";]+)"?/i);
+  return match?.[1] ?? fallback;
+}
+
 export function fetchJobs(limit = 20): Promise<JobStatusResponse[]> {
   return getJson<JobStatusResponse[]>(`/api/v1/jobs?limit=${limit}`);
 }
