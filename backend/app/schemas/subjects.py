@@ -24,11 +24,17 @@ class SubjectCreate(BaseModel):
 
 
 class SubjectUpdate(BaseModel):
-    label: str = Field(min_length=1, max_length=LABEL_MAX_LENGTH)
+    label: str | None = Field(default=None, min_length=1, max_length=LABEL_MAX_LENGTH)
+    # End of the radiotherapy course. Opens the 12-week window in which RANO will
+    # not call progression from imaging alone.
+    radiotherapy_end_date: date | None = None
+    clear_radiotherapy_end_date: bool = False
 
     @field_validator("label")
     @classmethod
-    def _strip(cls, value: str) -> str:
+    def _strip(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         stripped = value.strip()
         if not stripped:
             raise ValueError("A subject label cannot be blank.")
@@ -38,6 +44,7 @@ class SubjectUpdate(BaseModel):
 class SubjectResponse(BaseModel):
     subject_id: str
     label: str
+    radiotherapy_end_date: date | None = None
     created_at: datetime
     updated_at: datetime
     case_count: int
@@ -133,3 +140,81 @@ class SubjectTimelineResponse(BaseModel):
     fully_dated: bool
     registration_note: str
     response_assessment_note: str
+
+
+# ─── RANO response assessment ────────────────────────────────────────────────
+
+CLINICAL_STATUSES = ("improved", "stable", "worse")
+MEASUREMENT_SOURCES = ("reader_entered", "automated_extent")
+
+
+class RanoAssessmentInput(BaseModel):
+    """What a reader enters for one study.
+
+    These are inputs only. The category is computed from them on read and never
+    stored, so correcting a threshold cannot leave a stale category behind.
+    """
+
+    spd_mm2: float | None = Field(default=None, ge=0)
+    measurement_source: Literal["reader_entered", "automated_extent"] = "reader_entered"
+    measurable_disease: bool = True
+    new_lesion: bool = False
+    non_enhancing_progression: bool = False
+    steroid_dose_mg: float | None = Field(default=None, ge=0)
+    clinical_status: Literal["improved", "stable", "worse"] = "stable"
+
+
+class RanoAssessmentRecordResponse(RanoAssessmentInput):
+    """A stored assessment, echoed back with its case."""
+
+    case_id: str
+    updated_at: datetime
+
+
+class RanoTimepointAssessment(BaseModel):
+    """What the criteria support saying about one study.
+
+    `category` is what may be asserted. When confirmation is outstanding it is
+    `not_evaluable` and `provisional_category` carries what the imaging suggests
+    — the same shape this application uses elsewhere for a withheld headline.
+    """
+
+    case_id: str
+    study_date: date
+    timepoint_label: str | None = None
+    category: Literal["CR", "PR", "SD", "PD", "not_evaluable"]
+    provisional_category: Literal["CR", "PR", "SD", "PD"] | None = None
+    confirmation_required: bool = False
+    confirmed: bool | None = None
+    pseudoprogression: bool = False
+    is_baseline: bool = False
+    spd_mm2: float | None = None
+    baseline_spd_mm2: float | None = None
+    nadir_spd_mm2: float | None = None
+    nadir_date: date | None = None
+    percent_change_from_baseline: float | None = None
+    percent_change_from_nadir: float | None = None
+    days_since_baseline: int | None = None
+    within_post_radiotherapy_window: bool = False
+    measurement_source: str = "reader_entered"
+    reasons: list[str] = Field(default_factory=list)
+    criteria_version: str
+
+
+class SubjectRanoResponse(BaseModel):
+    """A subject's RANO series, computed from entered criteria.
+
+    This is a calculator, not a measurement and not a prediction. It applies
+    published thresholds to values a reader entered. Undated studies are excluded
+    entirely: a response category describes a change over time, and a study with
+    no acquisition date has no verifiable place in time.
+    """
+
+    subject: SubjectResponse
+    criteria_version: str
+    assessments: list[RanoTimepointAssessment]
+    # Studies left out because they carry no acquisition date.
+    excluded_undated_case_ids: list[str] = Field(default_factory=list)
+    # Studies with a date but no entered assessment.
+    missing_assessment_case_ids: list[str] = Field(default_factory=list)
+    calculator_note: str

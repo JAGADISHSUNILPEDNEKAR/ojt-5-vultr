@@ -30,6 +30,10 @@ class SubjectRecord(Base):
         String(36), ForeignKey("users.id"), nullable=True, index=True
     )
     label: Mapped[str] = mapped_column(String(64), nullable=False)
+    # End of the radiotherapy course, which opens the 12-week window where RANO
+    # will not call progression from imaging alone. One course only: a full
+    # treatment timeline, including re-irradiation, is not modelled yet.
+    radiotherapy_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -73,12 +77,57 @@ class CaseRecord(Base):
     )
 
     subject: Mapped[SubjectRecord | None] = relationship(back_populates="cases")
+    rano_assessment: Mapped[RanoAssessmentRecord | None] = relationship(
+        back_populates="case", uselist=False, cascade="all, delete-orphan"
+    )
     files: Mapped[list[CaseFileRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
     jobs: Mapped[list[JobRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
+
+
+class RanoAssessmentRecord(Base):
+    """What a reader entered for one study's RANO assessment.
+
+    One per case. These are **inputs**, not outputs: the category is computed
+    from them on read by `app/services/rano.py` and never stored, so correcting a
+    rule or a threshold cannot leave stale categories behind in the database.
+    """
+
+    __tablename__ = "rano_assessments"
+
+    assessment_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    case_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("cases.case_id"), nullable=False, unique=True, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    # Sum of products of perpendicular diameters, mm².
+    spd_mm2: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # "reader_entered" or "automated_extent". An automated extent is not a RANO
+    # measurement and the computed assessment says so.
+    measurement_source: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="reader_entered"
+    )
+    measurable_disease: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    new_lesion: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    non_enhancing_progression: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    # Dexamethasone-equivalent daily dose.
+    steroid_dose_mg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    clinical_status: Mapped[str] = mapped_column(String(16), nullable=False, default="stable")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    case: Mapped[CaseRecord] = relationship(back_populates="rano_assessment")
 
 
 class CaseFileRecord(Base):

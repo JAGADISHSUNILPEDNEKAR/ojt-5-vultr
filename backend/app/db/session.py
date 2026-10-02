@@ -24,6 +24,7 @@ _ADDITIVE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("cases", "subject_id", "VARCHAR(36) REFERENCES subjects(subject_id)"),
     ("cases", "study_date", "DATE"),
     ("cases", "timepoint_label", "VARCHAR(64)"),
+    ("subjects", "radiotherapy_end_date", "DATE"),
 )
 
 _engine: Engine | None = None
