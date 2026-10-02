@@ -43,6 +43,22 @@ REGION_NAMES: dict[int, str] = {
     BRATS_ET: "ET (Enhancing Tumor)",
 }
 
+# ── Composite (nested) regions ───────────────────────────────────────────────
+# Unions of the labels above. This is the BraTS evaluation convention and the
+# grouping a clinical reader uses: whole tumour, tumour core, enhancing tumour.
+# Reported alongside the per-label numbers, never in place of them.
+COMPOSITE_REGIONS: dict[str, tuple[int, ...]] = {
+    "WT": (BRATS_NCR, BRATS_ED, BRATS_ET),
+    "TC": (BRATS_NCR, BRATS_ET),
+    "ET": (BRATS_ET,),
+}
+
+COMPOSITE_REGION_NAMES: dict[str, str] = {
+    "WT": "WT (Whole Tumor)",
+    "TC": "TC (Tumor Core)",
+    "ET": "ET (Enhancing Tumor)",
+}
+
 ALLOWED_NIFTI_EXTENSIONS: tuple[str, ...] = (".nii", ".nii.gz")
 
 # Controlled viewer artifacts. Keys are the only values accepted in the URL.
