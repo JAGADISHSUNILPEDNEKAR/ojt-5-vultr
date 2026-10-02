@@ -55,6 +55,42 @@ class CaseResponse(BaseModel):
     inference: str = "not_started"
 
 
+class CaseSummary(BaseModel):
+    """One row of the worklist.
+
+    Deliberately cheaper than `CaseResponse`: no per-file detail and no
+    validation report, so listing many cases does not read every case's
+    metadata. A row carries enough to decide what to open — status, what was
+    uploaded, and where its most recent analysis got to.
+    """
+
+    case_id: str
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    modalities_present: list[str]
+    has_ground_truth: bool
+    total_bytes: int
+    job_count: int
+    # The most recent job for this case, if any. `latest_result_id` is present
+    # only when that job completed, so a client can link straight to a result
+    # without a second request per row.
+    latest_job_id: str | None = None
+    latest_job_status: str | None = None
+    latest_job_progress: int | None = None
+    latest_result_id: str | None = None
+    error_code: str | None = None
+
+
+class CaseListResponse(BaseModel):
+    """A page of the signed-in account's cases, newest first."""
+
+    cases: list[CaseSummary]
+    total: int
+    limit: int
+    offset: int
+
+
 class PredictAcceptedResponse(BaseModel):
     """Phase 3 predict/evaluate response.
 

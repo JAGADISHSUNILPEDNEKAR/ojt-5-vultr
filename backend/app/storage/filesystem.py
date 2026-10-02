@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -181,6 +182,31 @@ class CaseStorage:
         resolved = path.resolve()
         self._assert_inside(resolved)
         return str(resolved.relative_to(self.upload_root))
+
+    def delete_case(self, case_id: str) -> bool:
+        """Remove a case's entire directory tree. Irreversible.
+
+        The path is built by `_case_root`, which rejects traversal and asserts
+        the result sits inside the upload root, so this can never be pointed at
+        a directory outside storage. A case whose directory is already gone is
+        not an error: the caller's intent is that it no longer exist.
+
+        Returns True when a directory was removed.
+        """
+        root = self._case_root(case_id)
+        if not root.exists():
+            return False
+        # Re-assert on the resolved path immediately before the destructive
+        # call, so nothing between construction and deletion can widen it.
+        self._assert_inside(root)
+        if root == self.upload_root or root == self.cases_root:
+            raise AppError(
+                ErrorCode.STORAGE_ERROR,
+                "Refusing to delete a storage root.",
+                status_code=500,
+            )
+        shutil.rmtree(root)
+        return True
 
     def _case_root(self, case_id: str) -> Path:
         if not case_id or any(part in case_id for part in ("/", "\\", "..")):

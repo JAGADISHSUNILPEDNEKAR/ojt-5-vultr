@@ -119,6 +119,8 @@ class ErrorCode(StrEnum):
     INVALID_MODALITY = "INVALID_MODALITY"
     CASE_NOT_MUTABLE = "CASE_NOT_MUTABLE"
     INVALID_CASE_STATE = "INVALID_CASE_STATE"
+    # Deletion refused because the case's own analysis still holds its files.
+    CASE_HAS_ACTIVE_JOB = "CASE_HAS_ACTIVE_JOB"
 
     # Job/inference errors (Phase 3)
     JOB_NOT_FOUND = "JOB_NOT_FOUND"
