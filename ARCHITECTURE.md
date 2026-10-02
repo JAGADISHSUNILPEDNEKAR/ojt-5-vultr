@@ -185,6 +185,52 @@ nothing on screen to say which half was wrong — and a caveat printed under a
 exactly the reader this matters for. Withholding the headline removes the pair
 structurally; wording does not.
 
+### A grade probability carries its own reliability
+
+The ensemble returns one number and the threshold turns it into one of two
+strings. That step discards two things, and `grade/reliability.py` puts both
+back on read. Neither changes the grade, the group or the probability.
+
+**Does the ensemble agree with itself?** The locked primary model is the
+arithmetic *mean* of three seeds' probabilities (pre-registration §10, not a
+majority vote). The mean can cross the threshold while most members sit on the
+other side. Measured on 2026-10-02:
+
+| study | mean | seeds | |
+|---|---:|---|---|
+| `BraTS-SSA-00040` | 0.5176 | 0.4106 / 0.7762 / 0.3660 | **2 of 3 predict grade 2-3** |
+| `BraTS-SSA-00018` | 0.5944 | 0.2292 / 0.8662 / 0.6879 | 1 of 3 predicts grade 2-3 |
+| `BraTS2021_00002` | 0.9982 | 1.0000 / 1.0000 / 0.9946 | unanimous |
+
+For `00040` the product displayed "WHO CNS Grade 4" while two of its three
+models predicted the opposite. The mean stays the output — it is locked and is
+not second-guessed — but `reliability.status` is `"unresolved"`, the headline
+is demoted and chipped, and every seed is shown. Seed disagreement qualifies;
+it can never overturn.
+
+**Has a probability this size ever been right?** From the model's own
+calibration record (75 inner-split patients):
+
+| bin | n | predicted | actually grade 4 |
+|---|---:|---:|---:|
+| 0.9–1.0 | 49 | 0.970 | **0.959** |
+| 0.8–0.9 | 10 | 0.873 | 0.700 |
+| 0.7–0.8 | 6 | 0.757 | **0.500** |
+| 0.6–0.7 | 2 | 0.623 | **0.500** |
+| 0.5–0.6 | **0** | — | **never measured** |
+
+Only the top bin is trustworthy; below 0.8 the observed rate is a coin flip,
+and the 0.5–0.6 bin — where both near-threshold Africa studies land — holds no
+calibration patients at all. The bins are small and come from the inner
+calibration subset rather than the test split, so the panel labels them
+indicative rather than a measured error rate.
+
+Shown alongside both, on every completed grade, is the **operating point**:
+87 of 98 test studies were called grade 4, specificity 0.4737, trained on 396
+grade-4 against 99 lower-grade patients. Grade 4 is this model's majority
+answer, so a grade-4 result carries less information than a grade 2-3 one —
+and a reader cannot discount it correctly without being told.
+
 ### The grade's cohort limit is unconditional
 
 The grade model has **no tumour-type gate** — it grades any segmented study.
