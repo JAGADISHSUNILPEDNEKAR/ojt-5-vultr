@@ -343,3 +343,76 @@ so colours cannot drift apart.
 Volumes are computed as `voxel_count × sx × sy × sz` from the NIfTI header zooms,
 reported in mm³ and cm³ alongside the raw voxel count. Voxel counts are never
 presented as physical volume.
+
+### Nested regions are reported beside the labels, not instead of them
+
+The segmentation stores three disjoint labels (NCR 1, ED 2, ET 4). Both the
+BraTS evaluation convention and clinical reading use their **nested unions**
+instead: WT = {1,2,4} ⊇ TC = {1,4} ⊇ ET = {4}. Per-label NCR Dice on one case
+is noisy — the notebook measured a 0.286 standard deviation — and a reader acts
+on tumour core, not on necrosis alone.
+
+`COMPOSITE_REGIONS` in `app/core/constants.py` is the single definition, and
+`measurements.composites` and `evaluation.per_composite` carry the results. A
+composite has a `key` (`WT`/`TC`/`ET`) and a `labels` list, never a single
+`label`, so no client can mistake one for a raw segmentation value. The
+frontend renders them from `REGION_SCHEMES.brats` in `src/lib/tumorRegions.ts`
+— the same table the 3D viewer draws from, so a region cannot be named one
+thing in the results and another in the viewer.
+
+Why this matters beyond convention: on a case where the enhancing boundary
+moves inside the core, per-label NCR Dice falls to 0.936 and ET to 0.840 while
+**TC Dice is exactly 1.0**. The voxels moved within the tumour core. The
+per-label view cannot show that; the nested view can.
+
+The two means are both reported and never conflated. `mean_dice` / `mean_hd95`
+keep their existing meaning — the mean over the per-label classes — and
+`mean_composite_dice` / `mean_composite_hd95` are the BraTS-convention mean
+over WT/TC/ET. Redefining the existing field would have changed a displayed
+number's meaning silently, so it was not touched.
+
+### Extents are mask measurements, and say so
+
+`app/services/geometry.py` adds, per region, a maximal 3D extent and an
+in-plane major/minor pair with their product. Every distance is between voxel
+**centres** scaled by spacing, so each reads up to one voxel width shorter than
+the edge-to-edge distance a reader measures with a caliper. The farthest pair
+is found on convex-hull vertices of the border voxels, which is exact (the
+maximum across a solid is attained on its surface) and cheap; degenerate
+clouds — collinear, coplanar, or too few points — fall back to the full point
+set, which stays correct because such a mask is small by construction.
+
+The in-plane pair is taken on the slice holding the most voxels of that region,
+along the axis the affine identifies as axial. The minor is the widest
+*crossing* perpendicular to the major axis, measured within one-voxel bands
+along it, not the total perpendicular width: the total width of a 5 × 9 mm
+rectangle across its own diagonal is 8.7 mm, wider than the rectangle's short
+side, because it spans two corners no single line through the shape touches.
+The banded measurement returns 5.7 mm, a width that exists inside the mask. A
+band can still bridge a hole, so an annular cross-section reports its outer
+width — that is a property of the definition, not a defect, and the number is
+labelled an automated extent everywhere it appears.
+
+`bidimensional_product_mm2` is **not a RANO measurement** and the panel says
+so: RANO requires a reader-chosen slice and reader-drawn perpendiculars. No
+response category (CR/PR/SD/PD) is computed anywhere in this application, and
+the voice assistant is instructed to refuse one — it sees a single study and
+has no prior to compare against.
+
+### The centroid was renamed because it was mislabelled
+
+`centroid_mm` was `voxel_index × spacing`, which ignores the affine origin and
+direction, so it was not a coordinate anyone could quote. It is now
+`centroid_voxel_mm_offset`, which is what it is, beside
+`centroid_scanner_mm` = `affine @ [i,j,k,1]`. Without a usable affine the
+scanner coordinate is `None` rather than a number that silently means something
+else.
+
+### Derived ratios
+
+`measurements.derived` carries ET presence, the necrotic fraction of the core
+and the edema-to-core ratio. A ratio whose denominator is empty is `null`,
+never `0.0`: "no tumour core was segmented" and "the core is 0% necrotic" are
+different statements, and a zero would read as the second.
+
+The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).
