@@ -88,3 +88,76 @@ def test_metrics_service_partial_overlap():
     assert ncr.hd95.defined is True
     # HD95 should be positive distance
     assert ncr.hd95.value_mm > 0
+
+
+def test_composite_metrics_score_the_union_not_the_labels():
+    svc = MetricsService()
+    pred = np.zeros((12, 12, 12), dtype=np.int16)
+    gt = np.zeros((12, 12, 12), dtype=np.int16)
+
+    # The same solid block in both, but every voxel is labelled NCR in the
+    # prediction and ET in the ground truth. Per-label Dice is 0 for both
+    # classes; the tumour core they form is identical, so TC Dice is 1.
+    pred[3:6, 3:6, 3:6] = 1
+    gt[3:6, 3:6, 3:6] = 4
+
+    res = svc.compute_evaluation(pred, gt, (1.0, 1.0, 1.0))
+    by_label = {c.label: c for c in res.per_class}
+    by_key = {c.key: c for c in res.per_composite}
+
+    assert by_label[1].dice.value == 0.0
+    assert by_label[4].dice.value == 0.0
+    assert by_key["TC"].dice.value == 1.0
+    assert by_key["WT"].dice.value == 1.0
+    # ET genuinely disagrees: predicted empty against a non-empty truth.
+    assert by_key["ET"].dice.value == 0.0
+    assert by_key["ET"].hd95.defined is False
+
+
+def test_composite_metrics_carry_their_member_labels():
+    svc = MetricsService()
+    pred = np.zeros((8, 8, 8), dtype=np.int16)
+    gt = np.zeros((8, 8, 8), dtype=np.int16)
+    pred[2:4, 2:4, 2:4] = 2
+    gt[2:4, 2:4, 2:4] = 2
+
+    res = svc.compute_evaluation(pred, gt, (1.0, 1.0, 1.0))
+    by_key = {c.key: c for c in res.per_composite}
+
+    assert by_key["WT"].labels == [1, 2, 4]
+    assert by_key["TC"].labels == [1, 4]
+    assert by_key["ET"].labels == [4]
+    assert by_key["WT"].class_name == "WT (Whole Tumor)"
+
+
+def test_per_label_means_keep_their_meaning_beside_the_composite_means():
+    svc = MetricsService()
+    pred = np.zeros((12, 12, 12), dtype=np.int16)
+    gt = np.zeros((12, 12, 12), dtype=np.int16)
+
+    pred[2:8, 3:6, 4:6] = 1
+    pred[3:5, 3:5, 4:6] = 4
+    gt[2:8, 3:6, 4:6] = 1
+    gt[3:6, 3:5, 4:6] = 4
+
+    res = svc.compute_evaluation(pred, gt, (1.0, 1.0, 1.0))
+
+    per_label = [c.dice.value for c in res.per_class if not c.dice.both_empty]
+    per_composite = [c.dice.value for c in res.per_composite if not c.dice.both_empty]
+
+    assert res.mean_dice.value == np.mean(per_label)
+    assert res.mean_composite_dice.value == np.mean(per_composite)
+    # The two means are computed over different region sets and must not be
+    # assumed interchangeable by any client.
+    assert res.mean_dice.value != res.mean_composite_dice.value
+
+
+def test_composite_means_are_none_when_nothing_was_scored():
+    svc = MetricsService()
+    empty = np.zeros((8, 8, 8), dtype=np.int16)
+
+    res = svc.compute_evaluation(empty, empty, (1.0, 1.0, 1.0))
+
+    # Every composite is both-empty, so no Dice value enters the mean.
+    assert res.mean_composite_dice is None
+    assert all(c.dice.both_empty for c in res.per_composite)

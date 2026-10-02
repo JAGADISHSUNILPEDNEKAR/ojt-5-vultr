@@ -4,8 +4,18 @@ import logging
 import numpy as np
 from scipy.ndimage import binary_erosion
 
-from app.core.constants import REGION_NAMES
-from app.schemas.results import DiceMetric, EvaluationInfo, HD95Metric, PerClassMetrics
+from app.core.constants import (
+    COMPOSITE_REGION_NAMES,
+    COMPOSITE_REGIONS,
+    REGION_NAMES,
+)
+from app.schemas.results import (
+    CompositeMetrics,
+    DiceMetric,
+    EvaluationInfo,
+    HD95Metric,
+    PerClassMetrics,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -60,12 +70,57 @@ class MetricsService:
         if hd95_values:
             mean_hd95 = HD95Metric(value_mm=float(np.mean(hd95_values)), defined=True)
             
+        # Composite regions, scored exactly like the per-label classes. These
+        # are the BraTS convention and the clinically interpretable grouping;
+        # per-label NCR Dice on a single case is noisy. The per-label means
+        # above keep their existing meaning and are not redefined here.
+        per_composite = []
+        composite_dice_values = []
+        composite_hd95_values = []
+
+        for key, labels in COMPOSITE_REGIONS.items():
+            pred_mask = np.isin(prediction, labels)
+            gt_mask = np.isin(ground_truth, labels)
+
+            dice = self._compute_dice(pred_mask, gt_mask)
+            hd95 = self._compute_hd95(pred_mask, gt_mask, spacing)
+
+            per_composite.append(
+                CompositeMetrics(
+                    key=key,
+                    class_name=COMPOSITE_REGION_NAMES[key],
+                    labels=list(labels),
+                    dice=dice,
+                    hd95=hd95,
+                )
+            )
+
+            if dice is not None and not dice.both_empty:
+                composite_dice_values.append(dice.value)
+            if hd95 is not None and hd95.defined:
+                composite_hd95_values.append(hd95.value_mm)
+
+        mean_composite_dice = None
+        if composite_dice_values:
+            mean_composite_dice = DiceMetric(
+                value=float(np.mean(composite_dice_values)), both_empty=False
+            )
+
+        mean_composite_hd95 = None
+        if composite_hd95_values:
+            mean_composite_hd95 = HD95Metric(
+                value_mm=float(np.mean(composite_hd95_values)), defined=True
+            )
+
         return EvaluationInfo(
             available=True,
             ground_truth_available=True,
             per_class=per_class,
             mean_dice=mean_dice,
             mean_hd95=mean_hd95,
+            per_composite=per_composite,
+            mean_composite_dice=mean_composite_dice,
+            mean_composite_hd95=mean_composite_hd95,
         )
 
     def _compute_dice(self, pred: np.ndarray, gt: np.ndarray) -> DiceMetric:
