@@ -30,6 +30,7 @@ from app.db.models import (
     RanoAssessmentRecord,
     ResultRecord,
     SubjectRecord,
+    TreatmentEventRecord,
 )
 from app.schemas.subjects import (
     RanoAssessmentInput,
@@ -42,6 +43,9 @@ from app.schemas.subjects import (
     TimelineEntry,
     TimepointChange,
     TimepointVolumes,
+    TreatmentEventInput,
+    TreatmentEventListResponse,
+    TreatmentEventResponse,
 )
 from app.services import rano
 
@@ -473,9 +477,8 @@ class SubjectService:
                 )
             )
 
-        assessed = rano.assess_series(
-            inputs, radiotherapy_end_date=subject.radiotherapy_end_date
-        )
+        course_ends, window_source = self._radiotherapy_end_dates(subject)
+        assessed = rano.assess_series(inputs, radiotherapy_end_dates=course_ends)
 
         return SubjectRanoResponse(
             subject=self.to_response(subject),
@@ -485,5 +488,104 @@ class SubjectService:
             ],
             excluded_undated_case_ids=sorted(excluded_undated),
             missing_assessment_case_ids=sorted(missing_assessment),
+            radiotherapy_end_dates=course_ends,
+            radiotherapy_window_source=window_source,
             calculator_note=CALCULATOR_NOTE,
         )
+
+    # ── Treatment events ─────────────────────────────────────────────────────
+
+    def add_treatment_event(
+        self, subject_id: str, payload: TreatmentEventInput
+    ) -> TreatmentEventRecord:
+        subject = self.get_subject(subject_id)
+        event = TreatmentEventRecord(
+            subject_id=subject.subject_id,
+            user_id=self.owner_id,
+            event_type=payload.event_type,
+            start_date=payload.start_date,
+            end_date=payload.end_date,
+            label=payload.label,
+        )
+        self.session.add(event)
+        self.session.flush()
+        logger.info(
+            "treatment_event_added",
+            extra={"subject_id": subject_id, "event_type": payload.event_type},
+        )
+        return event
+
+    def get_treatment_event(self, event_id: str) -> TreatmentEventRecord:
+        event = self.session.get(TreatmentEventRecord, event_id)
+        # Another account's event is indistinguishable from a missing one.
+        if event is None or (self.owner_id is not None and event.user_id != self.owner_id):
+            raise AppError(
+                ErrorCode.TREATMENT_EVENT_NOT_FOUND,
+                "No treatment event exists for the given identifier.",
+                status_code=404,
+            )
+        return event
+
+    def update_treatment_event(
+        self, event_id: str, payload: TreatmentEventInput
+    ) -> TreatmentEventRecord:
+        event = self.get_treatment_event(event_id)
+        event.event_type = payload.event_type
+        event.start_date = payload.start_date
+        event.end_date = payload.end_date
+        event.label = payload.label
+        self.session.flush()
+        return event
+
+    def delete_treatment_event(self, event_id: str) -> None:
+        event = self.get_treatment_event(event_id)
+        self.session.delete(event)
+        self.session.flush()
+        logger.info("treatment_event_deleted", extra={"event_id": event_id})
+
+    def treatment_events(self, subject_id: str) -> TreatmentEventListResponse:
+        subject = self.get_subject(subject_id)
+        events = sorted(
+            subject.treatment_events,
+            key=lambda event: (event.start_date, event.created_at),
+        )
+        dates, source = self._radiotherapy_end_dates(subject)
+        return TreatmentEventListResponse(
+            events=[self.treatment_event_response(event) for event in events],
+            radiotherapy_end_dates=dates,
+            radiotherapy_window_source=source,
+        )
+
+    def treatment_event_response(self, event: TreatmentEventRecord) -> TreatmentEventResponse:
+        return TreatmentEventResponse(
+            event_id=event.event_id,
+            subject_id=event.subject_id,
+            event_type=event.event_type,
+            start_date=event.start_date,
+            end_date=event.end_date,
+            label=event.label,
+            created_at=event.created_at,
+            updated_at=event.updated_at,
+        )
+
+    def _radiotherapy_end_dates(self, subject: SubjectRecord) -> tuple[list[date], str]:
+        """Every radiotherapy course end the RANO window should be taken from.
+
+        Treatment events win. `SubjectRecord.radiotherapy_end_date` is only read
+        when there are no radiotherapy events, so a date entered before treatment
+        events existed keeps working without competing with real courses.
+
+        A course with no end date uses its start: an unfinished course has not
+        opened a post-radiotherapy window yet, but a single-day entry is the
+        common way a reader records "radiotherapy finished here".
+        """
+        courses = [
+            event.end_date or event.start_date
+            for event in subject.treatment_events
+            if event.event_type == "radiotherapy"
+        ]
+        if courses:
+            return sorted(set(courses)), "treatment_events"
+        if subject.radiotherapy_end_date is not None:
+            return [subject.radiotherapy_end_date], "subject_field"
+        return [], "none"
