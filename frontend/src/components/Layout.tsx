@@ -47,6 +47,14 @@ export function Layout({ children }: LayoutProps) {
               Home
             </NavLink>
             <NavLink
+              to="/app/cases"
+              className={({ isActive }) =>
+                isActive ? "font-semibold text-ink-950" : "text-ink-500 hover:text-ink-950"
+              }
+            >
+              Cases
+            </NavLink>
+            <NavLink
               to="/app/upload"
               className={({ isActive }) =>
                 isActive ? "font-semibold text-ink-950" : "text-ink-500 hover:text-ink-950"

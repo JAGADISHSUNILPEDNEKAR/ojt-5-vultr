@@ -4,6 +4,7 @@ import { AuthProvider } from "./auth/AuthContext";
 import { PublicOnly, RequireAuth } from "./auth/RouteGuards";
 import { Layout } from "./components/Layout";
 import { HomePage } from "./pages/HomePage";
+import { CasesPage } from "./pages/CasesPage";
 import { UploadPage } from "./pages/UploadPage";
 import { ResultsPage } from "./pages/ResultsPage";
 import { ReportPage } from "./pages/ReportPage";
@@ -46,6 +47,7 @@ export function AppRoutes() {
           }
         >
           <Route index element={<HomePage />} />
+          <Route path="cases" element={<CasesPage />} />
           <Route path="upload" element={<UploadPage />} />
           <Route path="account" element={<AccountPage />} />
           <Route
