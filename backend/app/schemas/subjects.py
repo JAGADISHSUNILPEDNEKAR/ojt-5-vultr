@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # A pseudonymous study identifier, never a patient identifier. See
 # SubjectRecord: this application has no PHI story, so the field is constrained
@@ -196,6 +196,8 @@ class RanoTimepointAssessment(BaseModel):
     percent_change_from_nadir: float | None = None
     days_since_baseline: int | None = None
     within_post_radiotherapy_window: bool = False
+    # Which radiotherapy course opened the window this study falls in.
+    post_radiotherapy_window_from: date | None = None
     measurement_source: str = "reader_entered"
     reasons: list[str] = Field(default_factory=list)
     criteria_version: str
@@ -217,4 +219,64 @@ class SubjectRanoResponse(BaseModel):
     excluded_undated_case_ids: list[str] = Field(default_factory=list)
     # Studies with a date but no entered assessment.
     missing_assessment_case_ids: list[str] = Field(default_factory=list)
+    # Every radiotherapy course end the assessment was computed against, and
+    # which source supplied them.
+    radiotherapy_end_dates: list[date] = Field(default_factory=list)
+    radiotherapy_window_source: Literal["treatment_events", "subject_field", "none"] = "none"
     calculator_note: str
+
+
+# ─── Treatment events ────────────────────────────────────────────────────────
+
+EVENT_TYPES = ("surgery", "radiotherapy", "systemic_therapy", "other")
+EVENT_LABEL_MAX_LENGTH = 120
+
+
+class TreatmentEventInput(BaseModel):
+    """One treatment event.
+
+    Dose, fractionation and regimen go in `label` rather than being modelled:
+    nothing computes on them, and a structured schema would be wrong in a dozen
+    ways before it was right in one. The end of a radiotherapy course is the one
+    field that is computed on — it opens the RANO window.
+    """
+
+    event_type: Literal["surgery", "radiotherapy", "systemic_therapy", "other"]
+    start_date: date
+    end_date: date | None = None
+    label: str | None = Field(default=None, max_length=EVENT_LABEL_MAX_LENGTH)
+
+    @field_validator("label")
+    @classmethod
+    def _strip_label(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+    @model_validator(mode="after")
+    def _check_range(self) -> "TreatmentEventInput":
+        if self.end_date is not None and self.end_date < self.start_date:
+            raise ValueError("A treatment event cannot end before it starts.")
+        return self
+
+
+class TreatmentEventResponse(TreatmentEventInput):
+    event_id: str
+    subject_id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class TreatmentEventListResponse(BaseModel):
+    """A subject's treatment events, earliest first.
+
+    `radiotherapy_end_dates` is what the RANO calculator consumes: every
+    radiotherapy course's end, so a study is judged against the course that
+    preceded it rather than against one global date.
+    """
+
+    events: list[TreatmentEventResponse]
+    radiotherapy_end_dates: list[date]
+    # "treatment_events", "subject_field" or "none" — which source supplied the
+    # dates above, so a reader can tell a legacy single date from real courses.
+    radiotherapy_window_source: Literal["treatment_events", "subject_field", "none"]
