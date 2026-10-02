@@ -1,13 +1,41 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.constants import CaseStatus, JobStatus, JobType
 from app.db.base import Base
+
+
+class SubjectRecord(Base):
+    """A subject that several studies belong to, so they can be compared over time.
+
+    The label is a **pseudonymous study identifier**, not a patient identifier.
+    This application has no PHI story — no de-identification on ingest, no audit
+    log, no roles — so a field that invited a name or an MRN would invite data it
+    is not built to hold. The UI says so where the label is entered, and nothing
+    here is ever matched against a person.
+    """
+
+    __tablename__ = "subjects"
+
+    subject_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    # Owning account, scoped exactly like cases and jobs.
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    label: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    cases: Mapped[list[CaseRecord]] = relationship(back_populates="subject")
 
 
 class CaseRecord(Base):
@@ -20,6 +48,19 @@ class CaseRecord(Base):
     user_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id"), nullable=True, index=True
     )
+    # Optional grouping, so a case can be compared with the same subject's
+    # earlier studies. Nullable: a standalone case is the normal case, and every
+    # case that existed before subjects did has none.
+    subject_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("subjects.subject_id"), nullable=True, index=True
+    )
+    # Acquisition date, as entered by the user. Nullable, and the timeline
+    # refuses to state a direction of change without it: upload order is not
+    # time order, and a volume change with the wrong sign is worse than none.
+    study_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # A short free-form label for where this study sits in the series
+    # ("baseline", "post-op", "3 month"). Display only; never parsed.
+    timepoint_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default=CaseStatus.CREATED.value)
     has_ground_truth: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     total_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -31,6 +72,7 @@ class CaseRecord(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
+    subject: Mapped[SubjectRecord | None] = relationship(back_populates="cases")
     files: Mapped[list[CaseFileRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )

@@ -122,6 +122,11 @@ class ErrorCode(StrEnum):
     # Deletion refused because the case's own analysis still holds its files.
     CASE_HAS_ACTIVE_JOB = "CASE_HAS_ACTIVE_JOB"
 
+    # Subject / longitudinal errors
+    SUBJECT_NOT_FOUND = "SUBJECT_NOT_FOUND"
+    # Deleting a subject must never delete the imaging attached to it.
+    SUBJECT_HAS_CASES = "SUBJECT_HAS_CASES"
+
     # Job/inference errors (Phase 3)
     JOB_NOT_FOUND = "JOB_NOT_FOUND"
     RESULT_NOT_FOUND = "RESULT_NOT_FOUND"
