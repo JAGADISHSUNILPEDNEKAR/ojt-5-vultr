@@ -17,11 +17,13 @@ from app.core.constants import (
     REQUIRED_MODALITIES,
     CaseStatus,
     ErrorCode,
+    JobStatus,
 )
 from app.core.errors import AppError
 from app.db.models import CaseFileRecord, CaseRecord
 from app.schemas.cases import (
     CaseResponse,
+    CaseSummary,
     CaseValidationReport,
     ModalityFileInfo,
     SpatialChecks,
@@ -95,6 +97,87 @@ class CaseService:
             extra={"case_id": case.case_id, "validation_result": CaseStatus.CREATED.value},
         )
         return case
+
+    def list_cases(self, *, limit: int = 25, offset: int = 0) -> list[CaseRecord]:
+        """The owner's cases, newest first.
+
+        Scoped exactly like `get_case`: an unscoped service (maintenance
+        scripts) sees everything, an API-scoped one sees only its owner's rows.
+        """
+        query = self.session.query(CaseRecord)
+        if self.owner_id is not None:
+            query = query.filter(CaseRecord.user_id == self.owner_id)
+        return (
+            query.order_by(CaseRecord.created_at.desc(), CaseRecord.case_id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+
+    def count_cases(self) -> int:
+        """How many cases the owner has, for paging the worklist."""
+        query = self.session.query(CaseRecord)
+        if self.owner_id is not None:
+            query = query.filter(CaseRecord.user_id == self.owner_id)
+        return query.count()
+
+    def delete_case(self, case_id: str) -> None:
+        """Delete a case, its jobs, its results and every file on disk.
+
+        Irreversible, and owner-scoped through `get_case`, so one account can
+        never delete another's case — and cannot learn that it exists either.
+
+        An active job holds the case's input directory open, and deleting it
+        underneath the worker would turn a user's delete into a confusing job
+        failure. So a case with a QUEUED or RUNNING job is refused with 409
+        rather than half-deleted; the caller waits for the job to finish.
+
+        The database rows go first. If the filesystem removal then fails, the
+        case is already invisible to every endpoint and the leftover directory
+        is unreachable — the opposite order could leave a case listed with no
+        files behind it.
+        """
+        case = self.get_case(case_id)
+
+        active = [
+            job
+            for job in case.jobs
+            if job.status in {JobStatus.QUEUED.value, JobStatus.RUNNING.value}
+        ]
+        if active:
+            raise AppError(
+                ErrorCode.CASE_HAS_ACTIVE_JOB,
+                "This case has an analysis in progress. Wait for it to finish, "
+                "then delete the case.",
+                status_code=409,
+                case_id=case_id,
+            )
+
+        job_count = len(case.jobs)
+        # Cascades to case_files, jobs and results (see app/db/models.py).
+        self.session.delete(case)
+        self.session.flush()
+
+        # A filesystem error must not undo the row deletion. `get_session`
+        # rolls back on any non-AppError, which would resurrect the case rows
+        # while the directory is already partly gone — a case listed with broken
+        # files, which is worse than an unreachable orphan directory. The user
+        # asked for this case to be gone; it is gone, and the leftover bytes are
+        # an operator problem with a log line to find them by.
+        try:
+            removed = self.storage.delete_case(case_id)
+        except OSError:
+            logger.exception("case_files_orphaned", extra={"case_id": case_id})
+            removed = False
+
+        logger.info(
+            "case_deleted",
+            extra={
+                "case_id": case_id,
+                "jobs_deleted": job_count,
+                "files_removed": removed,
+            },
+        )
 
     def get_artifact_file(self, case_id: str, artifact: str) -> Path:
         """Return the stored NIfTI path for an allowlisted viewer artifact."""
@@ -299,6 +382,31 @@ class CaseService:
             },
         )
         return case
+
+    def to_summary(self, case: CaseRecord) -> CaseSummary:
+        """One worklist row, with the case's most recent job folded in.
+
+        `case.jobs` is already loaded by the relationship, so this adds no query
+        per row.
+        """
+        latest = max(case.jobs, key=lambda job: job.created_at, default=None)
+        result = latest.result if latest is not None else None
+
+        return CaseSummary(
+            case_id=case.case_id,
+            status=case.status,
+            created_at=case.created_at,
+            updated_at=case.updated_at,
+            modalities_present=sorted({f.modality for f in case.files}),
+            has_ground_truth=case.has_ground_truth,
+            total_bytes=case.total_bytes,
+            job_count=len(case.jobs),
+            latest_job_id=latest.job_id if latest is not None else None,
+            latest_job_status=latest.status if latest is not None else None,
+            latest_job_progress=latest.progress if latest is not None else None,
+            latest_result_id=result.result_id if result is not None else None,
+            error_code=case.error_code,
+        )
 
     def to_response(self, case: CaseRecord, *, message: str | None = None) -> CaseResponse:
         files = [

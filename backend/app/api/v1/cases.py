@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request, UploadFile
+from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from app.api.deps import get_case_service, get_result_service
@@ -6,7 +6,7 @@ from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.auth.security import create_upload_token
 from app.core.config import Settings, get_settings
-from app.schemas.cases import CaseCreateResponse, CaseResponse
+from app.schemas.cases import CaseCreateResponse, CaseListResponse, CaseResponse
 from app.services.case_service import CaseService
 from app.services.result_service import ResultService
 
@@ -55,9 +55,44 @@ def create_case(
     )
 
 
+@router.get("", response_model=CaseListResponse)
+def list_cases(
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    service: CaseService = Depends(get_case_service),
+) -> CaseListResponse:
+    """The signed-in account's cases, newest first.
+
+    Owner-scoped like every other case route, so this lists one account's work
+    and never reveals that another account's case exists.
+    """
+    cases = service.list_cases(limit=limit, offset=offset)
+    return CaseListResponse(
+        cases=[service.to_summary(case) for case in cases],
+        total=service.count_cases(),
+        limit=limit,
+        offset=offset,
+    )
+
+
 @router.get("/{case_id}", response_model=CaseResponse)
 def get_case(case_id: str, service: CaseService = Depends(get_case_service)) -> CaseResponse:
     return service.to_response(service.get_case(case_id))
+
+
+@router.delete("/{case_id}", status_code=204)
+def delete_case(
+    case_id: str,
+    service: CaseService = Depends(get_case_service),
+) -> Response:
+    """Delete a case, its jobs, its results and every file on disk.
+
+    Irreversible. Owner-scoped, so another account's case is a 404 exactly as
+    it is on read. A case whose analysis is still QUEUED or RUNNING is refused
+    with 409 rather than deleted from under the worker.
+    """
+    service.delete_case(case_id)
+    return Response(status_code=204)
 
 
 @router.post("/{case_id}/files/{modality}", response_model=CaseResponse)
