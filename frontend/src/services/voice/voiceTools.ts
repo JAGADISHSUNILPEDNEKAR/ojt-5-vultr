@@ -209,6 +209,33 @@ function summariseMeasurements(m: Measurements) {
       volumeMm3: r.volume_mm3,
       boundingBoxVoxels: r.bounding_box,
     })),
+    // Nested regions, so the assistant can answer "how big is the tumour?"
+    // with whole-tumour volume instead of summing disjoint labels itself.
+    // Extents are passed through with the wording that bounds them; the
+    // assistant may only repeat what a tool returned.
+    nestedRegions: (m.composites ?? []).map((c) => ({
+      key: c.key,
+      name: c.region,
+      labels: c.labels,
+      present: c.present,
+      voxelCount: c.voxel_count,
+      volumeCm3: c.volume_cm3,
+      volumeMm3: c.volume_mm3,
+      maxExtentMm: c.extent?.max_3d_mm ?? null,
+      majorAxisMm: c.extent?.major_axis_mm ?? null,
+      minorAxisMm: c.extent?.minor_axis_mm ?? null,
+    })),
+    nestedRegionNote:
+      "WT contains TC contains ET, so these volumes are not additive. " +
+      "Extents are automated mask measurements between voxel centres, not " +
+      "caliper readings, and no RANO response category is computed.",
+    derived: m.derived
+      ? {
+          enhancingTumorPresent: m.derived.enhancing_tumor_present,
+          necroticFractionOfCore: m.derived.necrotic_fraction_of_core,
+          edemaToCoreRatio: m.derived.edema_to_core_ratio,
+        }
+      : null,
   };
 }
 
