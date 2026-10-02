@@ -1,0 +1,465 @@
+"""Subjects and the longitudinal timeline.
+
+The dangerous failure here is a change with the wrong sign — "the tumour shrank"
+when it grew — which is exactly what upload order produces when a follow-up is
+uploaded before its own baseline. Most of these tests exist to pin that down:
+a change is stated only between two dated studies, and the series is ordered by
+acquisition date rather than by when the files arrived.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from tests.conftest import authenticate, create_ready_case_files, wait_for_job
+
+
+def _ready_case(client: TestClient, tmp_path: Path) -> str:
+    case_id = client.post("/api/v1/cases").json()["case_id"]
+    for modality, payload in create_ready_case_files(client, tmp_path).items():
+        assert (
+            client.post(f"/api/v1/cases/{case_id}/files/{modality}", files={"file": payload}).status_code
+            == 200
+        )
+    assert client.post(f"/api/v1/cases/{case_id}/complete").status_code == 200
+    return case_id
+
+
+def _analysed_case(client: TestClient, tmp_path: Path) -> str:
+    case_id = _ready_case(client, tmp_path)
+    job_id = client.post(f"/api/v1/cases/{case_id}/predict").json()["job_id"]
+    assert wait_for_job(client, job_id, timeout=20.0)["status"] == "COMPLETED"
+    return case_id
+
+
+def _subject(client: TestClient, label: str = "SUBJ-001") -> str:
+    response = client.post("/api/v1/subjects", json={"label": label})
+    assert response.status_code == 201, response.text
+    return response.json()["subject_id"]
+
+
+def _assign(client: TestClient, case_id: str, **payload) -> dict:
+    response = client.patch(f"/api/v1/cases/{case_id}", json=payload)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _timeline(client: TestClient, subject_id: str) -> dict:
+    response = client.get(f"/api/v1/subjects/{subject_id}/timeline")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# ── Subjects ─────────────────────────────────────────────────────────────────
+
+def test_a_subject_is_created_with_a_label(client: TestClient) -> None:
+    body = client.post("/api/v1/subjects", json={"label": "  SUBJ-007  "}).json()
+
+    # Whitespace is stripped so two labels cannot differ invisibly.
+    assert body["label"] == "SUBJ-007"
+    assert body["case_count"] == 0
+    assert body["dated_case_count"] == 0
+
+
+def test_a_blank_label_is_rejected(client: TestClient) -> None:
+    assert client.post("/api/v1/subjects", json={"label": "   "}).status_code == 422
+    assert client.post("/api/v1/subjects", json={"label": ""}).status_code == 422
+
+
+def test_subjects_are_listed_newest_first(client: TestClient) -> None:
+    first = _subject(client, "A")
+    second = _subject(client, "B")
+
+    body = client.get("/api/v1/subjects").json()
+
+    assert [s["subject_id"] for s in body["subjects"]] == [second, first]
+    assert body["total"] == 2
+
+
+def test_a_subject_can_be_renamed(client: TestClient) -> None:
+    subject_id = _subject(client, "OLD")
+
+    body = client.patch(f"/api/v1/subjects/{subject_id}", json={"label": "NEW"}).json()
+
+    assert body["label"] == "NEW"
+
+
+def test_one_account_cannot_see_or_touch_anothers_subject(client: TestClient, app) -> None:
+    subject_id = _subject(client, "PRIVATE")
+
+    other = TestClient(app)
+    authenticate(other, email="other@example.com")
+
+    assert other.get(f"/api/v1/subjects/{subject_id}").status_code == 404
+    assert other.get(f"/api/v1/subjects/{subject_id}/timeline").status_code == 404
+    assert other.delete(f"/api/v1/subjects/{subject_id}").status_code == 404
+    assert other.get("/api/v1/subjects").json()["total"] == 0
+
+
+def test_deleting_a_subject_with_studies_is_refused(client: TestClient, tmp_path: Path) -> None:
+    subject_id = _subject(client)
+    case_id = _ready_case(client, tmp_path)
+    _assign(client, case_id, subject_id=subject_id)
+
+    response = client.delete(f"/api/v1/subjects/{subject_id}")
+
+    # Deleting a grouping label must never delete imaging.
+    assert response.status_code == 409
+    assert response.json()["error"] == "SUBJECT_HAS_CASES"
+    assert client.get(f"/api/v1/cases/{case_id}").status_code == 200
+
+
+def test_a_subject_can_be_deleted_once_its_studies_are_detached(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    case_id = _ready_case(client, tmp_path)
+    _assign(client, case_id, subject_id=subject_id)
+
+    _assign(client, case_id, detach=True)
+
+    assert client.delete(f"/api/v1/subjects/{subject_id}").status_code == 204
+    # The imaging survives the grouping.
+    assert client.get(f"/api/v1/cases/{case_id}").status_code == 200
+
+
+# ── Timepoint assignment ─────────────────────────────────────────────────────
+
+def test_assigning_a_case_records_its_subject_date_and_label(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client, "SUBJ-042")
+    case_id = _ready_case(client, tmp_path)
+
+    body = _assign(
+        client,
+        case_id,
+        subject_id=subject_id,
+        study_date="2026-03-14",
+        timepoint_label="baseline",
+    )
+
+    assert body["subject_id"] == subject_id
+    assert body["subject_label"] == "SUBJ-042"
+    assert body["study_date"] == "2026-03-14"
+    assert body["timepoint_label"] == "baseline"
+
+
+def test_a_case_cannot_be_attached_to_another_accounts_subject(
+    client: TestClient, app, tmp_path: Path
+) -> None:
+    subject_id = _subject(client, "MINE")
+
+    other = TestClient(app)
+    authenticate(other, email="thief@example.com")
+    case_id = _ready_case(other, tmp_path / "other")
+
+    response = other.patch(f"/api/v1/cases/{case_id}", json={"subject_id": subject_id})
+
+    assert response.status_code == 404
+    assert response.json()["error"] == "SUBJECT_NOT_FOUND"
+
+
+def test_a_date_can_be_corrected_after_an_analysis_has_run(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    case_id = _analysed_case(client, tmp_path)
+    _assign(client, case_id, subject_id=subject_id, study_date="2026-01-01")
+
+    body = _assign(client, case_id, study_date="2026-02-02")
+
+    # Correcting metadata must not disturb the result.
+    assert body["study_date"] == "2026-02-02"
+    entry = _timeline(client, subject_id)["entries"][0]
+    assert entry["result_id"] is not None
+    assert entry["volumes"]["whole_tumor_cm3"] is not None
+
+
+def test_the_worklist_shows_a_cases_subject_and_timepoint(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client, "SUBJ-999")
+    case_id = _ready_case(client, tmp_path)
+    _assign(client, case_id, subject_id=subject_id, study_date="2026-05-05", timepoint_label="3 month")
+
+    row = next(r for r in client.get("/api/v1/cases").json()["cases"] if r["case_id"] == case_id)
+
+    assert row["subject_label"] == "SUBJ-999"
+    assert row["study_date"] == "2026-05-05"
+    assert row["timepoint_label"] == "3 month"
+
+
+# ── Timeline ordering ────────────────────────────────────────────────────────
+
+def test_the_series_is_ordered_by_acquisition_date_not_upload_order(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    # The follow-up is uploaded FIRST, which is how a sign gets inverted.
+    follow_up = _analysed_case(client, tmp_path / "followup")
+    baseline = _analysed_case(client, tmp_path / "baseline")
+
+    _assign(client, follow_up, subject_id=subject_id, study_date="2026-06-01")
+    _assign(client, baseline, subject_id=subject_id, study_date="2026-01-01")
+
+    entries = _timeline(client, subject_id)["entries"]
+
+    assert [e["case_id"] for e in entries] == [baseline, follow_up]
+    assert all(e["ordering_basis"] == "study_date" for e in entries)
+
+
+def test_undated_studies_sort_after_dated_ones(client: TestClient, tmp_path: Path) -> None:
+    subject_id = _subject(client)
+    undated = _analysed_case(client, tmp_path / "undated")
+    dated = _analysed_case(client, tmp_path / "dated")
+
+    _assign(client, undated, subject_id=subject_id)
+    _assign(client, dated, subject_id=subject_id, study_date="2026-04-04")
+
+    entries = _timeline(client, subject_id)["entries"]
+
+    # Placing an undated study among dated ones would imply a sequence the
+    # dates do not support.
+    assert [e["case_id"] for e in entries] == [dated, undated]
+    assert entries[0]["ordering_basis"] == "study_date"
+    assert entries[1]["ordering_basis"] == "upload_time"
+    assert _timeline(client, subject_id)["fully_dated"] is False
+
+
+def test_a_fully_dated_series_says_so(client: TestClient, tmp_path: Path) -> None:
+    subject_id = _subject(client)
+    case_id = _analysed_case(client, tmp_path)
+    _assign(client, case_id, subject_id=subject_id, study_date="2026-02-02")
+
+    assert _timeline(client, subject_id)["fully_dated"] is True
+
+
+def test_an_empty_subject_is_not_fully_dated(client: TestClient) -> None:
+    subject_id = _subject(client)
+
+    body = _timeline(client, subject_id)
+
+    assert body["entries"] == []
+    # Vacuous truth would read as reassurance about a series that does not exist.
+    assert body["fully_dated"] is False
+
+
+# ── Change between timepoints ────────────────────────────────────────────────
+
+def test_a_change_is_stated_between_two_dated_studies(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    baseline = _analysed_case(client, tmp_path / "a")
+    follow_up = _analysed_case(client, tmp_path / "b")
+    _assign(client, baseline, subject_id=subject_id, study_date="2026-01-01")
+    _assign(client, follow_up, subject_id=subject_id, study_date="2026-01-31")
+
+    entries = _timeline(client, subject_id)["entries"]
+
+    assert entries[0]["change_from_previous"] is None
+    change = entries[1]["change_from_previous"]
+    assert change is not None
+    assert change["days_since_previous"] == 30
+    # Both mock segmentations are the same shape, so the delta is zero — the
+    # point is that a number is produced and the interval is right.
+    assert change["whole_tumor_cm3"] == 0.0
+    assert change["whole_tumor_cm3_per_30_days"] == 0.0
+
+
+def test_the_first_study_says_there_is_nothing_before_it(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    case_id = _analysed_case(client, tmp_path)
+    _assign(client, case_id, subject_id=subject_id, study_date="2026-01-01")
+
+    entry = _timeline(client, subject_id)["entries"][0]
+
+    assert entry["change_from_previous"] is None
+    assert "earliest study" in entry["change_unavailable_reason"]
+
+
+def test_no_change_is_stated_for_an_undated_study(client: TestClient, tmp_path: Path) -> None:
+    subject_id = _subject(client)
+    dated = _analysed_case(client, tmp_path / "dated")
+    undated = _analysed_case(client, tmp_path / "undated")
+    _assign(client, dated, subject_id=subject_id, study_date="2026-01-01")
+    _assign(client, undated, subject_id=subject_id)
+
+    entries = _timeline(client, subject_id)["entries"]
+    undated_entry = next(e for e in entries if e["case_id"] == undated)
+
+    # This is the sign-inversion guard: no date, no direction.
+    assert undated_entry["change_from_previous"] is None
+    assert "no acquisition date" in undated_entry["change_unavailable_reason"]
+    assert undated_entry["volumes"]["whole_tumor_cm3"] is not None
+
+
+def test_a_dated_study_with_no_dated_predecessor_says_which_reason_applies(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    undated = _analysed_case(client, tmp_path / "undated")
+    dated = _analysed_case(client, tmp_path / "dated")
+    _assign(client, undated, subject_id=subject_id)
+    _assign(client, dated, subject_id=subject_id, study_date="2026-07-07")
+
+    entries = _timeline(client, subject_id)["entries"]
+    # Dated sorts first, so it IS the earliest entry in the series.
+    assert entries[0]["case_id"] == dated
+    assert "earliest study" in entries[0]["change_unavailable_reason"]
+
+
+def test_a_study_with_no_analysis_reports_no_volumes(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    case_id = _ready_case(client, tmp_path)
+    _assign(client, case_id, subject_id=subject_id, study_date="2026-01-01")
+
+    entry = _timeline(client, subject_id)["entries"][0]
+
+    assert entry["analysis_status"] == "NOT_STARTED"
+    assert entry["volumes"] is None
+    assert "no completed analysis" in entry["change_unavailable_reason"]
+
+
+def test_an_unanalysed_study_does_not_become_a_baseline_for_the_next(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    unanalysed = _ready_case(client, tmp_path / "none")
+    analysed = _analysed_case(client, tmp_path / "done")
+    _assign(client, unanalysed, subject_id=subject_id, study_date="2026-01-01")
+    _assign(client, analysed, subject_id=subject_id, study_date="2026-02-01")
+
+    entries = _timeline(client, subject_id)["entries"]
+    second = next(e for e in entries if e["case_id"] == analysed)
+
+    # There are no volumes to compare against, so no change is invented.
+    assert second["change_from_previous"] is None
+    assert "No earlier study" in second["change_unavailable_reason"]
+
+
+def test_the_timeline_carries_its_two_standing_caveats(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+
+    body = _timeline(client, subject_id)
+
+    assert "not co-registered" in body["registration_note"]
+    assert "CR / PR / SD / PD" in body["response_assessment_note"]
+    assert "RANO requires" in body["response_assessment_note"]
+
+
+def test_the_timeline_carries_each_studys_input_similarity_verdict(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    case_id = _analysed_case(client, tmp_path)
+    _assign(client, case_id, subject_id=subject_id, study_date="2026-01-01")
+
+    entry = _timeline(client, subject_id)["entries"][0]
+
+    # A reader comparing two timepoints needs to know which of them to doubt.
+    assert entry["input_similarity_status"] in {
+        "below_reference",
+        "within_reference",
+        "above_reference",
+        "not_available",
+    }
+
+
+def test_deleting_a_case_removes_it_from_the_timeline(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    keep = _analysed_case(client, tmp_path / "keep")
+    drop = _analysed_case(client, tmp_path / "drop")
+    _assign(client, keep, subject_id=subject_id, study_date="2026-01-01")
+    _assign(client, drop, subject_id=subject_id, study_date="2026-02-01")
+
+    assert client.delete(f"/api/v1/cases/{drop}").status_code == 204
+
+    entries = _timeline(client, subject_id)["entries"]
+    assert [e["case_id"] for e in entries] == [keep]
+
+
+# ── Change arithmetic ────────────────────────────────────────────────────────
+#
+# The pipeline tests above run on the mock, whose segmentation is the same shape
+# every time, so every delta they produce is zero. These exercise the arithmetic
+# directly, because the sign is the thing that must not be wrong.
+
+from datetime import date  # noqa: E402
+
+from app.schemas.subjects import TimepointVolumes  # noqa: E402
+from app.services.subject_service import SubjectService  # noqa: E402
+
+
+def _change(before_cm3: float | None, after_cm3: float | None, days: int = 30):
+    service = SubjectService.__new__(SubjectService)  # no session needed
+    return service._change(
+        TimepointVolumes(whole_tumor_cm3=before_cm3, tumor_core_cm3=before_cm3),
+        TimepointVolumes(whole_tumor_cm3=after_cm3, tumor_core_cm3=after_cm3),
+        date(2026, 1, 1),
+        date(2026, 1, 1) + __import__("datetime").timedelta(days=days),
+    )
+
+
+def test_growth_is_positive_and_shrinkage_is_negative() -> None:
+    grew = _change(10.0, 15.0)
+    shrank = _change(15.0, 10.0)
+
+    # A sign error here would read as "the tumour shrank" when it grew.
+    assert grew.whole_tumor_cm3 == 5.0
+    assert grew.whole_tumor_percent == 50.0
+    assert shrank.whole_tumor_cm3 == -5.0
+    assert round(shrank.whole_tumor_percent, 2) == -33.33
+
+
+def test_the_rate_is_per_thirty_days_not_per_interval() -> None:
+    over_60_days = _change(10.0, 16.0, days=60)
+
+    assert over_60_days.days_since_previous == 60
+    assert over_60_days.whole_tumor_cm3 == 6.0
+    # 6 cm³ over 60 days is 3 cm³ per 30 days, not 6.
+    assert over_60_days.whole_tumor_cm3_per_30_days == 3.0
+
+
+def test_no_rate_is_produced_for_two_studies_on_the_same_day() -> None:
+    same_day = _change(10.0, 12.0, days=0)
+
+    assert same_day.whole_tumor_cm3 == 2.0
+    assert same_day.days_since_previous == 0
+    # A rate over no elapsed time is not a rate.
+    assert same_day.whole_tumor_cm3_per_30_days is None
+
+
+def test_growth_from_zero_has_no_percentage() -> None:
+    from_nothing = _change(0.0, 4.0)
+
+    assert from_nothing.whole_tumor_cm3 == 4.0
+    # A tumour that was not segmented cannot have grown by a percentage.
+    assert from_nothing.whole_tumor_percent is None
+
+
+def test_a_region_missing_from_either_study_yields_no_change_for_it() -> None:
+    service = SubjectService.__new__(SubjectService)
+    change = service._change(
+        TimepointVolumes(whole_tumor_cm3=10.0, enhancing_cm3=None),
+        TimepointVolumes(whole_tumor_cm3=12.0, enhancing_cm3=3.0),
+        date(2026, 1, 1),
+        date(2026, 2, 1),
+    )
+
+    assert change.whole_tumor_cm3 == 2.0
+    # No baseline for the enhancing region means no change for it, not a change
+    # from zero.
+    assert change.enhancing_cm3 is None
+    assert change.enhancing_percent is None
