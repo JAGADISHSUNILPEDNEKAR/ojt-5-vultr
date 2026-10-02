@@ -24,15 +24,26 @@ from sqlalchemy.orm import Session
 
 from app.core.constants import ErrorCode, JobStatus
 from app.core.errors import AppError
-from app.db.models import CaseRecord, JobRecord, ResultRecord, SubjectRecord
+from app.db.models import (
+    CaseRecord,
+    JobRecord,
+    RanoAssessmentRecord,
+    ResultRecord,
+    SubjectRecord,
+)
 from app.schemas.subjects import (
+    RanoAssessmentInput,
+    RanoAssessmentRecordResponse,
+    RanoTimepointAssessment,
     SubjectListResponse,
+    SubjectRanoResponse,
     SubjectResponse,
     SubjectTimelineResponse,
     TimelineEntry,
     TimepointChange,
     TimepointVolumes,
 )
+from app.services import rano
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +59,15 @@ RESPONSE_ASSESSMENT_NOTE = (
     "reader-chosen slice, reader-drawn perpendicular diameters and non-imaging "
     "criteria — steroid dose, clinical status, time since radiotherapy — that "
     "this application does not hold."
+)
+
+CALCULATOR_NOTE = (
+    "This applies published RANO thresholds to criteria a reader entered. It "
+    "produces no measurement and no prediction. The sum of products of "
+    "perpendicular diameters must be measured by a reader on a slice they chose; "
+    "this application's automated mask extents are not RANO measurements, and an "
+    "assessment that used one says so. Studies without an acquisition date are "
+    "excluded, because a response category describes a change over time."
 )
 
 _UNDATED_REASON = (
@@ -119,9 +139,21 @@ class SubjectService:
             total=len(subjects),
         )
 
-    def rename_subject(self, subject_id: str, label: str) -> SubjectRecord:
+    def update_subject(
+        self,
+        subject_id: str,
+        *,
+        label: str | None = None,
+        radiotherapy_end_date: date | None = None,
+        clear_radiotherapy_end_date: bool = False,
+    ) -> SubjectRecord:
         subject = self.get_subject(subject_id)
-        subject.label = label
+        if label is not None:
+            subject.label = label
+        if clear_radiotherapy_end_date:
+            subject.radiotherapy_end_date = None
+        elif radiotherapy_end_date is not None:
+            subject.radiotherapy_end_date = radiotherapy_end_date
         self.session.flush()
         return subject
 
@@ -152,6 +184,7 @@ class SubjectService:
         return SubjectResponse(
             subject_id=subject.subject_id,
             label=subject.label,
+            radiotherapy_end_date=subject.radiotherapy_end_date,
             created_at=subject.created_at,
             updated_at=subject.updated_at,
             case_count=len(cases),
@@ -360,4 +393,97 @@ class SubjectService:
             enhancing_percent=enhancing_percent,
             days_since_previous=days,
             whole_tumor_cm3_per_30_days=rate,
+        )
+
+    # ── RANO assessment ──────────────────────────────────────────────────────
+
+    def upsert_rano(
+        self, case: CaseRecord, payload: RanoAssessmentInput
+    ) -> RanoAssessmentRecord:
+        """Store or replace the reader's entries for one study.
+
+        The caller owns the case lookup, so ownership is already established.
+        Only the entered criteria are stored; the category is computed on read.
+        """
+        record = case.rano_assessment
+        if record is None:
+            record = RanoAssessmentRecord(case_id=case.case_id, user_id=self.owner_id)
+            self.session.add(record)
+
+        record.spd_mm2 = payload.spd_mm2
+        record.measurement_source = payload.measurement_source
+        record.measurable_disease = payload.measurable_disease
+        record.new_lesion = payload.new_lesion
+        record.non_enhancing_progression = payload.non_enhancing_progression
+        record.steroid_dose_mg = payload.steroid_dose_mg
+        record.clinical_status = payload.clinical_status
+        self.session.flush()
+        logger.info("rano_assessment_saved", extra={"case_id": case.case_id})
+        return record
+
+    def rano_record_response(
+        self, record: RanoAssessmentRecord
+    ) -> RanoAssessmentRecordResponse:
+        return RanoAssessmentRecordResponse(
+            case_id=record.case_id,
+            spd_mm2=record.spd_mm2,
+            measurement_source=record.measurement_source,
+            measurable_disease=record.measurable_disease,
+            new_lesion=record.new_lesion,
+            non_enhancing_progression=record.non_enhancing_progression,
+            steroid_dose_mg=record.steroid_dose_mg,
+            clinical_status=record.clinical_status,
+            updated_at=record.updated_at,
+        )
+
+    def rano_series(self, subject_id: str) -> SubjectRanoResponse:
+        """Compute the subject's RANO series from the entered criteria.
+
+        Undated studies are excluded outright rather than placed by upload order:
+        a response category describes a change over time, and a study with no
+        acquisition date has no verifiable place in time. They are listed so the
+        omission is visible rather than silent.
+        """
+        subject = self.get_subject(subject_id)
+
+        excluded_undated: list[str] = []
+        missing_assessment: list[str] = []
+        inputs: list[rano.TimepointInput] = []
+
+        for case in subject.cases:
+            if case.study_date is None:
+                excluded_undated.append(case.case_id)
+                continue
+            record = case.rano_assessment
+            if record is None:
+                missing_assessment.append(case.case_id)
+                continue
+            inputs.append(
+                rano.TimepointInput(
+                    case_id=case.case_id,
+                    study_date=case.study_date,
+                    spd_mm2=record.spd_mm2,
+                    measurable_disease=record.measurable_disease,
+                    new_lesion=record.new_lesion,
+                    non_enhancing_progression=record.non_enhancing_progression,
+                    steroid_dose_mg=record.steroid_dose_mg,
+                    clinical_status=record.clinical_status,
+                    measurement_source=record.measurement_source,
+                    timepoint_label=case.timepoint_label,
+                )
+            )
+
+        assessed = rano.assess_series(
+            inputs, radiotherapy_end_date=subject.radiotherapy_end_date
+        )
+
+        return SubjectRanoResponse(
+            subject=self.to_response(subject),
+            criteria_version=rano.CRITERIA_VERSION,
+            assessments=[
+                RanoTimepointAssessment(**vars(assessment)) for assessment in assessed
+            ],
+            excluded_undated_case_ids=sorted(excluded_undated),
+            missing_assessment_case_ids=sorted(missing_assessment),
+            calculator_note=CALCULATOR_NOTE,
         )

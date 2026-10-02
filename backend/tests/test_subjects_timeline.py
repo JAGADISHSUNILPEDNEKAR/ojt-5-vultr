@@ -463,3 +463,210 @@ def test_a_region_missing_from_either_study_yields_no_change_for_it() -> None:
     # from zero.
     assert change.enhancing_cm3 is None
     assert change.enhancing_percent is None
+
+
+# ── RANO assessment over the API ─────────────────────────────────────────────
+
+def _save_rano(client: TestClient, case_id: str, **payload) -> dict:
+    response = client.put(f"/api/v1/cases/{case_id}/rano", json=payload)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _rano(client: TestClient, subject_id: str) -> dict:
+    response = client.get(f"/api/v1/subjects/{subject_id}/rano")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_rano_criteria_round_trip(client: TestClient, tmp_path: Path) -> None:
+    case_id = _ready_case(client, tmp_path)
+
+    _save_rano(
+        client,
+        case_id,
+        spd_mm2=1200.0,
+        steroid_dose_mg=4.0,
+        clinical_status="stable",
+        new_lesion=False,
+    )
+    stored = client.get(f"/api/v1/cases/{case_id}/rano").json()
+
+    assert stored["spd_mm2"] == 1200.0
+    assert stored["steroid_dose_mg"] == 4.0
+    assert stored["measurement_source"] == "reader_entered"
+
+
+def test_a_case_with_no_entered_criteria_returns_null(
+    client: TestClient, tmp_path: Path
+) -> None:
+    case_id = _ready_case(client, tmp_path)
+
+    assert client.get(f"/api/v1/cases/{case_id}/rano").json() is None
+
+
+def test_saving_criteria_twice_replaces_them(client: TestClient, tmp_path: Path) -> None:
+    case_id = _ready_case(client, tmp_path)
+
+    _save_rano(client, case_id, spd_mm2=1000.0)
+    _save_rano(client, case_id, spd_mm2=600.0, clinical_status="improved")
+
+    stored = client.get(f"/api/v1/cases/{case_id}/rano").json()
+    assert stored["spd_mm2"] == 600.0
+    assert stored["clinical_status"] == "improved"
+
+
+def test_the_series_computes_a_category_from_entered_criteria(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    baseline = _ready_case(client, tmp_path / "a")
+    follow_up = _ready_case(client, tmp_path / "b")
+    _assign(client, baseline, subject_id=subject_id, study_date="2026-01-01")
+    _assign(client, follow_up, subject_id=subject_id, study_date="2026-02-01")
+    _save_rano(client, baseline, spd_mm2=1000.0)
+    _save_rano(client, follow_up, spd_mm2=400.0)
+
+    body = _rano(client, subject_id)
+
+    assert [a["category"] for a in body["assessments"]] == ["not_evaluable", "PR"]
+    assert body["criteria_version"].startswith("RANO 2010")
+    assert "produces no measurement and no prediction" in body["calculator_note"]
+
+
+def test_a_category_is_recomputed_after_a_correction_never_stored_stale(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    baseline = _ready_case(client, tmp_path / "a")
+    follow_up = _ready_case(client, tmp_path / "b")
+    _assign(client, baseline, subject_id=subject_id, study_date="2026-01-01")
+    _assign(client, follow_up, subject_id=subject_id, study_date="2026-02-01")
+    _save_rano(client, baseline, spd_mm2=1000.0)
+    _save_rano(client, follow_up, spd_mm2=400.0)
+    assert _rano(client, subject_id)["assessments"][1]["category"] == "PR"
+
+    # Correcting the measurement must re-derive the category.
+    _save_rano(client, follow_up, spd_mm2=1400.0)
+
+    assert _rano(client, subject_id)["assessments"][1]["category"] == "PD"
+
+
+def test_recording_the_radiotherapy_end_date_withholds_an_early_progression(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    baseline = _ready_case(client, tmp_path / "a")
+    follow_up = _ready_case(client, tmp_path / "b")
+    _assign(client, baseline, subject_id=subject_id, study_date="2026-01-01")
+    _assign(client, follow_up, subject_id=subject_id, study_date="2026-02-01")
+    _save_rano(client, baseline, spd_mm2=1000.0)
+    _save_rano(client, follow_up, spd_mm2=1400.0)
+    assert _rano(client, subject_id)["assessments"][1]["category"] == "PD"
+
+    response = client.patch(
+        f"/api/v1/subjects/{subject_id}", json={"radiotherapy_end_date": "2026-01-01"}
+    )
+    assert response.status_code == 200
+    assert response.json()["radiotherapy_end_date"] == "2026-01-01"
+
+    withheld = _rano(client, subject_id)["assessments"][1]
+    # Inside the 12-week window RANO does not allow calling progression from
+    # imaging alone, so the category is withheld and the suggestion is provisional.
+    assert withheld["category"] == "not_evaluable"
+    assert withheld["provisional_category"] == "PD"
+    assert withheld["within_post_radiotherapy_window"] is True
+
+
+def test_undated_studies_are_excluded_from_rano_and_listed(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    dated = _ready_case(client, tmp_path / "a")
+    undated = _ready_case(client, tmp_path / "b")
+    _assign(client, dated, subject_id=subject_id, study_date="2026-01-01")
+    _assign(client, undated, subject_id=subject_id)
+    _save_rano(client, dated, spd_mm2=1000.0)
+    _save_rano(client, undated, spd_mm2=400.0)
+
+    body = _rano(client, subject_id)
+
+    # A response category describes a change over time; an undated study has no
+    # verifiable place in time. The omission is listed, not silent.
+    assert [a["case_id"] for a in body["assessments"]] == [dated]
+    assert body["excluded_undated_case_ids"] == [undated]
+
+
+def test_studies_without_entered_criteria_are_listed_as_missing(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    assessed = _ready_case(client, tmp_path / "a")
+    bare = _ready_case(client, tmp_path / "b")
+    _assign(client, assessed, subject_id=subject_id, study_date="2026-01-01")
+    _assign(client, bare, subject_id=subject_id, study_date="2026-02-01")
+    _save_rano(client, assessed, spd_mm2=1000.0)
+
+    body = _rano(client, subject_id)
+
+    assert body["missing_assessment_case_ids"] == [bare]
+    assert len(body["assessments"]) == 1
+
+
+def test_an_automated_measurement_is_disclaimed_through_the_api(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    baseline = _ready_case(client, tmp_path / "a")
+    follow_up = _ready_case(client, tmp_path / "b")
+    _assign(client, baseline, subject_id=subject_id, study_date="2026-01-01")
+    _assign(client, follow_up, subject_id=subject_id, study_date="2026-02-01")
+    _save_rano(client, baseline, spd_mm2=1000.0, measurement_source="automated_extent")
+    _save_rano(client, follow_up, spd_mm2=400.0, measurement_source="automated_extent")
+
+    reasons = " ".join(_rano(client, subject_id)["assessments"][1]["reasons"])
+
+    assert "not a reader-drawn RANO measurement" in reasons
+
+
+def test_rano_criteria_are_owner_scoped(client: TestClient, app, tmp_path: Path) -> None:
+    case_id = _ready_case(client, tmp_path)
+    _save_rano(client, case_id, spd_mm2=1000.0)
+
+    attacker = TestClient(app)
+    authenticate(attacker, email="rano-thief@example.com")
+
+    assert attacker.get(f"/api/v1/cases/{case_id}/rano").status_code == 404
+    assert attacker.put(f"/api/v1/cases/{case_id}/rano", json={"spd_mm2": 1.0}).status_code == 404
+
+
+def test_deleting_a_case_removes_its_rano_assessment(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    case_id = _ready_case(client, tmp_path)
+    _assign(client, case_id, subject_id=subject_id, study_date="2026-01-01")
+    _save_rano(client, case_id, spd_mm2=1000.0)
+
+    assert client.delete(f"/api/v1/cases/{case_id}").status_code == 204
+
+    # The cascade must take the assessment with it.
+    assert _rano(client, subject_id)["assessments"] == []
+
+
+def test_a_negative_measurement_is_rejected(client: TestClient, tmp_path: Path) -> None:
+    case_id = _ready_case(client, tmp_path)
+
+    response = client.put(f"/api/v1/cases/{case_id}/rano", json={"spd_mm2": -5.0})
+
+    assert response.status_code == 422
+
+
+def test_an_unknown_clinical_status_is_rejected(client: TestClient, tmp_path: Path) -> None:
+    case_id = _ready_case(client, tmp_path)
+
+    response = client.put(
+        f"/api/v1/cases/{case_id}/rano", json={"clinical_status": "deteriorating"}
+    )
+
+    assert response.status_code == 422

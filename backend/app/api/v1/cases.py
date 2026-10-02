@@ -7,7 +7,11 @@ from app.auth.models import User
 from app.auth.security import create_upload_token
 from app.core.config import Settings, get_settings
 from app.schemas.cases import CaseCreateResponse, CaseListResponse, CaseResponse
-from app.schemas.subjects import CaseTimepointUpdate
+from app.schemas.subjects import (
+    CaseTimepointUpdate,
+    RanoAssessmentInput,
+    RanoAssessmentRecordResponse,
+)
 from app.services.case_service import CaseService
 from app.services.subject_service import SubjectService
 from app.services.result_service import ResultService
@@ -104,6 +108,36 @@ def update_case_timepoint(
         detach=payload.detach,
     )
     return service.to_response(case)
+
+
+@router.put("/{case_id}/rano", response_model=RanoAssessmentRecordResponse)
+def save_rano_assessment(
+    case_id: str,
+    payload: RanoAssessmentInput,
+    service: CaseService = Depends(get_case_service),
+    subjects: SubjectService = Depends(get_subject_service),
+) -> RanoAssessmentRecordResponse:
+    """Store the reader's RANO criteria for this study.
+
+    Inputs only: the response category is computed from them when the subject's
+    series is read, and is never stored. Correcting a value here re-derives every
+    category that depended on it, including the nadir comparisons downstream.
+    """
+    case = service.get_case(case_id)
+    record = subjects.upsert_rano(case, payload)
+    return subjects.rano_record_response(record)
+
+
+@router.get("/{case_id}/rano", response_model=RanoAssessmentRecordResponse | None)
+def get_rano_assessment(
+    case_id: str,
+    service: CaseService = Depends(get_case_service),
+    subjects: SubjectService = Depends(get_subject_service),
+) -> RanoAssessmentRecordResponse | None:
+    """The reader's stored criteria for this study, or null if none were entered."""
+    case = service.get_case(case_id)
+    record = case.rano_assessment
+    return subjects.rano_record_response(record) if record is not None else None
 
 
 @router.delete("/{case_id}", status_code=204)

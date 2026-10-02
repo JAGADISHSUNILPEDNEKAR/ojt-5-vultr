@@ -4,6 +4,7 @@ from app.api.deps import get_subject_service
 from app.auth.dependencies import get_current_user
 from app.schemas.subjects import (
     SubjectCreate,
+    SubjectRanoResponse,
     SubjectListResponse,
     SubjectResponse,
     SubjectTimelineResponse,
@@ -47,12 +48,25 @@ def get_subject(
 
 
 @router.patch("/{subject_id}", response_model=SubjectResponse)
-def rename_subject(
+def update_subject(
     subject_id: str,
     payload: SubjectUpdate,
     service: SubjectService = Depends(get_subject_service),
 ) -> SubjectResponse:
-    return service.to_response(service.rename_subject(subject_id, payload.label))
+    """Rename a subject, or record when its radiotherapy course ended.
+
+    The radiotherapy end date opens the 12-week window in which RANO will not
+    call progression from imaging alone, so it changes what a response assessment
+    is allowed to assert.
+    """
+    return service.to_response(
+        service.update_subject(
+            subject_id,
+            label=payload.label,
+            radiotherapy_end_date=payload.radiotherapy_end_date,
+            clear_radiotherapy_end_date=payload.clear_radiotherapy_end_date,
+        )
+    )
 
 
 @router.delete("/{subject_id}", status_code=204)
@@ -82,3 +96,17 @@ def get_timeline(
     and no response category is produced.
     """
     return service.timeline(subject_id)
+
+
+@router.get("/{subject_id}/rano", response_model=SubjectRanoResponse)
+def get_rano_series(
+    subject_id: str,
+    service: SubjectService = Depends(get_subject_service),
+) -> SubjectRanoResponse:
+    """RANO response assessment for the subject's series.
+
+    Computed on every read from the criteria a reader entered, never stored, so a
+    corrected threshold cannot leave a stale category behind. Undated studies are
+    excluded and listed; studies with no entered assessment are listed too.
+    """
+    return service.rano_series(subject_id)
