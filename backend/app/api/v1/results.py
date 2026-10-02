@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse, Response
 
 from app.api.deps import get_result_service
 from app.auth.dependencies import get_current_user
 from app.schemas.results import ResultResponse
+from app.services.export_service import FILENAME_TEMPLATE, measurements_csv
 from app.services.result_service import ResultService
 
 router = APIRouter(prefix="/results", tags=["results"], dependencies=[Depends(get_current_user)])
@@ -95,9 +96,39 @@ def get_who_grade(
     return service.to_response(result).who_grade.model_dump(mode="json")
 
 
+@router.get("/{result_id}/measurements.csv")
+def export_measurements_csv(
+    result_id: str,
+    service: ResultService = Depends(get_result_service),
+) -> Response:
+    """Download this result's regions, extents and metrics as CSV.
+
+    One row per region, with the case, result and model identifiers on every
+    row so rows from several cases concatenate into one self-describing sheet.
+    It serialises the result rather than recomputing anything, so an export
+    cannot disagree with what the result page shows.
+    """
+    response = service.to_response(service.get_result(result_id))
+    body = measurements_csv(response)
+    filename = FILENAME_TEMPLATE.format(result_id=result_id)
+    return Response(
+        content=body,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/{result_id}/artifacts/segmentation")
 def get_result_segmentation(
     result_id: str,
+    download: bool = Query(
+        default=False,
+        description="Serve as an attachment instead of inline. The viewer streams "
+        "this file inline; a download button asks for the attachment form.",
+    ),
     service: ResultService = Depends(get_result_service),
 ) -> FileResponse:
     """Stream the segmentation produced by exactly this result's job.
@@ -110,7 +141,9 @@ def get_result_segmentation(
     return FileResponse(
         path=path,
         media_type="application/gzip" if path.name.endswith(".gz") else "application/octet-stream",
-        filename=path.name,
-        content_disposition_type="inline",
+        # A downloaded file is named after the result it came from, so two
+        # downloads from different jobs cannot land on disk as the same name.
+        filename=f"segmentation_{result_id}.nii.gz" if download else path.name,
+        content_disposition_type="attachment" if download else "inline",
         headers={"X-Content-Type-Options": "nosniff", "X-Result-Id": result_id},
     )
