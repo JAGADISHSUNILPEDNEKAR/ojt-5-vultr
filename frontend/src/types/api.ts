@@ -691,12 +691,86 @@ export interface ResultResponse {
   created_at: string;
 }
 
+// ─── Subjects and longitudinal comparison ───────────────────────────────────
+
+export interface SubjectResponse {
+  subject_id: string;
+  label: string;
+  created_at: string;
+  updated_at: string;
+  case_count: number;
+  /** How many studies carry an acquisition date. Below two, no change can be stated. */
+  dated_case_count: number;
+}
+
+export interface SubjectListResponse {
+  subjects: SubjectResponse[];
+  total: number;
+}
+
+export interface TimepointVolumes {
+  whole_tumor_cm3: number | null;
+  tumor_core_cm3: number | null;
+  enhancing_cm3: number | null;
+}
+
+/**
+ * Change from the previous timepoint. Populated only when BOTH studies carry an
+ * acquisition date — upload order is not time order, and a change with the wrong
+ * sign is worse than none.
+ */
+export interface TimepointChange {
+  whole_tumor_cm3: number | null;
+  whole_tumor_percent: number | null;
+  tumor_core_cm3: number | null;
+  tumor_core_percent: number | null;
+  enhancing_cm3: number | null;
+  enhancing_percent: number | null;
+  days_since_previous: number | null;
+  whole_tumor_cm3_per_30_days: number | null;
+}
+
+export interface TimelineEntry {
+  case_id: string;
+  study_date: string | null;
+  timepoint_label: string | null;
+  created_at: string;
+  ordering_basis: "study_date" | "upload_time";
+  job_id: string | null;
+  result_id: string | null;
+  analysis_status: string;
+  volumes: TimepointVolumes | null;
+  change_from_previous: TimepointChange | null;
+  change_unavailable_reason: string | null;
+  input_similarity_status: InputSimilarityStatus | null;
+}
+
+export interface SubjectTimelineResponse {
+  subject: SubjectResponse;
+  entries: TimelineEntry[];
+  /** True when every study carries a date, so the order is time order. */
+  fully_dated: boolean;
+  registration_note: string;
+  response_assessment_note: string;
+}
+
+export interface CaseTimepointUpdate {
+  subject_id?: string | null;
+  study_date?: string | null;
+  timepoint_label?: string | null;
+  detach?: boolean;
+}
+
 /** One row of the worklist. Cheaper than `CaseResponse` by design. */
 export interface CaseSummary {
   case_id: string;
   status: string;
   created_at: string;
   updated_at: string;
+  subject_id: string | null;
+  subject_label: string | null;
+  study_date: string | null;
+  timepoint_label: string | null;
   modalities_present: string[];
   has_ground_truth: boolean;
   total_bytes: number;

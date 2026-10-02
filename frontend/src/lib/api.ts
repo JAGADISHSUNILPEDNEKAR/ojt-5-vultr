@@ -6,8 +6,12 @@ import {
   type CaseCreateResponse,
   type CaseListResponse,
   type CaseResponse,
+  type CaseTimepointUpdate,
   type HealthResponse,
   type JobStatusResponse,
+  type SubjectListResponse,
+  type SubjectResponse,
+  type SubjectTimelineResponse,
   type Measurements,
   type MessageResponse,
   type ModelInfoResponse,
@@ -435,6 +439,45 @@ function filenameFromDisposition(response: Response, fallback: string): string {
   const disposition = response.headers.get("content-disposition");
   const match = disposition?.match(/filename="?([^";]+)"?/i);
   return match?.[1] ?? fallback;
+}
+
+export function fetchSubjects(): Promise<SubjectListResponse> {
+  return getJson<SubjectListResponse>("/api/v1/subjects");
+}
+
+export function createSubject(label: string): Promise<SubjectResponse> {
+  return sendJson<SubjectResponse>("/api/v1/subjects", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label }),
+  });
+}
+
+export function fetchSubjectTimeline(subjectId: string): Promise<SubjectTimelineResponse> {
+  return getJson<SubjectTimelineResponse>(
+    `/api/v1/subjects/${encodeURIComponent(subjectId)}/timeline`,
+  );
+}
+
+export async function deleteSubject(subjectId: string): Promise<void> {
+  const response = await apiFetch(`/api/v1/subjects/${encodeURIComponent(subjectId)}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    await readError(response);
+  }
+}
+
+/** Attach a case to a subject and place it in time. Touches no imaging or result. */
+export function updateCaseTimepoint(
+  caseId: string,
+  update: CaseTimepointUpdate,
+): Promise<CaseResponse> {
+  return sendJson<CaseResponse>(`/api/v1/cases/${encodeURIComponent(caseId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  });
 }
 
 export function fetchJobs(limit = 20): Promise<JobStatusResponse[]> {
