@@ -670,3 +670,134 @@ def test_an_unknown_clinical_status_is_rejected(client: TestClient, tmp_path: Pa
     )
 
     assert response.status_code == 422
+
+
+# ── Treatment events ─────────────────────────────────────────────────────────
+
+def _add_event(client: TestClient, subject_id: str, **payload) -> dict:
+    response = client.post(
+        f"/api/v1/subjects/{subject_id}/treatment",
+        json={"event_type": "surgery", "start_date": "2026-01-01", **payload},
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def _treatment(client: TestClient, subject_id: str) -> dict:
+    response = client.get(f"/api/v1/subjects/{subject_id}/treatment")
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_treatment_events_roundtrip_earliest_first(client: TestClient) -> None:
+    subject_id = _subject(client)
+    _add_event(
+        client,
+        subject_id,
+        event_type="radiotherapy",
+        start_date="2026-03-01",
+        end_date="2026-04-15",
+        label="60 Gy / 30 fx with concurrent TMZ",
+    )
+    _add_event(
+        client,
+        subject_id,
+        event_type="surgery",
+        start_date="2026-01-15",
+        label="Right temporal craniotomy, subtotal resection",
+    )
+
+    body = _treatment(client, subject_id)
+    assert [e["event_type"] for e in body["events"]] == ["surgery", "radiotherapy"]
+    assert body["radiotherapy_end_dates"] == ["2026-04-15"]
+    assert body["radiotherapy_window_source"] == "treatment_events"
+
+
+def test_a_treatment_event_can_be_edited_and_deleted(client: TestClient) -> None:
+    subject_id = _subject(client)
+    event = _add_event(client, subject_id, event_type="surgery", start_date="2026-01-01")
+
+    update = client.put(
+        f"/api/v1/subjects/treatment/{event['event_id']}",
+        json={"event_type": "surgery", "start_date": "2026-01-02", "label": "Biopsy"},
+    )
+    assert update.status_code == 200
+    assert update.json()["start_date"] == "2026-01-02"
+    assert update.json()["label"] == "Biopsy"
+
+    delete = client.delete(f"/api/v1/subjects/treatment/{event['event_id']}")
+    assert delete.status_code == 204
+    assert _treatment(client, subject_id)["events"] == []
+
+
+def test_treatment_events_are_owner_scoped(client: TestClient, app) -> None:
+    subject_id = _subject(client)
+    event = _add_event(client, subject_id, event_type="surgery", start_date="2026-01-01")
+
+    attacker = TestClient(app)
+    authenticate(attacker, email="treatment-thief@example.com")
+
+    assert attacker.get(f"/api/v1/subjects/{subject_id}/treatment").status_code == 404
+    assert attacker.delete(f"/api/v1/subjects/treatment/{event['event_id']}").status_code == 404
+    assert (
+        attacker.put(
+            f"/api/v1/subjects/treatment/{event['event_id']}",
+            json={"event_type": "surgery", "start_date": "2026-01-01"},
+        ).status_code
+        == 404
+    )
+    # The real owner still has it.
+    assert len(_treatment(client, subject_id)["events"]) == 1
+
+
+def test_deleting_a_subject_takes_its_treatment_events(client: TestClient) -> None:
+    subject_id = _subject(client)
+    event = _add_event(client, subject_id, event_type="surgery", start_date="2026-01-01")
+
+    assert client.delete(f"/api/v1/subjects/{subject_id}").status_code == 204
+
+    # The cascade removes the events with the subject; no imaging was involved.
+    assert client.delete(f"/api/v1/subjects/treatment/{event['event_id']}").status_code == 404
+
+
+def test_a_radiotherapy_event_withholds_a_progression_inside_its_window(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    baseline = _ready_case(client, tmp_path / "a")
+    follow_up = _ready_case(client, tmp_path / "b")
+    _assign(client, baseline, subject_id=subject_id, study_date="2026-04-01")
+    _assign(client, follow_up, subject_id=subject_id, study_date="2026-05-01")
+    _save_rano(client, baseline, spd_mm2=1000.0)
+    _save_rano(client, follow_up, spd_mm2=1400.0)
+    assert _rano(client, subject_id)["assessments"][1]["category"] == "PD"
+
+    _add_event(client, subject_id, event_type="radiotherapy", start_date="2026-02-15",
+               end_date="2026-03-31")
+
+    body = _rano(client, subject_id)
+    withheld = body["assessments"][1]
+    assert withheld["category"] == "not_evaluable"
+    assert withheld["provisional_category"] == "PD"
+    assert withheld["post_radiotherapy_window_from"] == "2026-03-31"
+    assert body["radiotherapy_window_source"] == "treatment_events"
+
+
+def test_a_study_before_re_irradiation_is_not_judged_against_it(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    baseline = _ready_case(client, tmp_path / "a")
+    follow_up = _ready_case(client, tmp_path / "b")
+    _assign(client, baseline, subject_id=subject_id, study_date="2026-01-01")
+    _assign(client, follow_up, subject_id=subject_id, study_date="2026-02-01")
+    _save_rano(client, baseline, spd_mm2=1000.0)
+    _save_rano(client, follow_up, spd_mm2=1400.0)
+
+    # A course that ends long AFTER both studies must not open a window over them.
+    _add_event(client, subject_id, event_type="radiotherapy", start_date="2026-09-01",
+               end_date="2026-10-15")
+
+    assessment = _rano(client, subject_id)["assessments"][1]
+    assert assessment["within_post_radiotherapy_window"] is False
+    assert assessment["category"] == "PD"
