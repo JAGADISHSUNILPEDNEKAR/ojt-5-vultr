@@ -801,6 +801,8 @@ export interface RanoTimepointAssessment {
   percent_change_from_nadir: number | null;
   days_since_baseline: number | null;
   within_post_radiotherapy_window: boolean;
+  /** Which radiotherapy course opened the window this study falls in. */
+  post_radiotherapy_window_from: string | null;
   measurement_source: string;
   reasons: string[];
   criteria_version: string;
@@ -812,7 +814,40 @@ export interface SubjectRanoResponse {
   assessments: RanoTimepointAssessment[];
   excluded_undated_case_ids: string[];
   missing_assessment_case_ids: string[];
+  radiotherapy_end_dates: string[];
+  radiotherapy_window_source: RadiotherapyWindowSource;
   calculator_note: string;
+}
+
+// ─── Treatment events ───────────────────────────────────────────────────────
+
+export type TreatmentEventType =
+  | "surgery"
+  | "radiotherapy"
+  | "systemic_therapy"
+  | "other";
+
+export type RadiotherapyWindowSource = "treatment_events" | "subject_field" | "none";
+
+export interface TreatmentEventInput {
+  event_type: TreatmentEventType;
+  start_date: string;
+  end_date: string | null;
+  label: string | null;
+}
+
+export interface TreatmentEventResponse extends TreatmentEventInput {
+  event_id: string;
+  subject_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TreatmentEventListResponse {
+  events: TreatmentEventResponse[];
+  /** Every radiotherapy course end the RANO window is taken from. */
+  radiotherapy_end_dates: string[];
+  radiotherapy_window_source: RadiotherapyWindowSource;
 }
 
 export interface SubjectUpdate {

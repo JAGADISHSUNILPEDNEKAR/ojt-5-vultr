@@ -16,6 +16,9 @@ import {
   type SubjectResponse,
   type SubjectTimelineResponse,
   type SubjectUpdate,
+  type TreatmentEventInput,
+  type TreatmentEventListResponse,
+  type TreatmentEventResponse,
   type Measurements,
   type MessageResponse,
   type ModelInfoResponse,
@@ -520,6 +523,52 @@ export function saveCaseRano(
       body: JSON.stringify(input),
     },
   );
+}
+
+export function fetchTreatmentEvents(
+  subjectId: string,
+): Promise<TreatmentEventListResponse> {
+  return getJson<TreatmentEventListResponse>(
+    `/api/v1/subjects/${encodeURIComponent(subjectId)}/treatment`,
+  );
+}
+
+export function addTreatmentEvent(
+  subjectId: string,
+  input: TreatmentEventInput,
+): Promise<TreatmentEventResponse> {
+  return sendJson<TreatmentEventResponse>(
+    `/api/v1/subjects/${encodeURIComponent(subjectId)}/treatment`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function updateTreatmentEvent(
+  eventId: string,
+  input: TreatmentEventInput,
+): Promise<TreatmentEventResponse> {
+  return sendJson<TreatmentEventResponse>(
+    `/api/v1/subjects/treatment/${encodeURIComponent(eventId)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function deleteTreatmentEvent(eventId: string): Promise<void> {
+  const response = await apiFetch(
+    `/api/v1/subjects/treatment/${encodeURIComponent(eventId)}`,
+    { method: "DELETE" },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
 }
 
 export function fetchJobs(limit = 20): Promise<JobStatusResponse[]> {
