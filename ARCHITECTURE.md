@@ -63,6 +63,15 @@ Upload UX needs per-file progress, so these case endpoints are **additive**
 - `POST /api/v1/cases/{case_id}/predict` — 202, or 409 if the case is not READY
 - `GET  /api/v1/cases/{case_id}/artifacts/{artifact}` — streams an allowlisted NIfTI
 
+Subjects and longitudinal comparison:
+
+- `POST   /api/v1/subjects` — create a subject (a pseudonymous study label)
+- `GET    /api/v1/subjects` — the account's subjects
+- `GET    /api/v1/subjects/{id}` / `PATCH` — read / rename
+- `DELETE /api/v1/subjects/{id}` — 409 while studies are attached; never deletes imaging
+- `GET    /api/v1/subjects/{id}/timeline` — studies in time order with volume change
+- `PATCH  /api/v1/cases/{case_id}` — assign subject, acquisition date, timepoint label
+
 Worklist and deletion:
 
 - `GET    /api/v1/cases` — the account's cases, newest first, paged
@@ -520,5 +529,62 @@ not have — weasyprint pulls in cairo and pango, which complicates the Docker
 image and the Hugging Face Space, and reportlab means hand-duplicating the report
 layout that `ReportPage` already renders. The print stylesheet remains the path
 to a PDF. This is a dependency decision, not an oversight.
+
+## Longitudinal comparison refuses to guess the direction of change
+
+A `SubjectRecord` groups several studies so they can be compared, and `cases`
+gains `subject_id`, `study_date` and `timepoint_label`. All three are nullable:
+a standalone case is the normal case, and every case uploaded before subjects
+existed has none. The new table arrives through `create_all`; the three columns
+through `_ADDITIVE_COLUMNS` in `app/db/session.py`, the project's existing
+idempotent additive-column path. Nothing is dropped or rewritten.
+
+**The acquisition date is load-bearing, and its absence is not papered over.**
+Upload order is not time order. A follow-up uploaded before its own baseline
+would invert the sign of every delta, and *"the tumour shrank" when it grew is
+worse than no number at all*. So:
+
+- The series is ordered by `study_date`. Undated studies sort **after** all dated
+  ones, because interleaving them by upload time would imply a sequence the dates
+  contradict.
+- A change is stated **only** between two studies that both carry a date. Every
+  entry without one carries `change_unavailable_reason`, and there are four
+  distinct reasons — no completed analysis, no date on this study, earliest in the
+  series, no dated predecessor — because a reader who sees no number has to know
+  which case applies.
+- `ordering_basis` is `study_date` or `upload_time` per entry, and `fully_dated`
+  is false for an empty subject: a vacuous truth would read as reassurance about
+  a series that does not exist.
+
+**Two caveats travel with every timeline**, owned by the backend so the client
+cannot paraphrase them into something weaker: volumes are compared and **the
+images are not co-registered** (nothing here aligns one study to another), and
+**no response category is computed** — RANO needs a reader-chosen slice,
+reader-drawn perpendiculars, and non-imaging criteria (steroid dose, clinical
+status, time since radiotherapy) this application does not hold.
+
+Each entry also carries that study's `input_similarity_status`, so a reader
+comparing two timepoints can see which of the two to doubt.
+
+**A percentage of zero is null, not infinity.** A tumour that was not segmented
+cannot have grown by a percentage. Likewise `whole_tumor_cm3_per_30_days` is null
+for two studies on the same day: a rate over no elapsed time is not a rate.
+
+**Deleting a subject never deletes imaging.** A subject is a label over cases, so
+`DELETE /subjects/{id}` is refused with 409 `SUBJECT_HAS_CASES` while any study is
+attached, rather than silently detaching several — the destructive reading of
+"delete this group" is the one a user would not expect.
+
+**The subject label is a pseudonymous study identifier, not a patient
+identifier.** This application has no PHI story — no de-identification on ingest,
+no audit log, no roles — so a field that invited a name or an MRN would invite
+data it is not built to hold. The form says so where the label is typed.
+
+**The timeline is a table, not a line chart.** A series here is two or three
+sparse acquisitions; a line between them implies the volume took a path it was
+never measured on, and reading a slope off two points is the mistake the panel
+exists to prevent. The numbers and their intervals are stated instead. A chart
+becomes defensible once a series routinely carries enough timepoints to have a
+shape.
 
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).

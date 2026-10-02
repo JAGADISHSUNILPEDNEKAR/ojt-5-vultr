@@ -165,4 +165,8 @@ must land before any departmental use.
 | P0-7 Worklist | **done** |
 | P0-8 Deletion + retention | **partly done** — owner-scoped delete with files removed and a 409 guard while a job is active; no scheduled retention sweep yet |
 | P0-9 Domain-shift flag | **done** — shipped as the input-similarity check; see [docs/input_domain_check.md](docs/input_domain_check.md) |
-| P1 (all) | not started |
+| P1-1 Subject + study date + timepoint | **done** |
+| P1-2 Longitudinal volume panel | **done** |
+| P1-3 Prior/current side-by-side viewer | not started |
+| P1-4 RANO calculator | not started |
+| P1-5 Treatment timeline | not started |
