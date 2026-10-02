@@ -696,6 +696,8 @@ export interface ResultResponse {
 export interface SubjectResponse {
   subject_id: string;
   label: string;
+  /** End of the radiotherapy course; opens the 12-week pseudoprogression window. */
+  radiotherapy_end_date: string | null;
   created_at: string;
   updated_at: string;
   case_count: number;
@@ -752,6 +754,71 @@ export interface SubjectTimelineResponse {
   fully_dated: boolean;
   registration_note: string;
   response_assessment_note: string;
+}
+
+// ─── RANO response assessment ───────────────────────────────────────────────
+
+export type RanoCategory = "CR" | "PR" | "SD" | "PD" | "not_evaluable";
+export type ClinicalStatus = "improved" | "stable" | "worse";
+export type MeasurementSource = "reader_entered" | "automated_extent";
+
+/** What a reader enters for one study. Inputs only; the category is computed. */
+export interface RanoAssessmentInput {
+  spd_mm2: number | null;
+  measurement_source: MeasurementSource;
+  measurable_disease: boolean;
+  new_lesion: boolean;
+  non_enhancing_progression: boolean;
+  steroid_dose_mg: number | null;
+  clinical_status: ClinicalStatus;
+}
+
+export interface RanoAssessmentRecordResponse extends RanoAssessmentInput {
+  case_id: string;
+  updated_at: string;
+}
+
+/**
+ * What the criteria support saying about one study. When confirmation is
+ * outstanding, `category` is "not_evaluable" and `provisional_category` carries
+ * what the imaging suggests — a withheld headline, not a hidden one.
+ */
+export interface RanoTimepointAssessment {
+  case_id: string;
+  study_date: string;
+  timepoint_label: string | null;
+  category: RanoCategory;
+  provisional_category: Exclude<RanoCategory, "not_evaluable"> | null;
+  confirmation_required: boolean;
+  confirmed: boolean | null;
+  pseudoprogression: boolean;
+  is_baseline: boolean;
+  spd_mm2: number | null;
+  baseline_spd_mm2: number | null;
+  nadir_spd_mm2: number | null;
+  nadir_date: string | null;
+  percent_change_from_baseline: number | null;
+  percent_change_from_nadir: number | null;
+  days_since_baseline: number | null;
+  within_post_radiotherapy_window: boolean;
+  measurement_source: string;
+  reasons: string[];
+  criteria_version: string;
+}
+
+export interface SubjectRanoResponse {
+  subject: SubjectResponse;
+  criteria_version: string;
+  assessments: RanoTimepointAssessment[];
+  excluded_undated_case_ids: string[];
+  missing_assessment_case_ids: string[];
+  calculator_note: string;
+}
+
+export interface SubjectUpdate {
+  label?: string;
+  radiotherapy_end_date?: string | null;
+  clear_radiotherapy_end_date?: boolean;
 }
 
 export interface CaseTimepointUpdate {

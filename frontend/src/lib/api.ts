@@ -9,9 +9,13 @@ import {
   type CaseTimepointUpdate,
   type HealthResponse,
   type JobStatusResponse,
+  type RanoAssessmentInput,
+  type RanoAssessmentRecordResponse,
   type SubjectListResponse,
+  type SubjectRanoResponse,
   type SubjectResponse,
   type SubjectTimelineResponse,
+  type SubjectUpdate,
   type Measurements,
   type MessageResponse,
   type ModelInfoResponse,
@@ -478,6 +482,44 @@ export function updateCaseTimepoint(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(update),
   });
+}
+
+export function fetchSubjectRano(subjectId: string): Promise<SubjectRanoResponse> {
+  return getJson<SubjectRanoResponse>(
+    `/api/v1/subjects/${encodeURIComponent(subjectId)}/rano`,
+  );
+}
+
+export function updateSubject(
+  subjectId: string,
+  update: SubjectUpdate,
+): Promise<SubjectResponse> {
+  return sendJson<SubjectResponse>(`/api/v1/subjects/${encodeURIComponent(subjectId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  });
+}
+
+export function fetchCaseRano(caseId: string): Promise<RanoAssessmentRecordResponse | null> {
+  return getJson<RanoAssessmentRecordResponse | null>(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/rano`,
+  );
+}
+
+/** Store the reader's RANO criteria. The category is derived on read, not here. */
+export function saveCaseRano(
+  caseId: string,
+  input: RanoAssessmentInput,
+): Promise<RanoAssessmentRecordResponse> {
+  return sendJson<RanoAssessmentRecordResponse>(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/rano`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export function fetchJobs(limit = 20): Promise<JobStatusResponse[]> {

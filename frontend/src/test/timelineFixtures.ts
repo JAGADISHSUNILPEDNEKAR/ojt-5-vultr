@@ -7,6 +7,8 @@
  */
 
 import type {
+  RanoTimepointAssessment,
+  SubjectRanoResponse,
   SubjectResponse,
   SubjectTimelineResponse,
   TimelineEntry,
@@ -37,6 +39,7 @@ export function subject(overrides: Partial<SubjectResponse> = {}): SubjectRespon
   return {
     subject_id: "subject-1",
     label: "SUBJ-001",
+    radiotherapy_end_date: null,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     case_count: 2,
@@ -129,4 +132,101 @@ export function emptyTimeline(): SubjectTimelineResponse {
     registration_note: REGISTRATION_NOTE,
     response_assessment_note: RESPONSE_NOTE,
   };
+}
+
+
+// ─── RANO ────────────────────────────────────────────────────────────────────
+
+export const CALCULATOR_NOTE =
+  "This applies published RANO thresholds to criteria a reader entered. It " +
+  "produces no measurement and no prediction. The sum of products of " +
+  "perpendicular diameters must be measured by a reader on a slice they chose; " +
+  "this application's automated mask extents are not RANO measurements, and an " +
+  "assessment that used one says so. Studies without an acquisition date are " +
+  "excluded, because a response category describes a change over time.";
+
+export const CRITERIA_VERSION = "RANO 2010 (high-grade glioma)";
+
+export function ranoAssessment(
+  overrides: Partial<RanoTimepointAssessment> = {},
+): RanoTimepointAssessment {
+  return {
+    case_id: "case-baseline",
+    study_date: "2026-01-10",
+    timepoint_label: "baseline",
+    category: "not_evaluable",
+    provisional_category: null,
+    confirmation_required: false,
+    confirmed: null,
+    pseudoprogression: false,
+    is_baseline: true,
+    spd_mm2: 1000,
+    baseline_spd_mm2: 1000,
+    nadir_spd_mm2: 1000,
+    nadir_date: "2026-01-10",
+    percent_change_from_baseline: null,
+    percent_change_from_nadir: null,
+    days_since_baseline: 0,
+    within_post_radiotherapy_window: false,
+    measurement_source: "reader_entered",
+    reasons: ["Baseline for this series."],
+    criteria_version: CRITERIA_VERSION,
+    ...overrides,
+  };
+}
+
+export function ranoSeries(
+  overrides: Partial<SubjectRanoResponse> = {},
+): SubjectRanoResponse {
+  return {
+    subject: subject(),
+    criteria_version: CRITERIA_VERSION,
+    assessments: [
+      ranoAssessment(),
+      ranoAssessment({
+        case_id: "case-followup",
+        study_date: "2026-02-09",
+        timepoint_label: "1 month",
+        category: "PR",
+        is_baseline: false,
+        spd_mm2: 400,
+        nadir_spd_mm2: 1000,
+        percent_change_from_baseline: -60,
+        percent_change_from_nadir: -60,
+        days_since_baseline: 30,
+        confirmation_required: true,
+        reasons: ["The measurement is -60.0% against the baseline of 1000 mm²."],
+      }),
+    ],
+    excluded_undated_case_ids: [],
+    missing_assessment_case_ids: [],
+    calculator_note: CALCULATOR_NOTE,
+    ...overrides,
+  };
+}
+
+/** A progression withheld because the study sits inside the post-RT window. */
+export function withheldProgressionSeries(): SubjectRanoResponse {
+  return ranoSeries({
+    subject: subject({ radiotherapy_end_date: "2026-01-05" }),
+    assessments: [
+      ranoAssessment(),
+      ranoAssessment({
+        case_id: "case-followup",
+        study_date: "2026-02-09",
+        category: "not_evaluable",
+        provisional_category: "PD",
+        confirmation_required: true,
+        is_baseline: false,
+        spd_mm2: 1400,
+        percent_change_from_nadir: 40,
+        percent_change_from_baseline: 40,
+        within_post_radiotherapy_window: true,
+        reasons: [
+          "This study is within 12 weeks of the end of radiotherapy, where " +
+            "pseudoprogression is common.",
+        ],
+      }),
+    ],
+  });
 }
