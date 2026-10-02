@@ -11,9 +11,23 @@ import { AlertTriangle, ChevronLeft, Loader2, Plus, Trash2, Users } from "lucide
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
-import { createSubject, deleteSubject, fetchSubjectTimeline, fetchSubjects } from "../lib/api";
-import { ApiError, type SubjectResponse, type SubjectTimelineResponse } from "../types/api";
+import {
+  createSubject,
+  deleteSubject,
+  fetchSubjectRano,
+  fetchSubjectTimeline,
+  fetchSubjects,
+  updateSubject,
+} from "../lib/api";
+import {
+  ApiError,
+  type SubjectRanoResponse,
+  type SubjectResponse,
+  type SubjectTimelineResponse,
+} from "../types/api";
 import { TimelinePanel } from "../components/longitudinal/TimelinePanel";
+import { RanoPanel } from "../components/longitudinal/RanoPanel";
+import { RanoDialog } from "../components/longitudinal/RanoDialog";
 
 export function SubjectsPage() {
   const { subjectId } = useParams<{ subjectId: string }>();
@@ -194,32 +208,50 @@ function SubjectList() {
 function SubjectDetail({ subjectId }: { subjectId: string }) {
   const navigate = useNavigate();
   const [timeline, setTimeline] = useState<SubjectTimelineResponse | null>(null);
+  const [rano, setRano] = useState<SubjectRanoResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [editingCaseId, setEditingCaseId] = useState<string | null>(null);
+  const [savingRtDate, setSavingRtDate] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [timelineBody, ranoBody] = await Promise.all([
+        fetchSubjectTimeline(subjectId),
+        fetchSubjectRano(subjectId),
+      ]);
+      setTimeline(timelineBody);
+      setRano(ranoBody);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Could not load this subject's timeline.",
+      );
+    }
+  }, [subjectId]);
 
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        const body = await fetchSubjectTimeline(subjectId);
-        if (!cancelled) {
-          setTimeline(body);
-          setError(null);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof ApiError ? err.message : "Could not load this subject's timeline.",
-          );
-        }
-      }
-    }
     void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [subjectId]);
+  }, [load]);
+
+  async function handleRadiotherapyDate(value: string) {
+    setSavingRtDate(true);
+    try {
+      await updateSubject(subjectId, {
+        ...(value === ""
+          ? { clear_radiotherapy_end_date: true }
+          : { radiotherapy_end_date: value }),
+      });
+      await load();
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Could not save the radiotherapy end date.",
+      );
+    } finally {
+      setSavingRtDate(false);
+    }
+  }
 
   async function handleDelete() {
     setDeleting(true);
@@ -305,7 +337,47 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
         </div>
       )}
 
+      <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-4">
+        <label
+          htmlFor="radiotherapy-end"
+          className="block text-sm font-medium text-ink-900"
+        >
+          End of radiotherapy
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            id="radiotherapy-end"
+            type="date"
+            value={timeline.subject.radiotherapy_end_date ?? ""}
+            disabled={savingRtDate}
+            onChange={(event) => void handleRadiotherapyDate(event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-ink-900 focus:border-accent-700 focus:outline-none disabled:opacity-60"
+          />
+          {savingRtDate && <Loader2 className="h-4 w-4 animate-spin text-accent-700" aria-hidden />}
+        </div>
+        <p className="text-xs leading-relaxed text-ink-500">
+          Opens the 12-week window in which RANO will not call progression from
+          imaging alone, because pseudoprogression is common there. Recording it
+          changes what a response assessment is allowed to assert. One course only
+          — re-irradiation is not modelled.
+        </p>
+      </div>
+
       <TimelinePanel timeline={timeline} />
+
+      {rano && <RanoPanel rano={rano} onEdit={setEditingCaseId} />}
+
+      {editingCaseId && (
+        <RanoDialog
+          caseId={editingCaseId}
+          automatedProductMm2={null}
+          onCancel={() => setEditingCaseId(null)}
+          onSaved={() => {
+            setEditingCaseId(null);
+            void load();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -15,13 +15,24 @@ vi.mock("../lib/api", () => ({
   fetchSubjects: vi.fn(),
   createSubject: vi.fn(),
   fetchSubjectTimeline: vi.fn(),
+  fetchSubjectRano: vi.fn(),
   deleteSubject: vi.fn(),
+  updateSubject: vi.fn(),
+  fetchCaseRano: vi.fn(),
+  saveCaseRano: vi.fn(),
 }));
 
 import { SubjectsPage } from "./SubjectsPage";
-import { createSubject, deleteSubject, fetchSubjectTimeline, fetchSubjects } from "../lib/api";
+import {
+  createSubject,
+  deleteSubject,
+  fetchSubjectRano,
+  fetchSubjectTimeline,
+  fetchSubjects,
+  updateSubject,
+} from "../lib/api";
 import { ApiError } from "../types/api";
-import { growingTimeline, subject } from "../test/timelineFixtures";
+import { growingTimeline, ranoSeries, subject } from "../test/timelineFixtures";
 
 function renderList() {
   return render(
@@ -116,6 +127,7 @@ describe("SubjectsPage — list", () => {
 describe("SubjectsPage — timeline", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(fetchSubjectRano).mockResolvedValue(ranoSeries());
   });
 
   it("renders the subject's timeline", async () => {
