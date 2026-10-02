@@ -181,6 +181,42 @@ Selected rule: *pending*.
 
 ---
 
+## 10a. Observed behaviour on BraTS input (2026-10-02)
+
+Ten BraTS studies (7 × BraTS 2021, 3 × BraTS-SSA) were graded locally, with
+both the production U-Net mask and, where shipped, the dataset's expert mask.
+
+| Cohort | p(grade 4) |
+|---|---|
+| BraTS 2021 (7) | 0.795 – 0.999 |
+| **BraTS-SSA (3)** | **0.518, 0.594, 0.782** |
+
+Three findings:
+
+1. **The mask is not a driver.** U-Net mask vs expert mask moves p(4) by at
+   most 0.05 (max |Δ| 0.0486). The model agrees with itself whichever mask it
+   is handed, so segmentation quality does not explain the near-threshold
+   values.
+2. **BraTS-SSA is where it degrades.** All three Africa studies fall below the
+   BraTS 2021 range, two of them essentially on the threshold. The tumour-type
+   classifier fails on the same three studies, so treat BraTS-Africa as a
+   distinct domain, not as "BraTS input".
+3. **The ensemble splits on the near-threshold cases.** `BraTS-SSA-00040`
+   (mean 0.5176) comes from seeds 0.4106 / 0.7762 / 0.3660 — **two of three
+   models predict grade 2-3**. `BraTS-SSA-00018` (mean 0.5944) comes from
+   0.2292 / 0.8662 / 0.6879.
+
+All ten rendered as "WHO CNS Grade 4" because the threshold is 0.5. The model
+output is unchanged; the result panel now reports a split ensemble as
+unresolved and shows the calibration bin and operating point beside every
+grade (`app/inference/grade/reliability.py`).
+
+This is ten studies with no grade ground truth — an observation of the
+model's behaviour, not an evaluation of its accuracy. It does not substitute
+for §11.
+
+---
+
 ## 11. External validation
 
 | | |
