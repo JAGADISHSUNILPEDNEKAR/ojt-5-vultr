@@ -6,6 +6,7 @@ import { Layout } from "./components/Layout";
 import { HomePage } from "./pages/HomePage";
 import { CasesPage } from "./pages/CasesPage";
 import { SubjectsPage } from "./pages/SubjectsPage";
+import { ComparePage } from "./pages/ComparePage";
 import { UploadPage } from "./pages/UploadPage";
 import { ResultsPage } from "./pages/ResultsPage";
 import { ReportPage } from "./pages/ReportPage";
@@ -51,6 +52,7 @@ export function AppRoutes() {
           <Route path="cases" element={<CasesPage />} />
           <Route path="subjects" element={<SubjectsPage />} />
           <Route path="subjects/:subjectId" element={<SubjectsPage />} />
+          <Route path="subjects/:subjectId/compare" element={<ComparePage />} />
           <Route path="upload" element={<UploadPage />} />
           <Route path="account" element={<AccountPage />} />
           <Route
