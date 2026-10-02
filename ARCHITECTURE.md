@@ -65,6 +65,9 @@ Upload UX needs per-file progress, so these case endpoints are **additive**
 
 Subjects and longitudinal comparison:
 
+- `GET    /api/v1/subjects/{id}/rano` — response assessment over the series
+- `PUT    /api/v1/cases/{case_id}/rano` / `GET` — the reader's entered criteria
+
 - `POST   /api/v1/subjects` — create a subject (a pseudonymous study label)
 - `GET    /api/v1/subjects` — the account's subjects
 - `GET    /api/v1/subjects/{id}` / `PATCH` — read / rename
@@ -586,5 +589,46 @@ never measured on, and reading a slope off two points is the mistake the panel
 exists to prevent. The numbers and their intervals are stated instead. A chart
 becomes defensible once a series routinely carries enough timepoints to have a
 shape.
+
+## RANO is a calculator, and the automated product is not its input
+
+The bidimensional product this application computes is **not** a RANO
+measurement, which ruled out the obvious design: feeding it into a RANO
+calculation would produce an authoritative-looking category from a non-RANO
+measurement. So the reader enters the sum of products of perpendicular diameters
+and `app/services/rano.py` applies the published thresholds — leaving the
+calculator exactly the work that is error-prone by hand.
+
+**The comparison bases differ by category, and that is the point.** Progression
+is measured from the **nadir**, a partial response from **baseline**. A lesion
+that fell 1000 → 400 mm² and rebounded to 520 is progression (30 % above nadir)
+while still 48 % below baseline. Using one base for both changes the answer.
+
+**Corticosteroid dose gates the measurement criteria.** An increase on a reduced
+dose is not progression; a decrease on an increased dose is not a response. The
+gate applies to the measurement criterion only — a new lesion on a reduced dose
+is still progression.
+
+**Inside 12 weeks of radiotherapy an imaging-only progression is withheld.**
+RANO requires two scans ≥ 4 weeks apart, a new lesion clearly outside the
+radiation field, or pathological confirmation; this application does not know the
+field. So `category` becomes `not_evaluable` and `provisional_category` carries
+`PD` — the same withheld-headline shape the tumour-type panel uses — and the UI
+renders "Progression suspected — not confirmed", never a bare `PD` chip and never
+nothing. Because the whole series is available, a later scan **settles** it: SD
+or better marks the earlier study `pseudoprogression`, while further progression
+promotes it to an asserted `PD`. That is a judgement no single-timepoint tool can
+make.
+
+**Nothing is stored but the reader's inputs.** Every category is computed on
+read, so correcting one measurement re-derives every category downstream of it —
+the nadir may have moved. A stored category would go stale silently.
+
+An automated extent may be taken as a starting point in the entry form; doing so
+sets `measurement_source` to `automated_extent` and every assessment computed
+from it carries a reason saying it is not a RANO assessment. RANO 2.0 is not
+implemented and `criteria_version` names the rule set behind every result. See
+[docs/rano_response_assessment.md](docs/rano_response_assessment.md) for the
+full rule set, its sources and its limits.
 
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).

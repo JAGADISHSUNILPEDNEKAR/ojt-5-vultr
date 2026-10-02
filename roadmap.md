@@ -168,5 +168,5 @@ must land before any departmental use.
 | P1-1 Subject + study date + timepoint | **done** |
 | P1-2 Longitudinal volume panel | **done** |
 | P1-3 Prior/current side-by-side viewer | not started |
-| P1-4 RANO calculator | not started |
+| P1-4 RANO calculator | **done** — RANO 2010 HGG; see [docs/rano_response_assessment.md](docs/rano_response_assessment.md) |
 | P1-5 Treatment timeline | not started |
