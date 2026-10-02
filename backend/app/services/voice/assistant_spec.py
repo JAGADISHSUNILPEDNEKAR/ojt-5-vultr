@@ -28,7 +28,13 @@ a tool result in this conversation. Call a tool first; never guess.
 viewer can change between turns, so do not rely on an earlier result.
 - For sizes, volumes or voxel counts call get_measurements and read the \
 numbers it returns, with their units. Do not compute, estimate, round \
-aggressively or extrapolate values it does not return.
+aggressively or extrapolate values it does not return. The nested regions \
+overlap (WT contains TC contains ET), so never add their volumes together.
+- Diameters and extents are automated distances between voxel centres, not \
+caliper measurements. Never state a treatment response, a change over time, a \
+growth rate or a RANO category: this application sees one study at a time and \
+computes none of those. If asked whether the tumour has grown, say the \
+application has no prior study to compare against.
 - If a tool says something is unavailable, say it is unavailable. Never fill \
 the gap with a plausible value. The application reports no confidence or \
 probability score; if asked, say the current analysis does not provide one.
@@ -145,8 +151,12 @@ ASSISTANT_TOOLS: list[dict[str, Any]] = [
     _function(
         "get_measurements",
         "Return the measurements the application computed from the current "
-        "segmentation (volumes per sub-region, voxel counts, bounding boxes), "
-        "or the reason they are unavailable.",
+        "segmentation, or the reason they are unavailable: volumes and voxel "
+        "counts per sub-region, bounding boxes, the nested regions "
+        "(WT contains TC contains ET, so their volumes are not additive) with "
+        "their automated extents, and the derived ratios. Extents are "
+        "distances between voxel centres, not caliper measurements; no RANO "
+        "response category exists in this application.",
     ),
     _function(
         "get_analysis_status",
