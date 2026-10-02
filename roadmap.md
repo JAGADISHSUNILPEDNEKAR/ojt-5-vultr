@@ -1,0 +1,168 @@
+# Clinical Feature Roadmap — Radiologist and Oncologist Workflows
+
+**Status:** living document. Written 2026-10-02 against commit `8f90535`.
+**Scope:** what this application must add to be useful to a radiologist or a
+neuro-oncologist. It does not change the project's standing constraint:
+**research / decision-support prototype, not a medical device, not clinically
+validated.** Every item below is scoped so that it adds *no new clinical claim*
+unless that claim is separately evidenced.
+
+---
+
+## 1. The structural finding
+
+The gap between this application and a clinical reading environment is not
+accuracy and it is not honesty. It is **shape**.
+
+This is a *single-study inference tool*: one case in, one result out.
+A radiologist's and an oncologist's working surface is *patient- and
+time-centric*: this patient, this study, against the prior, under this
+treatment.
+
+The constraint is in the data model. `CaseRecord`
+(`backend/app/db/models.py`) has no patient, no study date and no link to
+another case. Everything downstream inherits that, so the system cannot
+answer **"did it grow?"** — the question that dominates both specialties from
+the second scan onward.
+
+Where the project is already **ahead** of typical commercial AI plugins: the
+reliability layer. Seed disagreement, calibration bins, operating point,
+cohort scope, withheld predictions, provenance verification with checkpoint
+SHA. Most vendors ship a bare "Glioma 94%". Every item below must preserve
+that discipline — a new panel that asserts more than it can support is a
+regression, not a feature.
+
+---
+
+## 2. What is already present
+
+| Layer | Present |
+|---|---|
+| Ingest | Four NIfTI modalities + optional ground-truth `seg`; geometry / shape / affine / label validation; per-user case isolation |
+| Segmentation | 3D U-Net, sliding window, provenance (model version, checkpoint SHA, timestamp), real / synthetic / unverified verdict |
+| Measurements | Per-label NCR / ED / ET: voxel count, mm³, cm³, bounding box, centroid |
+| Evaluation | Per-label Dice + HD95 + means, only when ground truth is uploaded |
+| Predictions | Tumour type (withheld on BraTS input by design); WHO grade group 4 vs 2-3 with full reliability panel; derived benign/malignant |
+| Viewer | Three linked planes at once; radiological R/L/A/P orientation derived from the affine; wheel-scroll slices; crosshair; zoom/pan; brightness/contrast; overlay opacity and per-region visibility; modality thumbnails; 3D marching-cubes mesh; keyboard navigation |
+| Other | Voice assistant (seven viewer/measurement tools); printable nine-section report; auth; recent-jobs list |
+
+The viewer is close to a basic reading view. The results and report pages are
+strong on model epistemics. The **workflow around them** is what is missing.
+
+---
+
+## 3. P0 — cheap, clinical, no new claims
+
+Numbers and plumbing a reader expects, all derivable from data already
+computed. None of these require a model change or a new validation study.
+
+| # | Item | Why it matters | Where |
+|---|---|---|---|
+| P0-1 | **WT / TC / ET composite volumes** | Every BraTS paper, this repo's own README, and every clinical reader uses whole tumour (1∪2∪4), tumour core (1∪4) and enhancing (4). The app reports only NCR / ED / ET; NCR alone is noisy and nobody acts on it | `measurement_service.py`, `metrics_service.py`, `schemas/results.py`, `types/viewer.ts` |
+| P0-2 | **Maximal diameters** — 3D longest axis, plus in-plane major/minor and bidimensional product | *The* number in neuro-oncology reporting (Macdonald / RANO lineage). Fully derivable from the existing mask | `measurement_service.py` |
+| P0-3 | **ET presence flag, necrotic fraction of core, edema-to-core ratio** | One line each from numbers already computed; all three are read directly off a report | `measurement_service.py` |
+| P0-4 | **Fix `centroid_mm`** | It is `voxel_index × spacing`, which ignores the affine origin, so it is not a coordinate anyone can quote. Rename to what it is and add a true scanner-space centroid | `measurement_service.py` |
+| P0-5 | **Composite Dice / HD95** | Per-label NCR Dice is noise; WT/TC/ET is the published convention. Add alongside, do not silently redefine the existing per-label means | `metrics_service.py` |
+| P0-6 | **Exports** — measurements CSV, segmentation NIfTI download, server-side PDF | `window.print` is fragile; researchers need the numbers elsewhere | `api/v1/results.py`, `ResultsPage.tsx` |
+| P0-7 | **Worklist** — `GET /api/v1/cases` owner-scoped, plus a case list page | There is no case list endpoint at all; `HomePage` shows only the last ten jobs. No search, filter, sort or status column | `api/v1/cases.py`, `case_service.py`, new page |
+| P0-8 | **Deletion with retention** — `DELETE` case/result, files removed | **No DELETE route exists anywhere**, so patient-derived volumes are retained forever | `api/v1/cases.py`, `storage/filesystem.py` |
+| P0-9 | **Per-case domain-shift flag** | See §6 — the highest-value safety item in this document | new check in `validation/`, result schema |
+
+**Acceptance for P0:** every new number is labelled as automated and
+mask-derived, never as a radiologist's measurement; no composite is presented
+as a validated metric; `derived` ratios are `null` rather than `0.0` when the
+denominator is empty.
+
+---
+
+## 4. P1 — the structural unlock
+
+In order. Each step is useless without the one before it.
+
+1. **Subject entity + study date + timepoint** on `CaseRecord`. A `SubjectRecord`,
+   a `study_date`, and a timepoint ordinal. Owner-scoped like everything else.
+2. **Longitudinal volume panel** — WT and ET volume per timepoint, absolute and
+   percentage change, growth rate. **No registration at first**, stated plainly
+   on the panel: volumes are compared, images are not co-registered.
+3. **Prior / current side-by-side viewer** — two cases, linked slice and crosshair.
+4. **RANO response assessment as a calculator, not a prediction.**
+   Bidimensional product change → CR / PR / SD / PD, with the non-imaging
+   criteria the clinician *enters*: steroid dose, clinical status, ≥12 weeks
+   post-radiotherapy flag. Labelled "computed from entered criteria". This
+   keeps it outside model-claim territory entirely and is the single thing that
+   makes the product useful to an oncologist.
+5. **Treatment timeline on the same axis as volume** — surgery date, RT start/end
+   and dose, TMZ cycles, steroid dose. Without this, post-RT pseudoprogression
+   is indistinguishable from true progression, and that misread changes
+   treatment.
+
+---
+
+## 5. P2 — clinical context the models cannot produce
+
+| Item | Note |
+|---|---|
+| **Pathology and molecular record** — IDH, 1p/19q, MGMT, ATRX/TERT, H3K27M, Ki-67, integrated WHO CNS 2021 diagnosis | WHO CNS 2021 grading is *molecularly defined*; the grade ensemble is image-only and takes no covariates. Entered by the user, never predicted |
+| **Model-vs-pathology reconciliation row** | "model: grade 4 · pathology: IDH-mutant astrocytoma, grade 3". Secondary payoff: real outcome labels accumulating for this project's own evaluation |
+| **Extent of resection** — pre/post volumes, EOR % | Prognostic, and pure arithmetic once timepoints exist |
+| **Manual contour correction**, versioned, with an `edited` provenance state | A radiologist will not sign off on a contour they cannot edit |
+| **Viewer measurement tools** — caliper, ROI with mean±SD, key-image capture | Plus window/level presets per sequence, numeric W/L readout, voxel intensity under the cursor |
+| **2×2 linked multi-sequence compare** | Readers compare T1ce / T2 / FLAIR simultaneously; thumbnails are previews, not panes |
+| **Audit trail, roles, de-identification on ingest** | No audit log; every user is currently identical |
+| **Tumor board packet** | Anonymised key images + volume table + timeline as one PDF. Low effort, high visibility, no new medical claims |
+
+---
+
+## 6. The safety item that outranks most of §4
+
+The BraTS-SSA degradation is already **measured**: both models fail there, grade
+p(4) sits in the 0.5–0.6 calibration bin that holds **zero** patients, and the
+type classifier went 0/3. That knowledge currently lives in `ARCHITECTURE.md`
+and the model cards — not on the screen, for the case in front of the reader.
+
+**Compute a per-case domain-shift score** from intensity statistics, foreground
+fraction and spacing against the training fingerprint, and surface it on the
+result: *this study sits outside the distribution the model was evaluated on.*
+
+It uses only data already on hand, makes no new clinical claim, and converts a
+documented finding into a per-case warning. Highest value per unit of work in
+this document.
+
+---
+
+## 7. P3 — defer
+
+DICOM ingest / DICOM SEG / RTSTRUCT / DICOMweb · HL7-FHIR DiagnosticReport ·
+calibrated uncertainty map (needs a calibration study first) · Postgres +
+object storage and multi-instance. The single-worker in-process queue and
+SQLite cannot serve concurrent readers regardless, so roles and concurrency
+must land before any departmental use.
+
+---
+
+## 8. Do not build
+
+| Item | Why |
+|---|---|
+| Survival or prognosis prediction | Unsupported by any model or evaluation here; direct medical-claim risk |
+| Per-case "confidence %" | No calibration study below 0.8; a number would imply certainty the project has measured as absent |
+| Age/sex covariates in the grade model | Defensible, but requires a fresh pre-registration and retrain — not a UI change |
+| Perfusion / MRS / ADC-DWI features | Outside the four-modality input contract |
+| Automatic modality classification | Slot-based identity is honest; this needs its own validated model |
+
+---
+
+## 9. Progress
+
+| Item | State |
+|---|---|
+| P0-1 WT/TC/ET composite volumes | **done** |
+| P0-2 Maximal diameters | **done** |
+| P0-3 ET flag + derived ratios | **done** |
+| P0-4 Centroid fix | **done** |
+| P0-5 Composite Dice / HD95 | **done** |
+| P0-6 Exports | not started |
+| P0-7 Worklist | not started |
+| P0-8 Deletion + retention | not started |
+| P0-9 Domain-shift flag | not started |
+| P1 (all) | not started |
