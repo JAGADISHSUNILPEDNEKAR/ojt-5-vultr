@@ -14,20 +14,25 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   createSubject,
   deleteSubject,
+  deleteTreatmentEvent,
   fetchSubjectRano,
   fetchSubjectTimeline,
   fetchSubjects,
-  updateSubject,
+  fetchTreatmentEvents,
 } from "../lib/api";
 import {
   ApiError,
   type SubjectRanoResponse,
   type SubjectResponse,
   type SubjectTimelineResponse,
+  type TreatmentEventListResponse,
+  type TreatmentEventResponse,
 } from "../types/api";
 import { TimelinePanel } from "../components/longitudinal/TimelinePanel";
 import { RanoPanel } from "../components/longitudinal/RanoPanel";
 import { RanoDialog } from "../components/longitudinal/RanoDialog";
+import { TreatmentTimeline } from "../components/longitudinal/TreatmentTimeline";
+import { TreatmentEventDialog } from "../components/longitudinal/TreatmentEventDialog";
 
 export function SubjectsPage() {
   const { subjectId } = useParams<{ subjectId: string }>();
@@ -209,20 +214,25 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
   const navigate = useNavigate();
   const [timeline, setTimeline] = useState<SubjectTimelineResponse | null>(null);
   const [rano, setRano] = useState<SubjectRanoResponse | null>(null);
+  const [treatment, setTreatment] = useState<TreatmentEventListResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [editingCaseId, setEditingCaseId] = useState<string | null>(null);
-  const [savingRtDate, setSavingRtDate] = useState(false);
+  const [eventDialog, setEventDialog] = useState<
+    { event: TreatmentEventResponse | null } | null
+  >(null);
 
   const load = useCallback(async () => {
     try {
-      const [timelineBody, ranoBody] = await Promise.all([
+      const [timelineBody, ranoBody, treatmentBody] = await Promise.all([
         fetchSubjectTimeline(subjectId),
         fetchSubjectRano(subjectId),
+        fetchTreatmentEvents(subjectId),
       ]);
       setTimeline(timelineBody);
       setRano(ranoBody);
+      setTreatment(treatmentBody);
       setError(null);
     } catch (err) {
       setError(
@@ -235,21 +245,14 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
     void load();
   }, [load]);
 
-  async function handleRadiotherapyDate(value: string) {
-    setSavingRtDate(true);
+  async function handleDeleteEvent(event: TreatmentEventResponse) {
     try {
-      await updateSubject(subjectId, {
-        ...(value === ""
-          ? { clear_radiotherapy_end_date: true }
-          : { radiotherapy_end_date: value }),
-      });
+      await deleteTreatmentEvent(event.event_id);
       await load();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Could not save the radiotherapy end date.",
+        err instanceof ApiError ? err.message : "Could not delete this treatment event.",
       );
-    } finally {
-      setSavingRtDate(false);
     }
   }
 
@@ -337,31 +340,38 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
         </div>
       )}
 
-      <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-4">
-        <label
-          htmlFor="radiotherapy-end"
-          className="block text-sm font-medium text-ink-900"
-        >
-          End of radiotherapy
-        </label>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            id="radiotherapy-end"
-            type="date"
-            value={timeline.subject.radiotherapy_end_date ?? ""}
-            disabled={savingRtDate}
-            onChange={(event) => void handleRadiotherapyDate(event.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-ink-900 focus:border-accent-700 focus:outline-none disabled:opacity-60"
-          />
-          {savingRtDate && <Loader2 className="h-4 w-4 animate-spin text-accent-700" aria-hidden />}
+      <section aria-label="Treatment and imaging chronology" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-xl text-ink-950">Treatment and imaging</h2>
+          <button
+            type="button"
+            onClick={() => setEventDialog({ event: null })}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold text-ink-700 transition-colors hover:bg-slate-50"
+          >
+            <Plus className="h-4 w-4" aria-hidden />
+            Add treatment event
+          </button>
         </div>
-        <p className="text-xs leading-relaxed text-ink-500">
-          Opens the 12-week window in which RANO will not call progression from
-          imaging alone, because pseudoprogression is common there. Recording it
-          changes what a response assessment is allowed to assert. One course only
-          — re-irradiation is not modelled.
-        </p>
-      </div>
+        {treatment && (
+          <TreatmentTimeline
+            events={treatment.events}
+            imaging={timeline.entries}
+            radiotherapyEndDates={treatment.radiotherapy_end_dates}
+            onEdit={(event) => setEventDialog({ event })}
+            onDelete={(event) => void handleDeleteEvent(event)}
+          />
+        )}
+        {treatment?.radiotherapy_window_source === "subject_field" && (
+          <p
+            data-testid="legacy-window-source"
+            className="rounded border border-slate-300 bg-slate-50 p-2.5 text-xs leading-relaxed text-ink-700"
+          >
+            The post-radiotherapy window is coming from a single date recorded
+            before treatment events existed. Add a radiotherapy event to replace
+            it; real courses always take precedence, and several are supported.
+          </p>
+        )}
+      </section>
 
       <TimelinePanel timeline={timeline} />
 
@@ -374,6 +384,18 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
           onCancel={() => setEditingCaseId(null)}
           onSaved={() => {
             setEditingCaseId(null);
+            void load();
+          }}
+        />
+      )}
+
+      {eventDialog && (
+        <TreatmentEventDialog
+          subjectId={subjectId}
+          event={eventDialog.event}
+          onCancel={() => setEventDialog(null)}
+          onSaved={() => {
+            setEventDialog(null);
             void load();
           }}
         />

@@ -20,6 +20,10 @@ vi.mock("../lib/api", () => ({
   updateSubject: vi.fn(),
   fetchCaseRano: vi.fn(),
   saveCaseRano: vi.fn(),
+  fetchTreatmentEvents: vi.fn(),
+  addTreatmentEvent: vi.fn(),
+  updateTreatmentEvent: vi.fn(),
+  deleteTreatmentEvent: vi.fn(),
 }));
 
 import { SubjectsPage } from "./SubjectsPage";
@@ -29,6 +33,7 @@ import {
   fetchSubjectRano,
   fetchSubjectTimeline,
   fetchSubjects,
+  fetchTreatmentEvents,
   updateSubject,
 } from "../lib/api";
 import { ApiError } from "../types/api";
@@ -128,6 +133,11 @@ describe("SubjectsPage — timeline", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(fetchSubjectRano).mockResolvedValue(ranoSeries());
+    vi.mocked(fetchTreatmentEvents).mockResolvedValue({
+      events: [],
+      radiotherapy_end_dates: [],
+      radiotherapy_window_source: "none",
+    });
   });
 
   it("renders the subject's timeline", async () => {
