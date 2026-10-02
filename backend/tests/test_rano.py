@@ -231,7 +231,7 @@ def test_a_study_with_no_measurement_and_no_other_finding_is_not_evaluable() -> 
 def test_an_imaging_only_progression_inside_the_window_is_withheld() -> None:
     assessments = assess_series(
         [point(0, 1000.0), point(30, 1400.0)],
-        radiotherapy_end_date=BASE,
+        radiotherapy_end_dates=[BASE],
     )
 
     withheld = assessments[1]
@@ -245,7 +245,7 @@ def test_an_imaging_only_progression_inside_the_window_is_withheld() -> None:
 def test_progression_outside_the_window_is_asserted_normally() -> None:
     assessments = assess_series(
         [point(0, 1000.0), point(120, 1400.0)],
-        radiotherapy_end_date=BASE,
+        radiotherapy_end_dates=[BASE],
     )
 
     # 120 days is past the 84-day window.
@@ -256,7 +256,7 @@ def test_progression_outside_the_window_is_asserted_normally() -> None:
 def test_clinical_deterioration_inside_the_window_is_still_progression() -> None:
     assessments = assess_series(
         [point(0, 1000.0), point(30, 1400.0, clinical_status="worse")],
-        radiotherapy_end_date=BASE,
+        radiotherapy_end_dates=[BASE],
     )
 
     # The window caveat is about imaging; clinical decline is not imaging.
@@ -266,7 +266,7 @@ def test_clinical_deterioration_inside_the_window_is_still_progression() -> None
 def test_a_later_stable_scan_makes_an_early_increase_pseudoprogression() -> None:
     assessments = assess_series(
         [point(0, 1000.0), point(30, 1400.0), point(70, 1050.0)],
-        radiotherapy_end_date=BASE,
+        radiotherapy_end_dates=[BASE],
     )
 
     early = assessments[1]
@@ -279,7 +279,7 @@ def test_a_later_stable_scan_makes_an_early_increase_pseudoprogression() -> None
 def test_a_later_progressing_scan_confirms_progression_inside_the_window() -> None:
     assessments = assess_series(
         [point(0, 1000.0), point(30, 1400.0), point(70, 1800.0)],
-        radiotherapy_end_date=BASE,
+        radiotherapy_end_dates=[BASE],
     )
 
     early = assessments[1]
@@ -293,7 +293,7 @@ def test_a_later_progressing_scan_confirms_progression_inside_the_window() -> No
 def test_a_confirmatory_scan_must_be_at_least_four_weeks_later() -> None:
     assessments = assess_series(
         [point(0, 1000.0), point(30, 1400.0), point(50, 1050.0)],
-        radiotherapy_end_date=BASE,
+        radiotherapy_end_dates=[BASE],
     )
 
     # 20 days is not 4 weeks, so nothing is settled by it.
@@ -304,7 +304,7 @@ def test_a_confirmatory_scan_must_be_at_least_four_weeks_later() -> None:
 def test_the_window_does_not_apply_before_radiotherapy_ends() -> None:
     assessments = assess_series(
         [point(0, 1000.0), point(30, 1400.0)],
-        radiotherapy_end_date=BASE + timedelta(days=60),
+        radiotherapy_end_dates=[BASE + timedelta(days=60)],
     )
 
     # The studies precede the end of radiotherapy.
@@ -412,3 +412,97 @@ def test_days_since_baseline_is_reported() -> None:
 
 def test_an_empty_series_assesses_nothing() -> None:
     assert assess_series([]) == []
+
+
+# ── Multiple radiotherapy courses (re-irradiation) ───────────────────────────
+
+def test_a_study_is_judged_against_the_course_that_ended_before_it() -> None:
+    # Courses ending on day 0 and day 200. The day-30 study belongs to the first
+    # window; the day-210 study to the second.
+    first_course = BASE
+    second_course = BASE + timedelta(days=200)
+
+    assessments = assess_series(
+        [point(0, 1000.0), point(30, 1400.0), point(210, 2000.0)],
+        radiotherapy_end_dates=[first_course, second_course],
+    )
+
+    assert assessments[1].post_radiotherapy_window_from == first_course
+    assert assessments[2].post_radiotherapy_window_from == second_course
+
+    # The day-30 increase was withheld, then confirmed by the next scan — which
+    # progressed further — so it is promoted to an asserted progression. The
+    # confirming date is in the reason, because 180 days is a long interval for a
+    # reader to accept as confirmation.
+    assert assessments[1].category == "PD"
+    assert assessments[1].confirmed is True
+    assert second_course.isoformat() not in " ".join(assessments[1].reasons)
+    assert "2026-07-30" in " ".join(assessments[1].reasons)
+
+    # The last study has nothing after it, so its category stays withheld.
+    assert assessments[2].category == "not_evaluable"
+    assert assessments[2].provisional_category == "PD"
+
+
+def test_two_withheld_progressions_stay_withheld_without_a_later_scan() -> None:
+    assessments = assess_series(
+        [point(0, 1000.0), point(30, 1400.0)],
+        radiotherapy_end_dates=[BASE],
+    )
+
+    assert assessments[1].category == "not_evaluable"
+    assert assessments[1].provisional_category == "PD"
+    assert assessments[1].confirmed is None
+
+
+def test_a_course_in_the_future_does_not_open_a_window_over_earlier_studies() -> None:
+    # The only course ends well after both studies.
+    assessments = assess_series(
+        [point(0, 1000.0), point(30, 1400.0)],
+        radiotherapy_end_dates=[BASE + timedelta(days=300)],
+    )
+
+    assert assessments[1].within_post_radiotherapy_window is False
+    assert assessments[1].post_radiotherapy_window_from is None
+    # Outside any window, progression is asserted normally.
+    assert assessments[1].category == "PD"
+
+
+def test_a_study_between_courses_falls_outside_both_windows() -> None:
+    assessments = assess_series(
+        [point(0, 1000.0), point(150, 1400.0)],
+        radiotherapy_end_dates=[BASE, BASE + timedelta(days=300)],
+    )
+
+    # Day 150 is 150 days after the first course and before the second.
+    assert assessments[1].within_post_radiotherapy_window is False
+    assert assessments[1].category == "PD"
+
+
+def test_the_most_recent_applicable_course_wins() -> None:
+    # Two courses both within 12 weeks of the study; the later one applies.
+    early = BASE
+    late = BASE + timedelta(days=40)
+
+    assessments = assess_series(
+        [point(0, 1000.0), point(60, 1400.0)],
+        radiotherapy_end_dates=[early, late],
+    )
+
+    assert assessments[1].post_radiotherapy_window_from == late
+
+
+def test_the_window_reason_names_the_course_it_was_judged_against() -> None:
+    assessments = assess_series(
+        [point(0, 1000.0), point(30, 1400.0)],
+        radiotherapy_end_dates=[BASE],
+    )
+
+    assert f"end of radiotherapy on {BASE.isoformat()}" in " ".join(assessments[1].reasons)
+
+
+def test_no_courses_means_no_window() -> None:
+    assessments = assess_series([point(0, 1000.0), point(30, 1400.0)])
+
+    assert assessments[1].within_post_radiotherapy_window is False
+    assert assessments[1].category == "PD"

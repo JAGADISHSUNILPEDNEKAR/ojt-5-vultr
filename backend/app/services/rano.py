@@ -39,6 +39,7 @@ implemented here, and `criteria_version` says which rule set produced a result.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -104,6 +105,9 @@ class TimepointAssessment:
     percent_change_from_nadir: float | None = None
     days_since_baseline: int | None = None
     within_post_radiotherapy_window: bool = False
+    # Which radiotherapy course opened the window this study falls in, so the
+    # reader can see which course a withheld category was judged against.
+    post_radiotherapy_window_from: date | None = None
     measurement_source: str = "reader_entered"
     reasons: list[str] = field(default_factory=list)
     criteria_version: str = CRITERIA_VERSION
@@ -122,13 +126,18 @@ def _percent(current: float, reference: float) -> float | None:
 def assess_series(
     timepoints: list[TimepointInput],
     *,
-    radiotherapy_end_date: date | None = None,
+    radiotherapy_end_dates: Sequence[date] = (),
 ) -> list[TimepointAssessment]:
     """Assess every timepoint in a series, in study-date order.
 
     `timepoints` must already be the dated studies; an undated study has no
     verifiable place in a series and is excluded by the caller for the same
     reason the volume timeline excludes it.
+
+    `radiotherapy_end_dates` may hold several courses. Each study is judged
+    against the most recent course that ended **on or before** it: a study taken
+    before a re-irradiation course must not be judged against that later course,
+    and a single global date would do exactly that.
     """
     ordered = sorted(timepoints, key=lambda point: point.study_date)
     assessments: list[TimepointAssessment] = []
@@ -138,7 +147,8 @@ def assess_series(
     nadir: tuple[float, date] | None = None
 
     for point in ordered:
-        in_window = _within_post_radiotherapy_window(point.study_date, radiotherapy_end_date)
+        window_from = _applicable_radiotherapy_end(point.study_date, radiotherapy_end_dates)
+        in_window = window_from is not None
         assessment = TimepointAssessment(
             case_id=point.case_id,
             study_date=point.study_date,
@@ -146,6 +156,7 @@ def assess_series(
             category="not_evaluable",
             spd_mm2=point.spd_mm2,
             within_post_radiotherapy_window=in_window,
+            post_radiotherapy_window_from=window_from,
             measurement_source=point.measurement_source,
         )
 
@@ -182,11 +193,21 @@ def assess_series(
     return assessments
 
 
-def _within_post_radiotherapy_window(study: date, radiotherapy_end: date | None) -> bool:
-    if radiotherapy_end is None:
-        return False
-    elapsed = (study - radiotherapy_end).days
-    return 0 <= elapsed <= POST_RADIOTHERAPY_WINDOW_DAYS
+def _applicable_radiotherapy_end(
+    study: date, radiotherapy_end_dates: Sequence[date]
+) -> date | None:
+    """The course whose post-radiotherapy window this study falls in, if any.
+
+    Only courses that ended on or before the study count — a study cannot sit in
+    the window of a course that had not finished yet. Of those, the most recent
+    is the one that applies.
+    """
+    candidates = [
+        end
+        for end in radiotherapy_end_dates
+        if 0 <= (study - end).days <= POST_RADIOTHERAPY_WINDOW_DAYS
+    ]
+    return max(candidates) if candidates else None
 
 
 def _assess_baseline(assessment: TimepointAssessment, point: TimepointInput) -> None:
@@ -307,12 +328,13 @@ def _assess_followup(
             assessment.provisional_category = "PD"
             assessment.confirmation_required = True
             assessment.reasons.extend(progression_reasons)
+            course = assessment.post_radiotherapy_window_from
             assessment.reasons.append(
                 f"This study is within {POST_RADIOTHERAPY_WINDOW_DAYS // 7} weeks of the "
-                "end of radiotherapy, where pseudoprogression is common. RANO requires "
-                "two sequential scans at least 4 weeks apart, a new lesion clearly "
-                "outside the radiation field, or pathological confirmation before "
-                "progression may be called."
+                f"end of radiotherapy on {course.isoformat() if course else 'an unknown date'}, "
+                "where pseudoprogression is common. RANO requires two sequential scans at "
+                "least 4 weeks apart, a new lesion clearly outside the radiation field, or "
+                "pathological confirmation before progression may be called."
             )
             return
 
