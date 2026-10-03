@@ -52,6 +52,7 @@ from app.schemas.subjects import (
     TreatmentEventResponse,
 )
 from app.services import pathology, rano
+from app.services.activity import ActivityService, changed_field_names
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +108,7 @@ class SubjectService:
     def __init__(self, session: Session, *, owner_id: str | None = None) -> None:
         self.session = session
         self.owner_id = owner_id
+        self.activity = ActivityService(session, owner_id=owner_id)
 
     # ── Subjects ─────────────────────────────────────────────────────────────
 
@@ -122,6 +124,9 @@ class SubjectService:
         self.session.add(subject)
         self.session.flush()
         logger.info("subject_created", extra={"subject_id": subject.subject_id})
+        self.activity.record(
+            "subject.created", entity_type="subject", entity_id=subject.subject_id
+        )
         return subject
 
     def get_subject(self, subject_id: str) -> SubjectRecord:
@@ -156,13 +161,23 @@ class SubjectService:
         clear_radiotherapy_end_date: bool = False,
     ) -> SubjectRecord:
         subject = self.get_subject(subject_id)
+        changed: list[str] = []
         if label is not None:
             subject.label = label
+            changed.append("label")
         if clear_radiotherapy_end_date:
             subject.radiotherapy_end_date = None
+            changed.append("radiotherapy_end_date")
         elif radiotherapy_end_date is not None:
             subject.radiotherapy_end_date = radiotherapy_end_date
+            changed.append("radiotherapy_end_date")
         self.session.flush()
+        self.activity.record(
+            "subject.updated",
+            entity_type="subject",
+            entity_id=subject.subject_id,
+            changed_fields=changed,
+        )
         return subject
 
     def delete_subject(self, subject_id: str) -> None:
@@ -186,6 +201,7 @@ class SubjectService:
         self.session.delete(subject)
         self.session.flush()
         logger.info("subject_deleted", extra={"subject_id": subject_id})
+        self.activity.record("subject.deleted", entity_type="subject", entity_id=subject_id)
 
     def to_response(self, subject: SubjectRecord) -> SubjectResponse:
         cases = subject.cases
@@ -211,17 +227,22 @@ class SubjectService:
         detach: bool = False,
     ) -> CaseRecord:
         """Place a case in a subject's series. The caller owns the case lookup."""
+        assigned: list[str] = []
         if detach:
             case.subject_id = None
+            assigned.append("subject_id")
         elif subject_id is not None:
             # Validates ownership: a case cannot be attached to someone else's
             # subject, and attaching cannot reveal that one exists.
             self.get_subject(subject_id)
             case.subject_id = subject_id
+            assigned.append("subject_id")
 
         if study_date is not None:
             case.study_date = study_date
+            assigned.append("study_date")
         if timepoint_label is not None:
+            assigned.append("timepoint_label")
             stripped = timepoint_label.strip()
             case.timepoint_label = stripped or None
 
@@ -229,6 +250,12 @@ class SubjectService:
         logger.info(
             "case_timepoint_assigned",
             extra={"case_id": case.case_id, "subject_id": case.subject_id},
+        )
+        self.activity.record(
+            "case.timepoint_assigned",
+            entity_type="case",
+            entity_id=case.case_id,
+            changed_fields=assigned,
         )
         return case
 
@@ -427,6 +454,12 @@ class SubjectService:
         record.clinical_status = payload.clinical_status
         self.session.flush()
         logger.info("rano_assessment_saved", extra={"case_id": case.case_id})
+        self.activity.record(
+            "rano.recorded",
+            entity_type="case",
+            entity_id=case.case_id,
+            changed_fields=sorted(payload.model_dump().keys()),
+        )
         return record
 
     def rano_record_response(
@@ -517,6 +550,12 @@ class SubjectService:
             "treatment_event_added",
             extra={"subject_id": subject_id, "event_type": payload.event_type},
         )
+        self.activity.record(
+            "treatment.added",
+            entity_type="treatment_event",
+            entity_id=event.event_id,
+            detail=payload.event_type,
+        )
         return event
 
     def get_treatment_event(self, event_id: str) -> TreatmentEventRecord:
@@ -539,6 +578,12 @@ class SubjectService:
         event.end_date = payload.end_date
         event.label = payload.label
         self.session.flush()
+        self.activity.record(
+            "treatment.updated",
+            entity_type="treatment_event",
+            entity_id=event.event_id,
+            detail=payload.event_type,
+        )
         return event
 
     def delete_treatment_event(self, event_id: str) -> None:
@@ -546,6 +591,9 @@ class SubjectService:
         self.session.delete(event)
         self.session.flush()
         logger.info("treatment_event_deleted", extra={"event_id": event_id})
+        self.activity.record(
+            "treatment.deleted", entity_type="treatment_event", entity_id=event_id
+        )
 
     def treatment_events(self, subject_id: str) -> TreatmentEventListResponse:
         subject = self.get_subject(subject_id)
@@ -604,14 +652,25 @@ class SubjectService:
         """
         subject = self.get_subject(subject_id)
         record = subject.pathology
+        is_new = record is None
         if record is None:
             record = PathologyRecord(subject_id=subject.subject_id, user_id=self.owner_id)
             self.session.add(record)
 
-        for name, value in payload.model_dump().items():
+        # Field names only: the values stay in this one table rather than being
+        # copied into the activity log.
+        after = payload.model_dump()
+        before = None if is_new else {name: getattr(record, name) for name in after}
+        for name, value in after.items():
             setattr(record, name, value)
         self.session.flush()
         logger.info("pathology_recorded", extra={"subject_id": subject_id})
+        self.activity.record(
+            "pathology.recorded",
+            entity_type="subject",
+            entity_id=subject_id,
+            changed_fields=changed_field_names(before, after),
+        )
         return record
 
     def pathology_response(self, record: PathologyRecord) -> PathologyResponse:
@@ -640,6 +699,9 @@ class SubjectService:
         self.session.delete(subject.pathology)
         self.session.flush()
         logger.info("pathology_deleted", extra={"subject_id": subject_id})
+        self.activity.record(
+            "pathology.deleted", entity_type="subject", entity_id=subject_id
+        )
 
     def pathology_reconciliation(self, subject_id: str) -> PathologyReconciliationResponse:
         """Compare the recorded pathology with what the models predicted.

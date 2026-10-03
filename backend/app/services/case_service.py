@@ -28,6 +28,7 @@ from app.schemas.cases import (
     ModalityFileInfo,
     SpatialChecks,
 )
+from app.services.activity import ActivityService
 from app.storage.filesystem import CaseStorage
 from app.validation.nifti import (
     VolumeInfo,
@@ -78,6 +79,7 @@ class CaseService:
         self.owner_id = owner_id
         self.storage = CaseStorage(Path(settings.upload_dir))
         self.max_case_bytes = settings.max_upload_size_mb * 1024 * 1024
+        self.activity = ActivityService(session, owner_id=owner_id)
 
     def create_case(self) -> CaseRecord:
         now = datetime.now(timezone.utc)
@@ -96,6 +98,7 @@ class CaseService:
             "case_created",
             extra={"case_id": case.case_id, "validation_result": CaseStatus.CREATED.value},
         )
+        self.activity.record("case.created", entity_type="case", entity_id=case.case_id)
         return case
 
     def list_cases(self, *, limit: int = 25, offset: int = 0) -> list[CaseRecord]:
@@ -177,6 +180,14 @@ class CaseService:
                 "jobs_deleted": job_count,
                 "files_removed": removed,
             },
+        )
+        # Recorded after the rows are gone and deliberately not linked to them by
+        # a foreign key: who deleted a case has to outlive the case.
+        self.activity.record(
+            "case.deleted",
+            entity_type="case",
+            entity_id=case_id,
+            detail=f"{job_count} analyses removed",
         )
 
     def get_artifact_file(self, case_id: str, artifact: str) -> Path:
