@@ -9,6 +9,7 @@ import {
   type CaseTimepointUpdate,
   type HealthResponse,
   type JobStatusResponse,
+  type ActivityListResponse,
   type PathologyInput,
   type PathologyReconciliationResponse,
   type PathologyResponse,
@@ -605,6 +606,16 @@ export async function deletePathology(subjectId: string): Promise<void> {
   if (!response.ok) {
     await readError(response);
   }
+}
+
+export function fetchActivity(
+  limit = 50,
+  offset = 0,
+  entityId?: string,
+): Promise<ActivityListResponse> {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (entityId) query.set("entity_id", entityId);
+  return getJson<ActivityListResponse>(`/api/v1/activity?${query.toString()}`);
 }
 
 export function fetchJobs(limit = 20): Promise<JobStatusResponse[]> {

@@ -819,6 +819,34 @@ export interface SubjectRanoResponse {
   calculator_note: string;
 }
 
+// ─── Activity history ───────────────────────────────────────────────────────
+
+/**
+ * One recorded action. `changed_fields` names the fields a write touched and
+ * deliberately carries no values, so the feed is never a second copy of clinical
+ * data. `entity_id` may refer to something since deleted — that is the point.
+ */
+export interface ActivityEventResponse {
+  event_id: string;
+  /** Monotonic. A gap means a row was removed from an append-only table. */
+  sequence: number;
+  occurred_at: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  changed_fields: string[];
+  detail: string | null;
+}
+
+export interface ActivityListResponse {
+  events: ActivityEventResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+  /** Says what this is not: owner-scoped, no tamper detection. */
+  scope_note: string;
+}
+
 // ─── Pathology and molecular profile ────────────────────────────────────────
 
 /** A marker nobody looked at is distinct from one that came back negative. */
