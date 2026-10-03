@@ -9,6 +9,8 @@ acquisition date rather than by when the files arrived.
 
 from __future__ import annotations
 
+import json
+
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -801,3 +803,193 @@ def test_a_study_before_re_irradiation_is_not_judged_against_it(
     assessment = _rano(client, subject_id)["assessments"][1]
     assert assessment["within_post_radiotherapy_window"] is False
     assert assessment["category"] == "PD"
+
+
+# ── Pathology over the API ───────────────────────────────────────────────────
+
+def _save_pathology(client: TestClient, subject_id: str, **payload) -> dict:
+    response = client.put(f"/api/v1/subjects/{subject_id}/pathology", json=payload)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _pathology(client: TestClient, subject_id: str) -> dict:
+    response = client.get(f"/api/v1/subjects/{subject_id}/pathology")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_subject_with_no_pathology_says_the_premise_is_unchecked(client: TestClient) -> None:
+    subject_id = _subject(client)
+
+    body = _pathology(client, subject_id)
+
+    assert body["has_pathology"] is False
+    assert body["pathology"] is None
+    assert "unchecked" in " ".join(body["notes"])
+
+
+def test_pathology_round_trips(client: TestClient) -> None:
+    subject_id = _subject(client)
+
+    _save_pathology(
+        client,
+        subject_id,
+        diagnosis="Astrocytoma, IDH-mutant, CNS WHO grade 3",
+        tumour_family="adult_diffuse_glioma",
+        who_grade=3,
+        idh_status="mutant",
+        codeletion_1p19q="absent",
+        mgmt_promoter="methylated",
+        ki67_percent=12.5,
+        report_date="2026-02-20",
+    )
+
+    body = _pathology(client, subject_id)
+    record = body["pathology"]
+    assert record["who_grade"] == 3
+    assert record["idh_status"] == "mutant"
+    assert record["ki67_percent"] == 12.5
+    assert record["report_date"] == "2026-02-20"
+    assert body["has_pathology"] is True
+
+
+def test_saving_pathology_twice_replaces_it(client: TestClient) -> None:
+    subject_id = _subject(client)
+    _save_pathology(client, subject_id, who_grade=2, idh_status="mutant")
+
+    _save_pathology(client, subject_id, who_grade=4, idh_status="wildtype")
+
+    record = _pathology(client, subject_id)["pathology"]
+    assert record["who_grade"] == 4
+    assert record["idh_status"] == "wildtype"
+
+
+def test_a_diagnosis_line_is_capped_rather_than_accepting_a_pasted_report(
+    client: TestClient,
+) -> None:
+    subject_id = _subject(client)
+
+    response = client.put(
+        f"/api/v1/subjects/{subject_id}/pathology", json={"diagnosis": "x" * 400}
+    )
+
+    # A pathology report is highly identifying and this application has no PHI
+    # handling; the field is not a place to paste one.
+    assert response.status_code == 422
+
+
+def test_an_out_of_range_grade_is_rejected(client: TestClient) -> None:
+    subject_id = _subject(client)
+
+    assert (
+        client.put(f"/api/v1/subjects/{subject_id}/pathology", json={"who_grade": 5}).status_code
+        == 422
+    )
+    assert (
+        client.put(f"/api/v1/subjects/{subject_id}/pathology", json={"who_grade": 0}).status_code
+        == 422
+    )
+
+
+def test_an_unknown_marker_value_is_rejected(client: TestClient) -> None:
+    subject_id = _subject(client)
+
+    response = client.put(
+        f"/api/v1/subjects/{subject_id}/pathology", json={"idh_status": "probably"}
+    )
+
+    assert response.status_code == 422
+
+
+def test_pathology_reconciles_against_the_latest_graded_study(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    case_id = _analysed_case(client, tmp_path)
+    _assign(client, case_id, subject_id=subject_id, study_date="2026-01-01")
+    _save_pathology(client, subject_id, tumour_family="adult_diffuse_glioma", who_grade=4,
+                    idh_status="wildtype")
+
+    body = _pathology(client, subject_id)
+
+    assert body["cohort_premise"]["state"] == "holds"
+    # The mock backend registers no grade model, so there is nothing to compare
+    # the recorded grade against — and that is reported rather than guessed.
+    assert body["grade"]["agreement"] == "not_comparable"
+    assert body["compared_case_id"] is None
+
+
+def test_a_refuted_premise_is_reported_without_touching_the_grade(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    case_id = _analysed_case(client, tmp_path)
+    _assign(client, case_id, subject_id=subject_id, study_date="2026-01-01")
+
+    job_id = client.get("/api/v1/cases").json()["cases"][0]["latest_job_id"]
+    result_id = client.get(f"/api/v1/jobs/{job_id}").json()["result_id"]
+    before = client.get(f"/api/v1/results/{result_id}").json()
+
+    _save_pathology(client, subject_id, tumour_family="meningioma", who_grade=1)
+
+    body = _pathology(client, subject_id)
+    assert body["cohort_premise"]["state"] == "refuted"
+    assert any("never alters a model output" in note for note in body["notes"])
+
+    # The strongest form of "a comparison, not a correction": the stored result
+    # is byte-identical after a pathology that refutes its premise.
+    after = client.get(f"/api/v1/results/{result_id}").json()
+    assert json.dumps(after["who_grade"]) == json.dumps(before["who_grade"])
+    assert json.dumps(after["classification"]) == json.dumps(before["classification"])
+
+
+def test_an_incomplete_molecular_profile_is_called_incomplete(client: TestClient) -> None:
+    subject_id = _subject(client)
+    _save_pathology(client, subject_id, tumour_family="adult_diffuse_glioma", who_grade=4,
+                    idh_status="not_tested")
+
+    body = _pathology(client, subject_id)
+
+    assert body["missing_for_integrated_diagnosis"] == ["IDH1/2 mutation status"]
+    assert "molecularly defined" in " ".join(body["notes"])
+
+
+def test_pathology_can_be_deleted(client: TestClient) -> None:
+    subject_id = _subject(client)
+    _save_pathology(client, subject_id, who_grade=4)
+
+    assert client.delete(f"/api/v1/subjects/{subject_id}/pathology").status_code == 204
+
+    assert _pathology(client, subject_id)["has_pathology"] is False
+
+
+def test_deleting_pathology_twice_is_not_an_error(client: TestClient) -> None:
+    subject_id = _subject(client)
+
+    assert client.delete(f"/api/v1/subjects/{subject_id}/pathology").status_code == 204
+
+
+def test_pathology_is_owner_scoped(client: TestClient, app) -> None:
+    subject_id = _subject(client)
+    _save_pathology(client, subject_id, who_grade=4)
+
+    attacker = TestClient(app)
+    authenticate(attacker, email="pathology-thief@example.com")
+
+    assert attacker.get(f"/api/v1/subjects/{subject_id}/pathology").status_code == 404
+    assert (
+        attacker.put(f"/api/v1/subjects/{subject_id}/pathology", json={"who_grade": 2}).status_code
+        == 404
+    )
+    assert attacker.delete(f"/api/v1/subjects/{subject_id}/pathology").status_code == 404
+    assert _pathology(client, subject_id)["pathology"]["who_grade"] == 4
+
+
+def test_deleting_a_subject_takes_its_pathology(client: TestClient) -> None:
+    subject_id = _subject(client)
+    _save_pathology(client, subject_id, who_grade=4)
+
+    assert client.delete(f"/api/v1/subjects/{subject_id}").status_code == 204
+
+    assert client.get(f"/api/v1/subjects/{subject_id}/pathology").status_code == 404

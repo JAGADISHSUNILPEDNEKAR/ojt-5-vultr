@@ -27,12 +27,16 @@ from app.core.errors import AppError
 from app.db.models import (
     CaseRecord,
     JobRecord,
+    PathologyRecord,
     RanoAssessmentRecord,
     ResultRecord,
     SubjectRecord,
     TreatmentEventRecord,
 )
 from app.schemas.subjects import (
+    PathologyInput,
+    PathologyReconciliationResponse,
+    PathologyResponse,
     RanoAssessmentInput,
     RanoAssessmentRecordResponse,
     RanoTimepointAssessment,
@@ -47,7 +51,7 @@ from app.schemas.subjects import (
     TreatmentEventListResponse,
     TreatmentEventResponse,
 )
-from app.services import rano
+from app.services import pathology, rano
 
 logger = logging.getLogger(__name__)
 
@@ -589,3 +593,114 @@ class SubjectService:
         if subject.radiotherapy_end_date is not None:
             return [subject.radiotherapy_end_date], "subject_field"
         return [], "none"
+
+    # ── Pathology ────────────────────────────────────────────────────────────
+
+    def upsert_pathology(self, subject_id: str, payload: PathologyInput) -> PathologyRecord:
+        """Store or replace the recorded pathology for a subject.
+
+        One record per subject, because pathology describes the tumour rather
+        than one study. Nothing stored here alters any model output.
+        """
+        subject = self.get_subject(subject_id)
+        record = subject.pathology
+        if record is None:
+            record = PathologyRecord(subject_id=subject.subject_id, user_id=self.owner_id)
+            self.session.add(record)
+
+        for name, value in payload.model_dump().items():
+            setattr(record, name, value)
+        self.session.flush()
+        logger.info("pathology_recorded", extra={"subject_id": subject_id})
+        return record
+
+    def pathology_response(self, record: PathologyRecord) -> PathologyResponse:
+        return PathologyResponse(
+            subject_id=record.subject_id,
+            diagnosis=record.diagnosis,
+            tumour_family=record.tumour_family,
+            who_grade=record.who_grade,
+            idh_status=record.idh_status,
+            codeletion_1p19q=record.codeletion_1p19q,
+            mgmt_promoter=record.mgmt_promoter,
+            atrx_status=record.atrx_status,
+            tert_promoter=record.tert_promoter,
+            egfr_amplification=record.egfr_amplification,
+            cdkn2a_b_deletion=record.cdkn2a_b_deletion,
+            h3k27m=record.h3k27m,
+            ki67_percent=record.ki67_percent,
+            report_date=record.report_date,
+            updated_at=record.updated_at,
+        )
+
+    def delete_pathology(self, subject_id: str) -> None:
+        subject = self.get_subject(subject_id)
+        if subject.pathology is None:
+            return
+        self.session.delete(subject.pathology)
+        self.session.flush()
+        logger.info("pathology_deleted", extra={"subject_id": subject_id})
+
+    def pathology_reconciliation(self, subject_id: str) -> PathologyReconciliationResponse:
+        """Compare the recorded pathology with what the models predicted.
+
+        The grade compared is the one from the subject's **most recent dated
+        study with a completed grade**. A pathology result describes the tumour,
+        so comparing it with the latest available prediction is the comparison a
+        reader wants; the study it came from is named in the response so the
+        choice is visible rather than implicit.
+        """
+        subject = self.get_subject(subject_id)
+        record = subject.pathology
+
+        compared_case_id: str | None = None
+        compared_date: date | None = None
+        grade_group: str | None = None
+
+        dated = sorted(
+            (case for case in subject.cases if case.study_date is not None),
+            key=lambda case: case.study_date,
+            reverse=True,
+        )
+        for case in dated:
+            _, result = self._latest_completed(case)
+            group = self._grade_group(result)
+            if group is not None:
+                compared_case_id = case.case_id
+                compared_date = case.study_date
+                grade_group = group
+                break
+
+        reconciled = pathology.reconcile(
+            record=(self.pathology_response(record).model_dump() if record else None),
+            model_grade_group=grade_group,
+        )
+
+        return PathologyReconciliationResponse(
+            has_pathology=reconciled.has_pathology,
+            pathology=self.pathology_response(record) if record else None,
+            grade=(
+                reconciled.grade.__dict__ if reconciled.grade else None  # type: ignore[arg-type]
+            ),
+            cohort_premise=(
+                reconciled.cohort_premise.__dict__ if reconciled.cohort_premise else None  # type: ignore[arg-type]
+            ),
+            missing_for_integrated_diagnosis=reconciled.missing_for_integrated_diagnosis,
+            notes=reconciled.notes,
+            compared_case_id=compared_case_id,
+            compared_study_date=compared_date,
+        )
+
+    def _grade_group(self, result: ResultRecord | None) -> str | None:
+        """The grade group a stored result recorded, if it completed."""
+        if result is None or not result.metadata_json:
+            return None
+        try:
+            metadata = json.loads(result.metadata_json)
+        except ValueError:
+            return None
+        block = metadata.get("who_grade")
+        if not isinstance(block, dict) or block.get("status") != "completed":
+            return None
+        group = block.get("grade_group")
+        return group if group in {"4", "2-3"} else None

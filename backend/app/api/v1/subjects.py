@@ -3,6 +3,9 @@ from fastapi import APIRouter, Depends, Response
 from app.api.deps import get_subject_service
 from app.auth.dependencies import get_current_user
 from app.schemas.subjects import (
+    PathologyInput,
+    PathologyReconciliationResponse,
+    PathologyResponse,
     SubjectCreate,
     SubjectListResponse,
     SubjectRanoResponse,
@@ -160,4 +163,44 @@ def delete_treatment_event(
 ) -> Response:
     """Delete a treatment event. Never touches imaging or an assessment."""
     service.delete_treatment_event(event_id)
+    return Response(status_code=204)
+
+
+@router.get("/{subject_id}/pathology", response_model=PathologyReconciliationResponse)
+def get_pathology(
+    subject_id: str,
+    service: SubjectService = Depends(get_subject_service),
+) -> PathologyReconciliationResponse:
+    """The recorded pathology, reconciled against what the models predicted.
+
+    A comparison, never a correction: no model output is altered by anything
+    recorded here. The grade compared is the one from the subject's most recent
+    dated study with a completed grade, and that study is named in the response.
+    """
+    return service.pathology_reconciliation(subject_id)
+
+
+@router.put("/{subject_id}/pathology", response_model=PathologyResponse)
+def save_pathology(
+    subject_id: str,
+    payload: PathologyInput,
+    service: SubjectService = Depends(get_subject_service),
+) -> PathologyResponse:
+    """Record the confirmed pathology and molecular profile.
+
+    Entered, never predicted — no model in this application produces a molecular
+    marker. Recording the tumour family makes the grade model's cohort premise
+    checkable, and recording IDH status is what WHO CNS 2021 grading of diffuse
+    glioma turns on.
+    """
+    return service.pathology_response(service.upsert_pathology(subject_id, payload))
+
+
+@router.delete("/{subject_id}/pathology", status_code=204)
+def delete_pathology(
+    subject_id: str,
+    service: SubjectService = Depends(get_subject_service),
+) -> Response:
+    """Remove the recorded pathology. Never touches imaging or a prediction."""
+    service.delete_pathology(subject_id)
     return Response(status_code=204)
