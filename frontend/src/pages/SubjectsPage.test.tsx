@@ -24,20 +24,28 @@ vi.mock("../lib/api", () => ({
   addTreatmentEvent: vi.fn(),
   updateTreatmentEvent: vi.fn(),
   deleteTreatmentEvent: vi.fn(),
+  fetchPathology: vi.fn(),
+  savePathology: vi.fn(),
+  deletePathology: vi.fn(),
 }));
 
 import { SubjectsPage } from "./SubjectsPage";
 import {
   createSubject,
   deleteSubject,
+  fetchPathology,
   fetchSubjectRano,
   fetchSubjectTimeline,
   fetchSubjects,
   fetchTreatmentEvents,
-  updateSubject,
 } from "../lib/api";
 import { ApiError } from "../types/api";
-import { growingTimeline, ranoSeries, subject } from "../test/timelineFixtures";
+import {
+  growingTimeline,
+  pathologyAbsent,
+  ranoSeries,
+  subject,
+} from "../test/timelineFixtures";
 
 function renderList() {
   return render(
@@ -138,6 +146,7 @@ describe("SubjectsPage — timeline", () => {
       radiotherapy_end_dates: [],
       radiotherapy_window_source: "none",
     });
+    vi.mocked(fetchPathology).mockResolvedValue(pathologyAbsent());
   });
 
   it("renders the subject's timeline", async () => {

@@ -14,7 +14,9 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   createSubject,
   deleteSubject,
+  deletePathology,
   deleteTreatmentEvent,
+  fetchPathology,
   fetchSubjectRano,
   fetchSubjectTimeline,
   fetchSubjects,
@@ -25,6 +27,7 @@ import {
   type SubjectRanoResponse,
   type SubjectResponse,
   type SubjectTimelineResponse,
+  type PathologyReconciliationResponse,
   type TreatmentEventListResponse,
   type TreatmentEventResponse,
 } from "../types/api";
@@ -33,6 +36,8 @@ import { RanoPanel } from "../components/longitudinal/RanoPanel";
 import { RanoDialog } from "../components/longitudinal/RanoDialog";
 import { TreatmentTimeline } from "../components/longitudinal/TreatmentTimeline";
 import { TreatmentEventDialog } from "../components/longitudinal/TreatmentEventDialog";
+import { PathologyPanel } from "../components/longitudinal/PathologyPanel";
+import { PathologyDialog } from "../components/longitudinal/PathologyDialog";
 
 export function SubjectsPage() {
   const { subjectId } = useParams<{ subjectId: string }>();
@@ -215,6 +220,8 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
   const [timeline, setTimeline] = useState<SubjectTimelineResponse | null>(null);
   const [rano, setRano] = useState<SubjectRanoResponse | null>(null);
   const [treatment, setTreatment] = useState<TreatmentEventListResponse | null>(null);
+  const [pathology, setPathology] = useState<PathologyReconciliationResponse | null>(null);
+  const [pathologyDialogOpen, setPathologyDialogOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -225,14 +232,16 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
 
   const load = useCallback(async () => {
     try {
-      const [timelineBody, ranoBody, treatmentBody] = await Promise.all([
+      const [timelineBody, ranoBody, treatmentBody, pathologyBody] = await Promise.all([
         fetchSubjectTimeline(subjectId),
         fetchSubjectRano(subjectId),
         fetchTreatmentEvents(subjectId),
+        fetchPathology(subjectId),
       ]);
       setTimeline(timelineBody);
       setRano(ranoBody);
       setTreatment(treatmentBody);
+      setPathology(pathologyBody);
       setError(null);
     } catch (err) {
       setError(
@@ -375,6 +384,25 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
 
       <TimelinePanel timeline={timeline} subjectId={subjectId} />
 
+      {pathology && (
+        <PathologyPanel
+          pathology={pathology}
+          onEdit={() => setPathologyDialogOpen(true)}
+          onDelete={() => {
+            void (async () => {
+              try {
+                await deletePathology(subjectId);
+                await load();
+              } catch (err) {
+                setError(
+                  err instanceof ApiError ? err.message : "Could not remove the pathology.",
+                );
+              }
+            })();
+          }}
+        />
+      )}
+
       {rano && <RanoPanel rano={rano} onEdit={setEditingCaseId} />}
 
       {editingCaseId && (
@@ -384,6 +412,18 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
           onCancel={() => setEditingCaseId(null)}
           onSaved={() => {
             setEditingCaseId(null);
+            void load();
+          }}
+        />
+      )}
+
+      {pathologyDialogOpen && (
+        <PathologyDialog
+          subjectId={subjectId}
+          existing={pathology?.pathology ?? null}
+          onCancel={() => setPathologyDialogOpen(false)}
+          onSaved={() => {
+            setPathologyDialogOpen(false);
             void load();
           }}
         />
