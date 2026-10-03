@@ -43,6 +43,9 @@ class SubjectRecord(Base):
     treatment_events: Mapped[list[TreatmentEventRecord]] = relationship(
         back_populates="subject", cascade="all, delete-orphan"
     )
+    pathology: Mapped[PathologyRecord | None] = relationship(
+        back_populates="subject", uselist=False, cascade="all, delete-orphan"
+    )
 
 
 class CaseRecord(Base):
@@ -89,6 +92,62 @@ class CaseRecord(Base):
     jobs: Mapped[list[JobRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
+
+
+class PathologyRecord(Base):
+    """The confirmed pathology and molecular profile a reader recorded.
+
+    One per subject, because pathology describes the tumour rather than one
+    study. Every field is **entered**, never predicted: no model in this
+    application produces a molecular marker, and nothing here is derived from
+    imaging.
+
+    Recording it does two things no imaging model can. WHO CNS 2021 grading of
+    diffuse glioma is *molecularly defined*, so IDH status is what makes the
+    grade model's cohort premise checkable rather than assumed. And it is the
+    only route by which this project accumulates real outcome labels for its own
+    models.
+
+    Nothing recorded here alters a model output. Reconciliation is a comparison
+    that is displayed, not a correction that is applied.
+    """
+
+    __tablename__ = "pathology_records"
+
+    pathology_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    subject_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("subjects.subject_id"), nullable=False, unique=True, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    # A diagnosis line, not a pasted report. Capped deliberately short.
+    diagnosis: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    # Structured so the grade model's cohort premise can be checked without
+    # parsing the free-text diagnosis.
+    tumour_family: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    # 1-4 as the pathologist assigned it, or None when not graded.
+    who_grade: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Molecular markers. Each carries "not_tested" and "unknown" distinctly:
+    # a marker nobody looked at is not a marker that came back negative.
+    idh_status: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    codeletion_1p19q: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    mgmt_promoter: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    atrx_status: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    tert_promoter: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    egfr_amplification: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    cdkn2a_b_deletion: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    h3k27m: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    ki67_percent: Mapped[float | None] = mapped_column(Float, nullable=True)
+    report_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    subject: Mapped[SubjectRecord] = relationship(back_populates="pathology")
 
 
 class TreatmentEventRecord(Base):
