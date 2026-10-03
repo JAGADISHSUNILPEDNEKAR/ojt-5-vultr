@@ -280,3 +280,95 @@ class TreatmentEventListResponse(BaseModel):
     # "treatment_events", "subject_field" or "none" — which source supplied the
     # dates above, so a reader can tell a legacy single date from real courses.
     radiotherapy_window_source: Literal["treatment_events", "subject_field", "none"]
+
+
+# ─── Pathology and molecular profile ─────────────────────────────────────────
+
+# A marker nobody looked at is distinct from one that came back negative, so
+# "not_tested" and "unknown" are both offered and neither is a result.
+MarkerPresence = Literal["present", "absent", "not_tested", "unknown"]
+IdhStatus = Literal["mutant", "wildtype", "not_tested", "unknown"]
+MethylationStatus = Literal["methylated", "unmethylated", "not_tested", "unknown"]
+RetentionStatus = Literal["retained", "loss", "not_tested", "unknown"]
+MutationStatus = Literal["mutant", "wildtype", "not_tested", "unknown"]
+
+TumourFamily = Literal[
+    "adult_diffuse_glioma",
+    "other_glioma",
+    "meningioma",
+    "pituitary",
+    "metastasis",
+    "other",
+    "unknown",
+]
+
+DIAGNOSIS_MAX_LENGTH = 160
+
+
+class PathologyInput(BaseModel):
+    """A recorded pathology result. Entered, never predicted.
+
+    `diagnosis` is a diagnosis *line*, capped short on purpose: a pathology
+    report is highly identifying and this application has no PHI handling, so the
+    field is not a place to paste one.
+    """
+
+    diagnosis: str | None = Field(default=None, max_length=DIAGNOSIS_MAX_LENGTH)
+    # Structured so the grade model's cohort premise can be checked without
+    # parsing free text.
+    tumour_family: TumourFamily = "unknown"
+    who_grade: int | None = Field(default=None, ge=1, le=4)
+    idh_status: IdhStatus = "unknown"
+    codeletion_1p19q: MarkerPresence = "unknown"
+    mgmt_promoter: MethylationStatus = "unknown"
+    atrx_status: RetentionStatus = "unknown"
+    tert_promoter: MutationStatus = "unknown"
+    egfr_amplification: MarkerPresence = "unknown"
+    cdkn2a_b_deletion: MarkerPresence = "unknown"
+    h3k27m: MutationStatus = "unknown"
+    ki67_percent: float | None = Field(default=None, ge=0, le=100)
+    report_date: date | None = None
+
+    @field_validator("diagnosis")
+    @classmethod
+    def _strip_diagnosis(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class PathologyResponse(PathologyInput):
+    subject_id: str
+    updated_at: datetime
+
+
+class GradeReconciliationResponse(BaseModel):
+    agreement: Literal["agrees", "disagrees", "out_of_model_range", "not_comparable"]
+    pathology_grade: int | None = None
+    model_grade_group: str | None = None
+    model_overcalled: bool | None = None
+    detail: str
+
+
+class CohortPremiseCheckResponse(BaseModel):
+    state: Literal["holds", "refuted", "unknown"]
+    recorded_family: TumourFamily = "unknown"
+    detail: str
+
+
+class PathologyReconciliationResponse(BaseModel):
+    """What a recorded pathology result lets this application say.
+
+    A comparison, never a correction: no model output is altered by anything
+    here, and the notes say so on every response.
+    """
+
+    has_pathology: bool
+    pathology: PathologyResponse | None = None
+    grade: GradeReconciliationResponse | None = None
+    cohort_premise: CohortPremiseCheckResponse | None = None
+    missing_for_integrated_diagnosis: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    # The study whose grade was compared, so a reader knows which one it was.
+    compared_case_id: str | None = None
+    compared_study_date: date | None = None
