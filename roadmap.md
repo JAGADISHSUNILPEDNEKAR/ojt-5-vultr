@@ -102,8 +102,8 @@ In order. Each step is useless without the one before it.
 
 | Item | Note |
 |---|---|
-| **Pathology and molecular record** — IDH, 1p/19q, MGMT, ATRX/TERT, H3K27M, Ki-67, integrated WHO CNS 2021 diagnosis | WHO CNS 2021 grading is *molecularly defined*; the grade ensemble is image-only and takes no covariates. Entered by the user, never predicted |
-| **Model-vs-pathology reconciliation row** | "model: grade 4 · pathology: IDH-mutant astrocytoma, grade 3". Secondary payoff: real outcome labels accumulating for this project's own evaluation |
+| **Pathology and molecular record** ✅ **done** — IDH, 1p/19q, MGMT, ATRX/TERT, EGFR, CDKN2A/B, H3K27M, Ki-67 | WHO CNS 2021 grading is *molecularly defined*; the grade ensemble is image-only and takes no covariates. Entered by the user, never predicted |
+| **Model-vs-pathology reconciliation** ✅ **done** | Compared against the model's *group*, plus a cohort-premise check the grade model could never make for itself. A comparison, never a correction |
 | **Extent of resection** — pre/post volumes, EOR % | Prognostic, and pure arithmetic once timepoints exist |
 | **Manual contour correction**, versioned, with an `edited` provenance state | A radiologist will not sign off on a contour they cannot edit |
 | **Viewer measurement tools** — caliper, ROI with mean±SD, key-image capture | Plus window/level presets per sequence, numeric W/L readout, voxel intensity under the cursor |
@@ -170,3 +170,6 @@ must land before any departmental use.
 | P1-3 Prior/current side-by-side viewer | **done** — linked panes with grid-aware slice linking; see `frontend/src/lib/comparison.ts` |
 | P1-4 RANO calculator | **done** — RANO 2010 HGG; see [docs/rano_response_assessment.md](docs/rano_response_assessment.md) |
 | P1-5 Treatment timeline | **done** — merged treatment/imaging chronology; multi-course radiotherapy now drives the RANO window per study |
+| P2 Pathology + molecular record | **done** |
+| P2 Model-vs-pathology reconciliation | **done** — includes the cohort-premise check |
+| P2 (remaining) | extent of resection · contour correction · viewer measurement tools · audit trail + roles · tumor board packet |

@@ -66,6 +66,7 @@ Upload UX needs per-file progress, so these case endpoints are **additive**
 Subjects and longitudinal comparison:
 
 - `GET    /api/v1/subjects/{id}/rano` — response assessment over the series
+- `GET/PUT/DELETE /api/v1/subjects/{id}/pathology` — recorded pathology, reconciled
 - `GET/POST /api/v1/subjects/{id}/treatment` — treatment events on the chronology
 - `PUT/DELETE /api/v1/subjects/treatment/{event_id}` — edit or remove one event
 - `PUT    /api/v1/cases/{case_id}/rano` / `GET` — the reader's entered criteria
@@ -694,5 +695,57 @@ registration is applied to either study, which the page says in as many words.
 A study that fails to load reports on its own side and leaves the other pane
 working; a study with no segmentation shows its MRI rather than erroring, since a
 missing overlay is not a failure of the comparison.
+
+## Recorded pathology checks a premise the models could not
+
+The grade ensemble has **no tumour-type gate**: it grades any segmented study, so
+every grade it has ever reported rested on a premise — that the study is an adult
+diffuse glioma — which this application could not check. `ARCHITECTURE.md` already
+said the cohort scope was stated unconditionally for exactly that reason.
+
+A recorded pathology checks it, and can refute it. `PathologyRecord` holds one
+record per subject (pathology describes the tumour, not one study) with a
+structured `tumour_family`, the pathologist's WHO grade, and the molecular markers
+WHO CNS 2021 turns on: IDH, 1p/19q, MGMT, ATRX, TERT, EGFR amplification,
+CDKN2A/B, H3 K27M and Ki-67. Every field is **entered** — no model in this
+application produces a molecular marker, and nothing here derives from imaging.
+
+`app/services/pathology.py` is a pure module making three statements imaging
+alone cannot:
+
+1. **Whether the cohort premise holds.** `holds`, `refuted` or `unknown`. A
+   refuted premise says so plainly and notes that the derived benign/malignant
+   statement rests on the same premise and fails with it. Confirming the cohort
+   does **not** improve the model's own limits, and the text says so — specificity
+   on the grade 2-3 group is still 0.474.
+2. **Whether the grade matched.** Compared against the model's *group*, never a
+   single number, because the model cannot separate grade 2 from grade 3: both
+   grade 2 and grade 3 agree with `"2-3"`. A WHO grade 1 tumour is reported as
+   `out_of_model_range` rather than as a disagreement, since grade 1 is outside
+   what the model can express. Disagreement names the direction and states that
+   the pathology is the reference standard.
+3. **Whether the diagnosis is complete.** WHO CNS 2021 grading of diffuse glioma
+   is molecularly defined, so without IDH status a diffuse-glioma grade is not a
+   WHO CNS 2021 integrated diagnosis, whoever assigned it. 1p/19q becomes required
+   only once IDH is mutant, and these markers are not demanded of a non-glioma,
+   where they are not what the classification turns on.
+
+**A comparison, never a correction.** No model output is altered by anything
+recorded here, every reconciliation response says so, and a test asserts the
+strongest form of it: the stored result is **byte-identical** after a pathology
+that refutes its premise.
+
+**Every marker distinguishes "not tested" from "not recorded."** A marker nobody
+looked at is not a marker that came back negative, and collapsing the two would
+let an untested gene read as a wildtype result.
+
+The `diagnosis` field is a diagnosis *line*, capped at 160 characters, and the
+form says not to paste a report or enter identifiers — a pathology report is
+highly identifying and this application has no PHI handling, no de-identification
+and no audit trail.
+
+Secondary payoff worth naming: this is the only route by which the project
+accumulates **real outcome labels** for its own models. Agreement on one subject
+is not evidence of accuracy, and the panel says that too.
 
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).
