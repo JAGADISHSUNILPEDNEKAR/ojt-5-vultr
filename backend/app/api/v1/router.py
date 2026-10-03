@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.api.v1.activity import router as activity_router
 from app.api.v1.cases import router as cases_router
 from app.api.v1.health import router as health_router
 from app.api.v1.jobs import router as jobs_router
@@ -18,6 +19,7 @@ api_router.include_router(predict_router)
 api_router.include_router(jobs_router)
 api_router.include_router(results_router)
 api_router.include_router(subjects_router)
+api_router.include_router(activity_router)
 api_router.include_router(upload_router)
 api_router.include_router(voice_router)
 
