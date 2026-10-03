@@ -7,6 +7,8 @@
  */
 
 import type {
+  PathologyReconciliationResponse,
+  PathologyResponse,
   RanoTimepointAssessment,
   SubjectRanoResponse,
   SubjectResponse,
@@ -229,4 +231,108 @@ export function withheldProgressionSeries(): SubjectRanoResponse {
       }),
     ],
   });
+}
+
+
+// ─── Pathology ───────────────────────────────────────────────────────────────
+
+export function pathologyRecord(
+  overrides: Partial<PathologyResponse> = {},
+): PathologyResponse {
+  return {
+    subject_id: "subject-1",
+    diagnosis: "Astrocytoma, IDH-mutant, CNS WHO grade 3",
+    tumour_family: "adult_diffuse_glioma",
+    who_grade: 3,
+    idh_status: "mutant",
+    codeletion_1p19q: "absent",
+    mgmt_promoter: "methylated",
+    atrx_status: "loss",
+    tert_promoter: "wildtype",
+    egfr_amplification: "not_tested",
+    cdkn2a_b_deletion: "absent",
+    h3k27m: "unknown",
+    ki67_percent: 12.5,
+    report_date: "2026-02-20",
+    updated_at: "2026-02-21T00:00:00Z",
+    ...overrides,
+  };
+}
+
+export const NEVER_ALTERS_NOTE =
+  "Pathology recorded here never alters a model output. This is a comparison, " +
+  "displayed for the reader; no prediction is rewritten by it.";
+
+/** Premise holds, and the model overcalled the grade. */
+export function pathologyDisagreeing(
+  overrides: Partial<PathologyReconciliationResponse> = {},
+): PathologyReconciliationResponse {
+  return {
+    has_pathology: true,
+    pathology: pathologyRecord(),
+    grade: {
+      agreement: "disagrees",
+      pathology_grade: 3,
+      model_grade_group: "4",
+      model_overcalled: true,
+      detail:
+        "The pathologist assigned grade 3 and the model predicted group 4, so the " +
+        "model named a higher grade than the pathologist did. The pathology is the " +
+        "reference standard here; the model's output is left unchanged.",
+    },
+    cohort_premise: {
+      state: "holds",
+      recorded_family: "adult_diffuse_glioma",
+      detail:
+        "The recorded pathology is an adult diffuse glioma, which is the cohort the " +
+        "grade model was developed and evaluated on.",
+    },
+    missing_for_integrated_diagnosis: [],
+    notes: [NEVER_ALTERS_NOTE],
+    compared_case_id: "case-followup",
+    compared_study_date: "2026-02-09",
+    ...overrides,
+  };
+}
+
+/** Premise refuted: the recorded pathology is not a diffuse glioma. */
+export function pathologyRefuted(): PathologyReconciliationResponse {
+  return pathologyDisagreeing({
+    pathology: pathologyRecord({ tumour_family: "meningioma", who_grade: 1 }),
+    grade: {
+      agreement: "out_of_model_range",
+      pathology_grade: 1,
+      model_grade_group: "2-3",
+      model_overcalled: null,
+      detail:
+        "The pathologist assigned grade 1. The grade model distinguishes only grade " +
+        "4 from grade 2-3 within adult diffuse glioma, so this grade is outside the " +
+        "range it can express and the two are not comparable.",
+    },
+    cohort_premise: {
+      state: "refuted",
+      recorded_family: "meningioma",
+      detail:
+        "The recorded pathology is meningioma, which is not an adult diffuse " +
+        "glioma. The derived benign/malignant statement rests on the same premise " +
+        "and fails with it.",
+    },
+  });
+}
+
+export function pathologyAbsent(): PathologyReconciliationResponse {
+  return {
+    has_pathology: false,
+    pathology: null,
+    grade: null,
+    cohort_premise: null,
+    missing_for_integrated_diagnosis: [],
+    notes: [
+      "No pathology has been recorded for this subject. The grade model's premise " +
+        "that this is an adult diffuse glioma is therefore unchecked, and no " +
+        "molecular information is available.",
+    ],
+    compared_case_id: null,
+    compared_study_date: null,
+  };
 }

@@ -819,6 +819,71 @@ export interface SubjectRanoResponse {
   calculator_note: string;
 }
 
+// ─── Pathology and molecular profile ────────────────────────────────────────
+
+/** A marker nobody looked at is distinct from one that came back negative. */
+export type MarkerPresence = "present" | "absent" | "not_tested" | "unknown";
+export type IdhStatus = "mutant" | "wildtype" | "not_tested" | "unknown";
+export type MethylationStatus = "methylated" | "unmethylated" | "not_tested" | "unknown";
+export type RetentionStatus = "retained" | "loss" | "not_tested" | "unknown";
+export type MutationStatus = "mutant" | "wildtype" | "not_tested" | "unknown";
+
+export type TumourFamily =
+  | "adult_diffuse_glioma"
+  | "other_glioma"
+  | "meningioma"
+  | "pituitary"
+  | "metastasis"
+  | "other"
+  | "unknown";
+
+export interface PathologyInput {
+  diagnosis: string | null;
+  tumour_family: TumourFamily;
+  who_grade: number | null;
+  idh_status: IdhStatus;
+  codeletion_1p19q: MarkerPresence;
+  mgmt_promoter: MethylationStatus;
+  atrx_status: RetentionStatus;
+  tert_promoter: MutationStatus;
+  egfr_amplification: MarkerPresence;
+  cdkn2a_b_deletion: MarkerPresence;
+  h3k27m: MutationStatus;
+  ki67_percent: number | null;
+  report_date: string | null;
+}
+
+export interface PathologyResponse extends PathologyInput {
+  subject_id: string;
+  updated_at: string;
+}
+
+export interface GradeReconciliationResponse {
+  agreement: "agrees" | "disagrees" | "out_of_model_range" | "not_comparable";
+  pathology_grade: number | null;
+  model_grade_group: string | null;
+  model_overcalled: boolean | null;
+  detail: string;
+}
+
+export interface CohortPremiseCheckResponse {
+  state: "holds" | "refuted" | "unknown";
+  recorded_family: TumourFamily;
+  detail: string;
+}
+
+/** A comparison, never a correction. No model output is altered by any of this. */
+export interface PathologyReconciliationResponse {
+  has_pathology: boolean;
+  pathology: PathologyResponse | null;
+  grade: GradeReconciliationResponse | null;
+  cohort_premise: CohortPremiseCheckResponse | null;
+  missing_for_integrated_diagnosis: string[];
+  notes: string[];
+  compared_case_id: string | null;
+  compared_study_date: string | null;
+}
+
 // ─── Treatment events ───────────────────────────────────────────────────────
 
 export type TreatmentEventType =

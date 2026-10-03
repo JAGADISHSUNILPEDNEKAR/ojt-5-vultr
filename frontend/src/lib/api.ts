@@ -9,6 +9,9 @@ import {
   type CaseTimepointUpdate,
   type HealthResponse,
   type JobStatusResponse,
+  type PathologyInput,
+  type PathologyReconciliationResponse,
+  type PathologyResponse,
   type RanoAssessmentInput,
   type RanoAssessmentRecordResponse,
   type SubjectListResponse,
@@ -564,6 +567,39 @@ export function updateTreatmentEvent(
 export async function deleteTreatmentEvent(eventId: string): Promise<void> {
   const response = await apiFetch(
     `/api/v1/subjects/treatment/${encodeURIComponent(eventId)}`,
+    { method: "DELETE" },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+}
+
+export function fetchPathology(
+  subjectId: string,
+): Promise<PathologyReconciliationResponse> {
+  return getJson<PathologyReconciliationResponse>(
+    `/api/v1/subjects/${encodeURIComponent(subjectId)}/pathology`,
+  );
+}
+
+/** Record the confirmed pathology. Entered, never predicted; alters no output. */
+export function savePathology(
+  subjectId: string,
+  input: PathologyInput,
+): Promise<PathologyResponse> {
+  return sendJson<PathologyResponse>(
+    `/api/v1/subjects/${encodeURIComponent(subjectId)}/pathology`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function deletePathology(subjectId: string): Promise<void> {
+  const response = await apiFetch(
+    `/api/v1/subjects/${encodeURIComponent(subjectId)}/pathology`,
     { method: "DELETE" },
   );
   if (!response.ok) {
