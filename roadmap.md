@@ -108,7 +108,7 @@ In order. Each step is useless without the one before it.
 | **Manual contour correction**, versioned, with an `edited` provenance state | A radiologist will not sign off on a contour they cannot edit |
 | **Viewer measurement tools** — caliper, ROI with mean±SD, key-image capture | Plus window/level presets per sequence, numeric W/L readout, voxel intensity under the cursor |
 | **2×2 linked multi-sequence compare** | Readers compare T1ce / T2 / FLAIR simultaneously; thumbnails are previews, not panes |
-| **Audit trail, roles, de-identification on ingest** | No audit log; every user is currently identical |
+| **Audit trail, roles, de-identification on ingest** | ⚠️ **partly done** — an append-only *activity history* ships (writes + exports, owner-scoped); it is deliberately **not** called an audit trail, because roles and tamper-resistant storage are missing. See [docs/activity_history.md](docs/activity_history.md) §6 |
 | **Tumor board packet** | Anonymised key images + volume table + timeline as one PDF. Low effort, high visibility, no new medical claims |
 
 ---
@@ -172,4 +172,5 @@ must land before any departmental use.
 | P1-5 Treatment timeline | **done** — merged treatment/imaging chronology; multi-course radiotherapy now drives the RANO window per study |
 | P2 Pathology + molecular record | **done** |
 | P2 Model-vs-pathology reconciliation | **done** — includes the cohort-premise check |
-| P2 (remaining) | extent of resection · contour correction · viewer measurement tools · audit trail + roles · tumor board packet |
+| P2 Activity history | **done** — append-only, writes and exports; roles still absent, so not an audit trail |
+| P2 (remaining) | extent of resection · contour correction · viewer measurement tools · **roles** · read events · tumor board packet |

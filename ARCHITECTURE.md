@@ -78,6 +78,10 @@ Subjects and longitudinal comparison:
 - `GET    /api/v1/subjects/{id}/timeline` — studies in time order with volume change
 - `PATCH  /api/v1/cases/{case_id}` — assign subject, acquisition date, timepoint label
 
+Activity history:
+
+- `GET /api/v1/activity` — the account's own recorded actions, append-only
+
 Worklist and deletion:
 
 - `GET    /api/v1/cases` — the account's cases, newest first, paged
@@ -747,5 +751,43 @@ and no audit trail.
 Secondary payoff worth naming: this is the only route by which the project
 accumulates **real outcome labels** for its own models. Agreement on one subject
 is not evidence of accuracy, and the panel says that too.
+
+## The activity log is a history, and is not named an audit trail
+
+The roadmap called for an audit trail. What can be delivered without roles is not
+one, so it is not called one: an audit trail exists for **review by someone other
+than the actor**, and this log is owner-scoped, stored in the same database the
+operator controls, with no tamper detection. `scope_note` states all three limits
+on every response, the frontend renders it verbatim, and a test asserts the page
+uses the phrase "audit trail" exactly once — inside that disclaimer.
+
+Three rules in `app/services/activity.py`:
+
+- **Append only.** No update, no delete, not even for the owner; a test asserts
+  every write method on the route is unrouted.
+- **Events outlive their entities.** `entity_id` is a plain string and
+  deliberately **not** a foreign key — the most valuable thing this table can say
+  is who deleted something, and a cascade would erase that record along with the
+  row it describes.
+- **Field names, never values.** A write records which fields it touched.
+  Duplicating clinical values into a second table that nothing else protects
+  would be the worse trade, and the record itself already answers "to what".
+
+**Ordering is by a monotonic `sequence`, not by timestamp.** The first version
+ordered by `occurred_at` and the tests caught it: events recorded in one
+transaction share a timestamp to the second, so the feed fell back to comparing
+random UUIDs. The sequence also gives the table weak tamper evidence — a gap means
+a row was removed — and is exposed in the API and UI so the ordering is
+inspectable.
+
+**Exports are recorded**, because an export is the moment data leaves the
+application. Only the attachment form of a segmentation download counts; the
+viewer streams the same file inline on every slice change.
+
+Recording never fails its caller: `record` catches everything, because a dropped
+event must not fail a deletion, an export or a save.
+[docs/activity_history.md](docs/activity_history.md) §6 lists what would have to
+change for the stronger name to be honest — roles first, then append-only
+storage, then read events.
 
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).
