@@ -70,6 +70,14 @@ export function Layout({ children }: LayoutProps) {
             >
               Upload MRI
             </NavLink>
+            <NavLink
+              to="/app/activity"
+              className={({ isActive }) =>
+                isActive ? "font-semibold text-ink-950" : "text-ink-500 hover:text-ink-950"
+              }
+            >
+              Activity
+            </NavLink>
             <ProfileMenu />
           </nav>
         </div>
