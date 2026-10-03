@@ -94,6 +94,56 @@ class CaseRecord(Base):
     )
 
 
+class ActivityEventRecord(Base):
+    """One recorded action: who did what to which entity, and when.
+
+    **Append-only.** There is no update or delete path for these rows, because a
+    log that can be rewritten records nothing.
+
+    `entity_id` is deliberately **not a foreign key**. The most important thing
+    this table can tell anyone is who deleted something, and a cascade would
+    erase exactly that record along with the row it describes. These events
+    outlive the entities they refer to.
+
+    `changed_fields` names the fields a write touched; the **values are not
+    stored**. That keeps clinical data in one place rather than copying it into a
+    second table that nothing else protects, while still answering "who changed
+    the IDH status".
+
+    What this is not: a compliance audit trail. It is owner-scoped, so the only
+    person who can read it is the person it records; storage is the same SQLite
+    file the operator controls; and there is no tamper detection. See
+    docs/activity_history.md.
+    """
+
+    __tablename__ = "activity_events"
+
+    # A monotonic sequence, not a timestamp, is what orders a log: several events
+    # recorded in one transaction share a timestamp to the second, and ordering
+    # them by a random UUID is no ordering at all. It also gives the table a weak
+    # tamper-evidence property — a gap means a row was removed — though only a
+    # weak one, since the operator controls the database and could renumber.
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, unique=True, index=True, default=lambda: str(uuid4())
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    # A controlled vocabulary; see app/services/activity.py.
+    action: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    entity_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    # Plain string, never a FK: this must survive the entity's deletion.
+    entity_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    # Field names only, comma separated. Never values.
+    changed_fields: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    # A short non-clinical note, e.g. a refusal reason or an export format.
+    detail: Mapped[str | None] = mapped_column(String(256), nullable=True)
+
+
 class PathologyRecord(Base):
     """The confirmed pathology and molecular profile a reader recorded.
 
