@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, Response
 
-from app.api.deps import get_result_service
+from app.api.deps import get_activity_service, get_result_service
 from app.auth.dependencies import get_current_user
 from app.schemas.results import ResultResponse
 from app.services.export_service import FILENAME_TEMPLATE, measurements_csv
+from app.services.activity import ActivityService
 from app.services.result_service import ResultService
 
 router = APIRouter(prefix="/results", tags=["results"], dependencies=[Depends(get_current_user)])
@@ -100,6 +101,7 @@ def get_who_grade(
 def export_measurements_csv(
     result_id: str,
     service: ResultService = Depends(get_result_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> Response:
     """Download this result's regions, extents and metrics as CSV.
 
@@ -111,6 +113,14 @@ def export_measurements_csv(
     response = service.to_response(service.get_result(result_id))
     body = measurements_csv(response)
     filename = FILENAME_TEMPLATE.format(result_id=result_id)
+    # An export is the moment data leaves this application, which makes it the
+    # event most worth having a record of.
+    activity.record(
+        "export.measurements_csv",
+        entity_type="result",
+        entity_id=result_id,
+        detail=f"case {response.case_id}",
+    )
     return Response(
         content=body,
         media_type="text/csv; charset=utf-8",
@@ -130,6 +140,7 @@ def get_result_segmentation(
         "this file inline; a download button asks for the attachment form.",
     ),
     service: ResultService = Depends(get_result_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> FileResponse:
     """Stream the segmentation produced by exactly this result's job.
 
@@ -138,6 +149,12 @@ def get_result_segmentation(
     never display a different job's segmentation.
     """
     path = service.get_segmentation_file(result_id)
+    if download:
+        # Only the attachment form is an export; the viewer streams this file
+        # inline on every slice change and would otherwise flood the feed.
+        activity.record(
+            "export.segmentation", entity_type="result", entity_id=result_id
+        )
     return FileResponse(
         path=path,
         media_type="application/gzip" if path.name.endswith(".gz") else "application/octet-stream",
