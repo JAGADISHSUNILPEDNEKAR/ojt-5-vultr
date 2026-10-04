@@ -17,6 +17,7 @@ import {
   type RanoAssessmentRecordResponse,
   type SubjectListResponse,
   type SubjectRanoResponse,
+  type SubjectResectionResponse,
   type SubjectResponse,
   type SubjectTimelineResponse,
   type SubjectUpdate,
@@ -616,6 +617,12 @@ export function fetchActivity(
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (entityId) query.set("entity_id", entityId);
   return getJson<ActivityListResponse>(`/api/v1/activity?${query.toString()}`);
+}
+
+export function fetchResection(subjectId: string): Promise<SubjectResectionResponse> {
+  return getJson<SubjectResectionResponse>(
+    `/api/v1/subjects/${encodeURIComponent(subjectId)}/resection`,
+  );
 }
 
 export function fetchJobs(limit = 20): Promise<JobStatusResponse[]> {
