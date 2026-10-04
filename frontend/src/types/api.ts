@@ -819,6 +819,46 @@ export interface SubjectRanoResponse {
   calculator_note: string;
 }
 
+// ─── Extent of resection ────────────────────────────────────────────────────
+
+export type ResectionTiming = "within_window" | "borderline" | "outside_window" | "unknown";
+
+export interface RegionResectionResponse {
+  key: "ET" | "TC" | "WT";
+  pre_op_cm3: number;
+  residual_cm3: number;
+  removed_cm3: number;
+  /** Null when the pre-operative volume was zero: a percentage of nothing. */
+  percent_removed: number | null;
+}
+
+/**
+ * One surgery's extent of resection. **No gross-total / subtotal category** is
+ * returned — published thresholds disagree — so the percentage and the residual
+ * volume stand on their own.
+ */
+export interface ResectionAssessmentResponse {
+  surgery_event_id: string;
+  surgery_date: string;
+  surgery_label: string | null;
+  pre_op_case_id: string | null;
+  pre_op_date: string | null;
+  post_op_case_id: string | null;
+  post_op_date: string | null;
+  days_before_surgery: number | null;
+  days_after_surgery: number | null;
+  timing: ResectionTiming;
+  regions: RegionResectionResponse[];
+  reasons: string[];
+}
+
+export interface SubjectResectionResponse {
+  subject: SubjectResponse;
+  assessments: ResectionAssessmentResponse[];
+  surgery_count: number;
+  note: string;
+}
+
 // ─── Activity history ───────────────────────────────────────────────────────
 
 /**
