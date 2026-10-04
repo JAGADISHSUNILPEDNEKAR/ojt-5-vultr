@@ -27,6 +27,7 @@ vi.mock("../lib/api", () => ({
   fetchPathology: vi.fn(),
   savePathology: vi.fn(),
   deletePathology: vi.fn(),
+  fetchResection: vi.fn(),
 }));
 
 import { SubjectsPage } from "./SubjectsPage";
@@ -34,6 +35,7 @@ import {
   createSubject,
   deleteSubject,
   fetchPathology,
+  fetchResection,
   fetchSubjectRano,
   fetchSubjectTimeline,
   fetchSubjects,
@@ -147,6 +149,12 @@ describe("SubjectsPage — timeline", () => {
       radiotherapy_window_source: "none",
     });
     vi.mocked(fetchPathology).mockResolvedValue(pathologyAbsent());
+    vi.mocked(fetchResection).mockResolvedValue({
+      subject: subject(),
+      assessments: [],
+      surgery_count: 0,
+      note: "no surgeries",
+    });
   });
 
   it("renders the subject's timeline", async () => {

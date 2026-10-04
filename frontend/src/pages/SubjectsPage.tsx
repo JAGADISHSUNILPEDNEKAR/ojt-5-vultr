@@ -17,6 +17,7 @@ import {
   deletePathology,
   deleteTreatmentEvent,
   fetchPathology,
+  fetchResection,
   fetchSubjectRano,
   fetchSubjectTimeline,
   fetchSubjects,
@@ -28,6 +29,7 @@ import {
   type SubjectResponse,
   type SubjectTimelineResponse,
   type PathologyReconciliationResponse,
+  type SubjectResectionResponse,
   type TreatmentEventListResponse,
   type TreatmentEventResponse,
 } from "../types/api";
@@ -38,6 +40,7 @@ import { TreatmentTimeline } from "../components/longitudinal/TreatmentTimeline"
 import { TreatmentEventDialog } from "../components/longitudinal/TreatmentEventDialog";
 import { PathologyPanel } from "../components/longitudinal/PathologyPanel";
 import { PathologyDialog } from "../components/longitudinal/PathologyDialog";
+import { ResectionPanel } from "../components/longitudinal/ResectionPanel";
 
 export function SubjectsPage() {
   const { subjectId } = useParams<{ subjectId: string }>();
@@ -221,6 +224,7 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
   const [rano, setRano] = useState<SubjectRanoResponse | null>(null);
   const [treatment, setTreatment] = useState<TreatmentEventListResponse | null>(null);
   const [pathology, setPathology] = useState<PathologyReconciliationResponse | null>(null);
+  const [resection, setResection] = useState<SubjectResectionResponse | null>(null);
   const [pathologyDialogOpen, setPathologyDialogOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -232,16 +236,19 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
 
   const load = useCallback(async () => {
     try {
-      const [timelineBody, ranoBody, treatmentBody, pathologyBody] = await Promise.all([
-        fetchSubjectTimeline(subjectId),
-        fetchSubjectRano(subjectId),
-        fetchTreatmentEvents(subjectId),
-        fetchPathology(subjectId),
-      ]);
+      const [timelineBody, ranoBody, treatmentBody, pathologyBody, resectionBody] =
+        await Promise.all([
+          fetchSubjectTimeline(subjectId),
+          fetchSubjectRano(subjectId),
+          fetchTreatmentEvents(subjectId),
+          fetchPathology(subjectId),
+          fetchResection(subjectId),
+        ]);
       setTimeline(timelineBody);
       setRano(ranoBody);
       setTreatment(treatmentBody);
       setPathology(pathologyBody);
+      setResection(resectionBody);
       setError(null);
     } catch (err) {
       setError(
@@ -383,6 +390,8 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
       </section>
 
       <TimelinePanel timeline={timeline} subjectId={subjectId} />
+
+      {resection && resection.surgery_count > 0 && <ResectionPanel resection={resection} />}
 
       {pathology && (
         <PathologyPanel
