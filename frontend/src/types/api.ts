@@ -687,6 +687,7 @@ export interface ResultResponse {
   classification?: ClassificationInfo | null;
   who_grade?: WhoGradeInfo | null;
   input_similarity?: InputSimilarityInfo | null;
+  correction?: CorrectionInfo | null;
   provenance: ProvenanceInfo | null;
   created_at: string;
 }
@@ -817,6 +818,30 @@ export interface SubjectRanoResponse {
   radiotherapy_end_dates: string[];
   radiotherapy_window_source: RadiotherapyWindowSource;
   calculator_note: string;
+}
+
+// ─── Reader corrections ─────────────────────────────────────────────────────
+
+/**
+ * A reader's correction to a result's segmentation.
+ *
+ * Sits BESIDE the model's own mask and measurements, never in place of them.
+ * `grade_and_type_recomputed` is always false and is a field rather than prose,
+ * so a client reads structurally that the grade and tumour type came from the
+ * model's mask and not from the corrected one.
+ */
+export interface CorrectionInfo {
+  available: boolean;
+  corrected_at: string;
+  voxels_added: number;
+  voxels_removed: number;
+  voxels_relabelled: number;
+  note: string | null;
+  sha256: string | null;
+  base_segmentation_sha256: string | null;
+  measurements: Measurements | null;
+  grade_and_type_recomputed: boolean;
+  detail: string;
 }
 
 // ─── Extent of resection ────────────────────────────────────────────────────
@@ -1034,6 +1059,7 @@ export interface ReportResponse {
   classification?: ClassificationInfo | null;
   who_grade?: WhoGradeInfo | null;
   input_similarity?: InputSimilarityInfo | null;
+  correction?: CorrectionInfo | null;
   provenance: ProvenanceInfo;
   created_at: string;
 }
