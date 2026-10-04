@@ -70,6 +70,17 @@ class CaseStorage:
         _assert_safe_identifier(job_id, case_id)
         return f"jobs/{job_id}/{filename}"
 
+    def correction_path(self, case_id: str, job_id: str, filename: str) -> Path:
+        """Where a reader correction for this job is written.
+
+        Beside the job's own segmentation, never over it: the model's output and
+        a reader's correction are different claims and both stay readable.
+        """
+        directory = self.job_output_dir(case_id, job_id)
+        destination = (directory / filename).resolve()
+        self._assert_inside(destination)
+        return destination
+
     def resolve_result_segmentation(self, case_id: str, recorded_path: str | None) -> Path:
         """Resolve the segmentation file a result record points to.
 
