@@ -12,6 +12,7 @@ from app.services.job_queue import JobQueue
 from app.services.job_service import JobService
 from app.services.result_service import ResultService
 from app.services.activity import ActivityService
+from app.services.correction_service import CorrectionService
 from app.services.subject_service import SubjectService
 
 
@@ -54,6 +55,13 @@ def get_activity_service(
     user: User = Depends(get_current_user),
 ) -> Generator[ActivityService, None, None]:
     yield ActivityService(session, owner_id=user.id)
+
+
+def get_correction_service(
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> Generator[CorrectionService, None, None]:
+    yield CorrectionService(session, owner_id=user.id)
 
 
 def get_job_queue(request: Request) -> JobQueue:
