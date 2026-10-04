@@ -28,6 +28,7 @@ import { ClassificationPanel } from "../components/results/ClassificationPanel";
 import { WhoGradePanel } from "../components/results/WhoGradePanel";
 import { TumorBurdenPanel } from "../components/results/TumorBurdenPanel";
 import { InputSimilarityPanel } from "../components/results/InputSimilarityPanel";
+import { CorrectionPanel } from "../components/results/CorrectionPanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
 /** Milliseconds between job-status polls while a job is QUEUED or RUNNING. */
@@ -376,6 +377,18 @@ export function ResultsPage() {
                   </span>
                 )}
               </div>
+
+              <ErrorBoundary
+                fallbackTitle="Segmentation correction could not be displayed."
+                fallbackMessage="An unexpected error occurred while rendering the correction panel. The model's own segmentation and measurements are unaffected."
+              >
+                <CorrectionPanel
+                  resultId={result.result_id}
+                  correction={result.correction}
+                  modelMeasurements={result.measurements}
+                  onChanged={() => setPollKey((k) => k + 1)}
+                />
+              </ErrorBoundary>
 
               <ErrorBoundary
                 fallbackTitle="Tumour burden could not be displayed."
