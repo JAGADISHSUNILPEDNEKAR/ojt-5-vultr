@@ -41,7 +41,10 @@ from app.schemas.subjects import (
     RanoAssessmentRecordResponse,
     RanoTimepointAssessment,
     SubjectListResponse,
+    RegionResectionResponse,
+    ResectionAssessmentResponse,
     SubjectRanoResponse,
+    SubjectResectionResponse,
     SubjectResponse,
     SubjectTimelineResponse,
     TimelineEntry,
@@ -51,7 +54,7 @@ from app.schemas.subjects import (
     TreatmentEventListResponse,
     TreatmentEventResponse,
 )
-from app.services import pathology, rano
+from app.services import pathology, rano, resection
 from app.services.activity import ActivityService, changed_field_names
 
 logger = logging.getLogger(__name__)
@@ -68,6 +71,13 @@ RESPONSE_ASSESSMENT_NOTE = (
     "reader-chosen slice, reader-drawn perpendicular diameters and non-imaging "
     "criteria — steroid dose, clinical status, time since radiotherapy — that "
     "this application does not hold."
+)
+
+RESECTION_NOTE = (
+    "Extent of resection is computed from the dated studies either side of each "
+    "recorded surgery. Surgeries come from this subject's treatment events, so a "
+    "surgery that has not been recorded cannot be assessed. No gross-total or "
+    "subtotal category is assigned, because published thresholds disagree."
 )
 
 CALCULATOR_NOTE = (
@@ -766,3 +776,64 @@ class SubjectService:
             return None
         group = block.get("grade_group")
         return group if group in {"4", "2-3"} else None
+
+    # ── Extent of resection ──────────────────────────────────────────────────
+
+    def resection(self, subject_id: str) -> SubjectResectionResponse:
+        """Extent of resection across every recorded surgery.
+
+        Composes what the subject already holds: surgery dates from treatment
+        events, volumes from each dated study's completed result. A study with no
+        acquisition date is excluded for the same reason it is everywhere else —
+        it has no verifiable place either side of a surgery.
+        """
+        subject = self.get_subject(subject_id)
+
+        studies: list[resection.StudyVolumes] = []
+        for case in subject.cases:
+            if case.study_date is None:
+                continue
+            _, result = self._latest_completed(case)
+            volumes = self._volumes(result) if result is not None else None
+            if volumes is None:
+                continue
+            studies.append(
+                resection.StudyVolumes(
+                    case_id=case.case_id,
+                    study_date=case.study_date,
+                    whole_tumor_cm3=volumes.whole_tumor_cm3,
+                    tumor_core_cm3=volumes.tumor_core_cm3,
+                    enhancing_cm3=volumes.enhancing_cm3,
+                )
+            )
+
+        surgeries = [
+            (event.event_id, event.start_date, event.label)
+            for event in subject.treatment_events
+            if event.event_type == "surgery"
+        ]
+
+        assessed = resection.assess_all(surgeries, studies)
+        return SubjectResectionResponse(
+            subject=self.to_response(subject),
+            assessments=[
+                self._resection_response(assessment) for assessment in assessed
+            ],
+            surgery_count=len(surgeries),
+            note=RESECTION_NOTE,
+        )
+
+    def _resection_response(
+        self, assessment: resection.ResectionAssessment
+    ) -> ResectionAssessmentResponse:
+        """Convert the dataclass, including its nested regions.
+
+        `**vars()` would hand the nested `RegionResection` dataclasses straight
+        to a field typed as the response model, which pydantic will not coerce.
+        """
+        fields = vars(assessment) | {
+            "regions": [
+                RegionResectionResponse(**vars(region)) for region in assessment.regions
+            ]
+        }
+        return ResectionAssessmentResponse(**fields)
