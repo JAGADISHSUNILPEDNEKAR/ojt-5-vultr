@@ -18,6 +18,7 @@ from app.inference.base import InferenceResult
 from app.inference.classification.domain import BRATS_INPUT_DOMAIN, tumour_type_call
 from app.inference.grade.malignancy import malignancy_for_group, premise_for_type
 from app.inference.grade.reliability import reliability_for
+from app.services.correction_service import CORRECTION_FILENAME, CORRECTION_NOTE, CorrectionService
 from app.services.provenance import assess_provenance, sha256_file
 from app.storage.filesystem import CaseStorage
 from app.schemas.classification import (
@@ -32,6 +33,7 @@ from app.schemas.grade import (
     WhoGradeReliability,
 )
 from app.schemas.results import (
+    CorrectionInfo,
     EvaluationInfo,
     InputSimilarityInfo,
     MeasurementsInfo,
@@ -456,6 +458,11 @@ class ResultService:
             input_similarity=build_input_similarity_info(
                 metadata_data.get("input_similarity")
             ),
+            correction=(
+                self.correction_info(result.correction)
+                if result.correction is not None
+                else None
+            ),
             provenance=provenance,
             created_at=result.created_at,
         )
@@ -511,3 +518,116 @@ class ResultService:
                 JobRecord.user_id == self.owner_id
             )
         return query.order_by(ResultRecord.created_at.desc()).first()
+
+    # ── Reader corrections ───────────────────────────────────────────────────
+
+    def correction_info(self, record) -> CorrectionInfo:
+        """The API shape of a stored correction."""
+        return CorrectionInfo(
+            available=True,
+            corrected_at=record.updated_at or record.created_at,
+            voxels_added=record.voxels_added,
+            voxels_removed=record.voxels_removed,
+            voxels_relabelled=record.voxels_relabelled,
+            note=record.note,
+            sha256=record.sha256,
+            base_segmentation_sha256=record.base_segmentation_sha256,
+            measurements=CorrectionService.stored_measurements(record),
+            grade_and_type_recomputed=False,
+            detail=CORRECTION_NOTE,
+        )
+
+    async def store_correction(
+        self,
+        *,
+        result: ResultRecord,
+        upload,
+        note: str | None,
+        corrections: CorrectionService,
+    ):
+        """Validate and store a reader's corrected segmentation.
+
+        Written to a temporary name first and only moved into place once it has
+        been checked against the model's mask, so a refused correction never
+        leaves a partial file where a valid one is expected.
+        """
+        from app.services.case_service import _stream_to_disk
+
+        base_path = self.get_segmentation_file(result.result_id)
+        storage = self._storage()
+        job_id = result.job_id
+        destination = storage.correction_path(result.case_id, job_id, CORRECTION_FILENAME)
+        # The staging name must keep a loadable NIfTI extension: nibabel reads
+        # the format from it, and `.nii.staging` is not one.
+        staging = destination.parent / CORRECTION_FILENAME.replace(
+            ".nii.gz", ".staging.nii.gz"
+        )
+
+        settings = get_settings()
+        await _stream_to_disk(
+            upload, staging, settings.max_upload_size_mb * 1024 * 1024, result.case_id
+        )
+
+        try:
+            base, corrected = corrections.validate_against_base(staging, base_path)
+            diff = corrections.diff(base, corrected)
+            measurements = corrections.measurements_for(corrected, base_path)
+        except Exception:
+            staging.unlink(missing_ok=True)
+            raise
+
+        staging.replace(destination)
+        metadata = json.loads(result.metadata_json) if result.metadata_json else {}
+        return corrections.record_correction(
+            result=result,
+            stored_relpath=storage.relative_to_root(destination),
+            corrected_path=destination,
+            base_sha256=metadata.get("segmentation_sha256"),
+            diff=diff,
+            measurements=measurements,
+            note=note,
+        )
+
+    def delete_correction(self, result: ResultRecord) -> None:
+        """Remove a correction and its file. The model's mask is untouched."""
+        record = result.correction
+        if record is None:
+            return
+        try:
+            path = self._storage().correction_path(
+                result.case_id, result.job_id, CORRECTION_FILENAME
+            )
+            path.unlink(missing_ok=True)
+        except (AppError, OSError):
+            logger.warning(
+                "correction_file_orphaned", extra={"result_id": result.result_id}
+            )
+        self.session.delete(record)
+        self.session.flush()
+
+    def get_correction_file(self, result_id: str) -> Path:
+        """The corrected segmentation for this result, integrity-checked."""
+        result = self.get_result(result_id)
+        if result.correction is None:
+            raise AppError(
+                ErrorCode.RESULT_NOT_FOUND,
+                "No reader correction exists for this result.",
+                status_code=404,
+            )
+        path = self._storage().correction_path(
+            result.case_id, result.job_id, CORRECTION_FILENAME
+        )
+        if not path.is_file():
+            raise AppError(
+                ErrorCode.STORAGE_ERROR,
+                "The corrected segmentation file is missing.",
+                status_code=404,
+            )
+        if sha256_file(path) != result.correction.sha256:
+            raise AppError(
+                ErrorCode.STORAGE_ERROR,
+                "The corrected segmentation on disk does not match the hash "
+                "recorded when it was stored.",
+                status_code=409,
+            )
+        return path
