@@ -203,6 +203,32 @@ class ProvenanceInfo(BaseModel):
     segmentation_sha256: str | None = None
 
 
+class CorrectionInfo(BaseModel):
+    """A reader's correction to this result's segmentation.
+
+    Present only when a correction exists. The model's own mask and measurements
+    stay on the result unchanged; these sit **beside** them, never in place of
+    them, so a reader can see what was changed and by how much.
+
+    `grade_and_type_recomputed` is always false and is a field rather than prose:
+    a client must be able to read structurally that the WHO grade and tumour type
+    on this result came from the model's mask, not from the corrected one.
+    """
+
+    available: bool = True
+    corrected_at: datetime
+    voxels_added: int
+    voxels_removed: int
+    voxels_relabelled: int
+    note: str | None = None
+    sha256: str | None = None
+    # The exact model output this was corrected from.
+    base_segmentation_sha256: str | None = None
+    measurements: MeasurementsInfo | None = None
+    grade_and_type_recomputed: bool = False
+    detail: str
+
+
 class ResultResponse(BaseModel):
     """Response for GET /api/v1/results/{result_id}."""
 
@@ -230,6 +256,9 @@ class ResultResponse(BaseModel):
     # and `who_grade`: a client reads `input_similarity.status` rather than
     # probing for a field. It never gates a job and never alters an output.
     input_similarity: InputSimilarityInfo
+    # Present only when a reader has corrected this result's segmentation. The
+    # model's own mask and measurements above are unchanged by it.
+    correction: CorrectionInfo | None = None
     provenance: ProvenanceInfo | None = None
     created_at: datetime | None = None
 
@@ -246,5 +275,6 @@ class ReportResponse(BaseModel):
     classification: ClassificationInfo
     who_grade: WhoGradeInfo
     input_similarity: InputSimilarityInfo
+    correction: CorrectionInfo | None = None
     provenance: ProvenanceInfo
     created_at: datetime
