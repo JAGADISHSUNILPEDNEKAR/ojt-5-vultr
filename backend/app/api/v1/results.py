@@ -1,11 +1,16 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 
-from app.api.deps import get_activity_service, get_result_service
+from app.api.deps import (
+    get_activity_service,
+    get_correction_service,
+    get_result_service,
+)
 from app.auth.dependencies import get_current_user
 from app.schemas.results import ResultResponse
 from app.services.export_service import FILENAME_TEMPLATE, measurements_csv
 from app.services.activity import ActivityService
+from app.services.correction_service import CorrectionService
 from app.services.result_service import ResultService
 
 router = APIRouter(prefix="/results", tags=["results"], dependencies=[Depends(get_current_user)])
@@ -161,6 +166,74 @@ def get_result_segmentation(
         # A downloaded file is named after the result it came from, so two
         # downloads from different jobs cannot land on disk as the same name.
         filename=f"segmentation_{result_id}.nii.gz" if download else path.name,
+        content_disposition_type="attachment" if download else "inline",
+        headers={"X-Content-Type-Options": "nosniff", "X-Result-Id": result_id},
+    )
+
+
+@router.put("/{result_id}/correction", response_model=dict)
+async def upload_correction(
+    result_id: str,
+    file: UploadFile,
+    note: str | None = Query(default=None, max_length=256),
+    service: ResultService = Depends(get_result_service),
+    corrections: CorrectionService = Depends(get_correction_service),
+    activity: ActivityService = Depends(get_activity_service),
+) -> dict:
+    """Store a reader's corrected segmentation for this result.
+
+    The model's own mask is kept unchanged beside it. The correction must be on
+    exactly the same grid — same shape and affine — because this application
+    resamples nothing; a mismatch is refused rather than reconciled.
+
+    Volumes are recomputed from the corrected mask and reported beside the
+    originals. The WHO grade and the tumour type are **not** recomputed: they
+    came from the model's mask, and running them on a corrected one would be a
+    different inference that has not been performed.
+    """
+    result = service.get_result(result_id)
+    record = await service.store_correction(
+        result=result, upload=file, note=note, corrections=corrections
+    )
+    activity.record(
+        "result.corrected",
+        entity_type="result",
+        entity_id=result_id,
+        detail=(
+            f"+{record.voxels_added} / -{record.voxels_removed} / "
+            f"~{record.voxels_relabelled} voxels"
+        ),
+    )
+    return service.correction_info(record).model_dump(mode="json")
+
+
+@router.delete("/{result_id}/correction", status_code=204)
+def delete_correction(
+    result_id: str,
+    service: ResultService = Depends(get_result_service),
+    activity: ActivityService = Depends(get_activity_service),
+) -> Response:
+    """Remove a correction. The model's own segmentation is untouched by this."""
+    result = service.get_result(result_id)
+    service.delete_correction(result)
+    activity.record("result.correction_removed", entity_type="result", entity_id=result_id)
+    return Response(status_code=204)
+
+
+@router.get("/{result_id}/artifacts/segmentation-corrected")
+def get_corrected_segmentation(
+    result_id: str,
+    download: bool = Query(default=False),
+    service: ResultService = Depends(get_result_service),
+) -> FileResponse:
+    """Stream the reader-corrected segmentation, when one exists."""
+    path = service.get_correction_file(result_id)
+    return FileResponse(
+        path=path,
+        media_type="application/gzip",
+        filename=(
+            f"segmentation_corrected_{result_id}.nii.gz" if download else path.name
+        ),
         content_disposition_type="attachment" if download else "inline",
         headers={"X-Content-Type-Options": "nosniff", "X-Result-Id": result_id},
     )
