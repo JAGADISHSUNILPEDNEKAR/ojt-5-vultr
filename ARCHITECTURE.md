@@ -66,6 +66,7 @@ Upload UX needs per-file progress, so these case endpoints are **additive**
 Subjects and longitudinal comparison:
 
 - `GET    /api/v1/subjects/{id}/rano` — response assessment over the series
+- `GET    /api/v1/subjects/{id}/resection` — extent of resection per surgery
 - `GET/PUT/DELETE /api/v1/subjects/{id}/pathology` — recorded pathology, reconciled
 - `GET/POST /api/v1/subjects/{id}/treatment` — treatment events on the chronology
 - `PUT/DELETE /api/v1/subjects/treatment/{event_id}` — edit or remove one event
@@ -789,5 +790,46 @@ event must not fail a deletion, an export or a save.
 [docs/activity_history.md](docs/activity_history.md) §6 lists what would have to
 change for the stronger name to be honest — roles first, then append-only
 storage, then read events.
+
+## Extent of resection answers everything except the question most asked
+
+`app/services/resection.py` composes what the subject already holds: surgery
+dates from treatment events, volumes from each dated study's result. The
+pre-operative study is the latest dated study before the surgery, the
+post-operative one the earliest after it, and a study **on** the day of surgery
+counts as post-operative — an operative-day scan showing the resection cavity is
+the one worth comparing against.
+
+**It assigns no gross-total / subtotal category.** Published thresholds genuinely
+disagree: volumetric series have used <0.175 cm³ residual enhancing tumour, 95 %,
+98 % and "no measurable residual", and RANO Resect defines its own classes.
+Picking one and printing a category would manufacture agreement the literature
+does not have. The percentage and the **residual volume** are reported instead,
+residual volume being what the survival literature associates with outcome, and
+the reason states why no category appears. A test asserts no bare category label
+renders anywhere.
+
+**Timing is given equal weight to the number, because it decides whether the
+number means anything.** Beyond roughly 72 hours, post-surgical reactive
+enhancement is segmented along with residual tumour. This application stores
+dates without times, so the window is resolved as far as dates allow and no
+further:
+
+| Days after surgery | `timing` | Why |
+|---|---|---|
+| 0–2 | `within_window` | At most 71:59 whatever time of day either happened |
+| 3 | `borderline` | Spans 48 to 96 hours — genuinely unresolvable from dates |
+| ≥4 | `outside_window` | At least 72:01 |
+
+Day 3 is reported as borderline rather than rounded in either direction, and the
+reason says the dates alone cannot settle it.
+
+**Enhancing tumour is the primary region**, because that is what extent of
+resection is conventionally measured on; core and whole tumour are reported
+beside it, not instead of it. A negative percentage is not clamped — a larger
+post-operative volume is a real finding, whether residual disease, haemorrhage or
+segmentation error — and a zero pre-operative volume yields `null` rather than
+100 %. Every assessment carries the caveat that blood products and enhancement at
+the resection margin can be segmented as tumour, which inflates the residual.
 
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).

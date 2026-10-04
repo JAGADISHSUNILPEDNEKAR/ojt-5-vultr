@@ -104,7 +104,7 @@ In order. Each step is useless without the one before it.
 |---|---|
 | **Pathology and molecular record** ✅ **done** — IDH, 1p/19q, MGMT, ATRX/TERT, EGFR, CDKN2A/B, H3K27M, Ki-67 | WHO CNS 2021 grading is *molecularly defined*; the grade ensemble is image-only and takes no covariates. Entered by the user, never predicted |
 | **Model-vs-pathology reconciliation** ✅ **done** | Compared against the model's *group*, plus a cohort-premise check the grade model could never make for itself. A comparison, never a correction |
-| **Extent of resection** — pre/post volumes, EOR % | Prognostic, and pure arithmetic once timepoints exist |
+| **Extent of resection** ✅ **done** — pre/post volumes, residual volume, 72-hour timing check | Prognostic. No GTR/STR category: published thresholds disagree |
 | **Manual contour correction**, versioned, with an `edited` provenance state | A radiologist will not sign off on a contour they cannot edit |
 | **Viewer measurement tools** — caliper, ROI with mean±SD, key-image capture | Plus window/level presets per sequence, numeric W/L readout, voxel intensity under the cursor |
 | **2×2 linked multi-sequence compare** | Readers compare T1ce / T2 / FLAIR simultaneously; thumbnails are previews, not panes |
@@ -173,4 +173,5 @@ must land before any departmental use.
 | P2 Pathology + molecular record | **done** |
 | P2 Model-vs-pathology reconciliation | **done** — includes the cohort-premise check |
 | P2 Activity history | **done** — append-only, writes and exports; roles still absent, so not an audit trail |
-| P2 (remaining) | extent of resection · contour correction · viewer measurement tools · **roles** · read events · tumor board packet |
+| P2 Extent of resection | **done** — per surgery, with the 72-hour window resolved as far as dates allow |
+| P2 (remaining) | contour correction · viewer measurement tools · **roles** · read events · tumor board packet |
