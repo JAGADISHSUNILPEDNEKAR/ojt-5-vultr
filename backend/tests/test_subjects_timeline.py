@@ -993,3 +993,114 @@ def test_deleting_a_subject_takes_its_pathology(client: TestClient) -> None:
     assert client.delete(f"/api/v1/subjects/{subject_id}").status_code == 204
 
     assert client.get(f"/api/v1/subjects/{subject_id}/pathology").status_code == 404
+
+
+# ── Extent of resection over the API ─────────────────────────────────────────
+
+def _resection(client: TestClient, subject_id: str) -> dict:
+    response = client.get(f"/api/v1/subjects/{subject_id}/resection")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_subject_with_no_surgery_has_nothing_to_assess(client: TestClient) -> None:
+    subject_id = _subject(client)
+
+    body = _resection(client, subject_id)
+
+    assert body["surgery_count"] == 0
+    assert body["assessments"] == []
+    assert "treatment events" in body["note"]
+
+
+def test_resection_is_measured_across_a_recorded_surgery(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    pre = _analysed_case(client, tmp_path / "pre")
+    post = _analysed_case(client, tmp_path / "post")
+    _assign(client, pre, subject_id=subject_id, study_date="2026-03-08")
+    _assign(client, post, subject_id=subject_id, study_date="2026-03-11")
+    _add_event(client, subject_id, event_type="surgery", start_date="2026-03-10",
+               label="Gross total resection")
+
+    body = _resection(client, subject_id)
+
+    assert body["surgery_count"] == 1
+    assessment = body["assessments"][0]
+    assert assessment["pre_op_case_id"] == pre
+    assert assessment["post_op_case_id"] == post
+    assert assessment["days_before_surgery"] == 2
+    assert assessment["days_after_surgery"] == 1
+    assert assessment["timing"] == "within_window"
+    # The mock segments the same shape each time, so the measured change is
+    # zero; what matters is that both regions were compared.
+    assert {r["key"] for r in assessment["regions"]} == {"ET", "TC", "WT"}
+
+
+def test_a_late_post_operative_study_is_flagged_outside_the_window(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    pre = _analysed_case(client, tmp_path / "pre")
+    post = _analysed_case(client, tmp_path / "post")
+    _assign(client, pre, subject_id=subject_id, study_date="2026-03-08")
+    _assign(client, post, subject_id=subject_id, study_date="2026-04-20")
+    _add_event(client, subject_id, event_type="surgery", start_date="2026-03-10")
+
+    assessment = _resection(client, subject_id)["assessments"][0]
+
+    assert assessment["timing"] == "outside_window"
+    assert "reactive enhancement" in " ".join(assessment["reasons"])
+
+
+def test_no_gross_total_category_is_returned_by_the_api(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    pre = _analysed_case(client, tmp_path / "pre")
+    post = _analysed_case(client, tmp_path / "post")
+    _assign(client, pre, subject_id=subject_id, study_date="2026-03-08")
+    _assign(client, post, subject_id=subject_id, study_date="2026-03-11")
+    _add_event(client, subject_id, event_type="surgery", start_date="2026-03-10")
+
+    assessment = _resection(client, subject_id)["assessments"][0]
+
+    # Published thresholds disagree, so no category is manufactured.
+    assert "No gross-total / subtotal category is assigned" in " ".join(assessment["reasons"])
+    assert "category" not in assessment
+
+
+def test_an_undated_study_is_not_used_as_either_side(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    undated = _analysed_case(client, tmp_path / "undated")
+    _assign(client, undated, subject_id=subject_id)
+    _add_event(client, subject_id, event_type="surgery", start_date="2026-03-10")
+
+    assessment = _resection(client, subject_id)["assessments"][0]
+
+    # It has no verifiable place either side of the surgery.
+    assert assessment["regions"] == []
+    assert "no dated study before the surgery" in " ".join(assessment["reasons"])
+
+
+def test_only_a_surgery_event_triggers_an_assessment(
+    client: TestClient, tmp_path: Path
+) -> None:
+    subject_id = _subject(client)
+    _add_event(client, subject_id, event_type="radiotherapy", start_date="2026-03-10")
+
+    body = _resection(client, subject_id)
+
+    assert body["surgery_count"] == 0
+
+
+def test_resection_is_owner_scoped(client: TestClient, app) -> None:
+    subject_id = _subject(client)
+
+    attacker = TestClient(app)
+    authenticate(attacker, email="resection-thief@example.com")
+
+    assert attacker.get(f"/api/v1/subjects/{subject_id}/resection").status_code == 404
