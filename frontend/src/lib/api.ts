@@ -10,6 +10,7 @@ import {
   type HealthResponse,
   type JobStatusResponse,
   type ActivityListResponse,
+  type CorrectionInfo,
   type PathologyInput,
   type PathologyReconciliationResponse,
   type PathologyResponse,
@@ -622,6 +623,42 @@ export function fetchActivity(
 export function fetchResection(subjectId: string): Promise<SubjectResectionResponse> {
   return getJson<SubjectResectionResponse>(
     `/api/v1/subjects/${encodeURIComponent(subjectId)}/resection`,
+  );
+}
+
+/** Upload a reader-corrected segmentation. The model's own mask is untouched. */
+export async function uploadCorrection(
+  resultId: string,
+  file: File,
+  note?: string,
+): Promise<CorrectionInfo> {
+  const body = new FormData();
+  body.append("file", file);
+  const query = note ? `?note=${encodeURIComponent(note)}` : "";
+  const response = await apiFetch(
+    `/api/v1/results/${encodeURIComponent(resultId)}/correction${query}`,
+    { method: "PUT", body },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+  return (await response.json()) as CorrectionInfo;
+}
+
+export async function deleteCorrection(resultId: string): Promise<void> {
+  const response = await apiFetch(
+    `/api/v1/results/${encodeURIComponent(resultId)}/correction`,
+    { method: "DELETE" },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+}
+
+export function downloadCorrectedSegmentation(resultId: string): Promise<void> {
+  return downloadToDisk(
+    `/api/v1/results/${encodeURIComponent(resultId)}/artifacts/segmentation-corrected?download=true`,
+    `segmentation_corrected_${resultId}.nii.gz`,
   );
 }
 
