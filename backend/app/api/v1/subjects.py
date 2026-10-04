@@ -9,6 +9,7 @@ from app.schemas.subjects import (
     SubjectCreate,
     SubjectListResponse,
     SubjectRanoResponse,
+    SubjectResectionResponse,
     SubjectResponse,
     SubjectTimelineResponse,
     SubjectUpdate,
@@ -204,3 +205,18 @@ def delete_pathology(
     """Remove the recorded pathology. Never touches imaging or a prediction."""
     service.delete_pathology(subject_id)
     return Response(status_code=204)
+
+
+@router.get("/{subject_id}/resection", response_model=SubjectResectionResponse)
+def get_resection(
+    subject_id: str,
+    service: SubjectService = Depends(get_subject_service),
+) -> SubjectResectionResponse:
+    """Extent of resection across every recorded surgery.
+
+    Surgeries come from treatment events, volumes from each dated study's
+    completed result. No gross-total or subtotal category is assigned; the
+    percentage and the residual volume are reported, with the post-operative
+    study's timing against the 72-hour window.
+    """
+    return service.resection(subject_id)
