@@ -372,3 +372,55 @@ class PathologyReconciliationResponse(BaseModel):
     # The study whose grade was compared, so a reader knows which one it was.
     compared_case_id: str | None = None
     compared_study_date: date | None = None
+
+
+# ─── Extent of resection ─────────────────────────────────────────────────────
+
+
+class RegionResectionResponse(BaseModel):
+    """Extent of resection for one region, in cm³ and percent."""
+
+    key: Literal["ET", "TC", "WT"]
+    pre_op_cm3: float
+    residual_cm3: float
+    removed_cm3: float
+    # None when the pre-operative volume was zero: a percentage of nothing is
+    # undefined, not 100%.
+    percent_removed: float | None = None
+
+
+class ResectionAssessmentResponse(BaseModel):
+    """What the studies either side of one surgery support saying.
+
+    **No gross-total / subtotal category is assigned.** Published thresholds
+    disagree, so the percentage and the residual volume are reported instead —
+    residual volume being what the survival literature associates with outcome.
+
+    `timing` says whether the post-operative study falls inside the 72-hour
+    window beyond which post-surgical reactive enhancement confounds the
+    measurement. Dates are stored without times, so day 3 is `borderline` rather
+    than rounded in either direction.
+    """
+
+    surgery_event_id: str
+    surgery_date: date
+    surgery_label: str | None = None
+    pre_op_case_id: str | None = None
+    pre_op_date: date | None = None
+    post_op_case_id: str | None = None
+    post_op_date: date | None = None
+    days_before_surgery: int | None = None
+    days_after_surgery: int | None = None
+    timing: Literal["within_window", "borderline", "outside_window", "unknown"] = "unknown"
+    regions: list[RegionResectionResponse] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+
+
+class SubjectResectionResponse(BaseModel):
+    """One assessment per recorded surgery, earliest first."""
+
+    subject: SubjectResponse
+    assessments: list[ResectionAssessmentResponse] = Field(default_factory=list)
+    # Surgeries are read from treatment events; without one, nothing is assessed.
+    surgery_count: int = 0
+    note: str
