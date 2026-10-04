@@ -94,6 +94,48 @@ class CaseRecord(Base):
     )
 
 
+class SegmentationCorrectionRecord(Base):
+    """A reader's corrected segmentation for one result.
+
+    The model's own mask is **never overwritten**. A correction is stored beside
+    it as a separate artifact, and both remain readable, because a corrected mask
+    and a model mask are different claims and the application must be able to
+    show which is which.
+
+    `base_segmentation_sha256` records the exact model output the correction was
+    made from, so a correction cannot be silently re-attributed to a different
+    run of the same case.
+    """
+
+    __tablename__ = "segmentation_corrections"
+
+    correction_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    result_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("results.result_id"), nullable=False, unique=True, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    stored_relpath: Mapped[str] = mapped_column(String(512), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    # The model output this was corrected from.
+    base_segmentation_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    voxels_added: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    voxels_removed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    voxels_relabelled: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # A short note on what was corrected. Not a clinical finding.
+    note: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    measurements_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    result: Mapped[ResultRecord] = relationship(back_populates="correction")
+
+
 class ActivityEventRecord(Base):
     """One recorded action: who did what to which entity, and when.
 
@@ -352,3 +394,6 @@ class ResultRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     job: Mapped[JobRecord] = relationship(back_populates="result")
+    correction: Mapped[SegmentationCorrectionRecord | None] = relationship(
+        back_populates="result", uselist=False, cascade="all, delete-orphan"
+    )
