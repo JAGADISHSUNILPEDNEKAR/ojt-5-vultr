@@ -95,6 +95,8 @@ Job, result, and report endpoints:
 - `GET /api/v1/results/{result_id}/measurements` — granular tumor volumes and bounding boxes
 - `GET /api/v1/results/{result_id}/report` — diagnostic report summary payload
 - `GET /api/v1/results/{result_id}/measurements.csv` — one row per region, as an attachment
+- `PUT/DELETE /api/v1/results/{result_id}/correction` — a reader's corrected mask
+- `GET /api/v1/results/{result_id}/artifacts/segmentation-corrected` — streams it
 
 ## Inference boundary
 
@@ -831,5 +833,44 @@ post-operative volume is a real finding, whether residual disease, haemorrhage o
 segmentation error — and a zero pre-operative volume yields `null` rather than
 100 %. Every assessment carries the caveat that blood products and enhancement at
 the resection margin can be segmented as tumour, which inflates the residual.
+
+## A corrected mask is a different claim from a model mask
+
+A radiologist will not sign off on a contour they cannot change, so a reader's
+corrected segmentation can be stored. Four rules keep it from ever being read as
+model output.
+
+**The model's mask is never overwritten.** A correction is written beside it in
+the job's own directory and both stay readable. A test asserts the result's
+`measurements` are byte-identical after a correction that erases the entire mask.
+
+**A correction must be on the same grid.** Different shape or affine means it is
+a mask of something else, and it is refused with `SHAPE_MISMATCH` or
+`AFFINE_MISMATCH` rather than resampled — this application resamples nothing,
+anywhere, and the error message says so. Labels outside `{0,1,2,4}` are refused
+too. A refused correction leaves **no file behind**: the upload is streamed to a
+staging name and only moved into place after it validates.
+
+**It records what it was corrected from.** The base mask's SHA-256 is stored, so
+a correction cannot be silently re-attributed to a different run of the same
+case.
+
+**No prediction is recomputed from it.** This is the decision most worth stating.
+The WHO grade and the tumour type were produced from the model's own mask;
+re-running them on a human-corrected mask would be a *different inference that
+has not been performed*. Measurements **are** recomputed and reported **beside**
+the originals rather than replacing them, so a reader sees what the edit changed
+rather than only its result. `CorrectionInfo.grade_and_type_recomputed` is a
+field fixed at `false` rather than prose, so a client reads it structurally.
+
+The diff is recorded as three separate counts — added, removed and relabelled —
+because "voxels changed" alone would not distinguish adding tumour from calling
+one sub-region another.
+
+**Correction is an upload, not a brush.** A reader correcting a contour works in
+a dedicated segmentation editor; a browser canvas would be a worse tool for the
+same job, and the part that actually needed care is the provenance, not the
+painting. In-viewer editing can be added on top of this contract later without
+changing it.
 
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).
