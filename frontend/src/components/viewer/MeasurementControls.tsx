@@ -6,7 +6,9 @@
  * so at the point of use is the only place it reliably lands.
  */
 
-import { Ruler, Square, X } from "lucide-react";
+import { Loader2, Ruler, Save, Square, X } from "lucide-react";
+
+import { useState } from "react";
 
 import type { MeasurementTool } from "./MeasurementOverlay";
 
@@ -15,6 +17,10 @@ interface MeasurementControlsProps {
   onToolChange: (tool: MeasurementTool) => void;
   onClear: () => void;
   hasMeasurement: boolean;
+  /** True once both points are placed, so there is something to save. */
+  canSave?: boolean;
+  saving?: boolean;
+  onSave?: (label: string) => void;
 }
 
 const TOOLS: { value: MeasurementTool; label: string; icon: typeof Ruler }[] = [
@@ -27,7 +33,12 @@ export function MeasurementControls({
   onToolChange,
   onClear,
   hasMeasurement,
+  canSave = false,
+  saving = false,
+  onSave,
 }: MeasurementControlsProps) {
+  const [label, setLabel] = useState("");
+
   return (
     <div className="space-y-2" data-testid="measurement-controls">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-500">
@@ -64,14 +75,42 @@ export function MeasurementControls({
           </button>
         )}
       </div>
+      {canSave && onSave && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={label}
+            maxLength={120}
+            onChange={(event) => setLabel(event.target.value)}
+            placeholder="Label (optional)"
+            aria-label="Measurement label"
+            className="min-w-44 flex-1 rounded border border-slate-300 px-2.5 py-1.5 text-xs text-ink-900 placeholder:text-ink-500/60 focus:border-accent-700 focus:outline-none"
+          />
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              onSave(label.trim());
+              setLabel("");
+            }}
+            className="inline-flex items-center gap-1.5 rounded bg-accent-700 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-600 disabled:opacity-60"
+          >
+            {saving ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            ) : (
+              <Save className="h-3.5 w-3.5" aria-hidden />
+            )}
+            Save
+          </button>
+        </div>
+      )}
+
       {tool !== "none" && (
         <p className="text-xs leading-relaxed text-ink-500" data-testid="measurement-note">
           Click two points on one plane. Distances are in-plane only — within the
-          displayed slice, not through the slab.{" "}
-          <strong className="font-semibold text-ink-700">
-            Measurements are not saved with the result
-          </strong>{" "}
-          and are cleared when you change tool.
+          displayed slice, not through the slab. An unsaved measurement is cleared
+          when you change tool; saving keeps it on the case, with the sequence and
+          slice it was measured on.
         </p>
       )}
     </div>
