@@ -11,6 +11,9 @@ import {
   type JobStatusResponse,
   type ActivityListResponse,
   type CorrectionInfo,
+  type ReaderMeasurementInput,
+  type ReaderMeasurementListResponse,
+  type ReaderMeasurementResponse,
   type PathologyInput,
   type PathologyReconciliationResponse,
   type PathologyResponse,
@@ -660,6 +663,38 @@ export function downloadCorrectedSegmentation(resultId: string): Promise<void> {
     `/api/v1/results/${encodeURIComponent(resultId)}/artifacts/segmentation-corrected?download=true`,
     `segmentation_corrected_${resultId}.nii.gz`,
   );
+}
+
+export function fetchMeasurementsForCase(
+  caseId: string,
+): Promise<ReaderMeasurementListResponse> {
+  return getJson<ReaderMeasurementListResponse>(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/measurements`,
+  );
+}
+
+export function saveMeasurement(
+  caseId: string,
+  input: ReaderMeasurementInput,
+): Promise<ReaderMeasurementResponse> {
+  return sendJson<ReaderMeasurementResponse>(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/measurements`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function deleteMeasurement(measurementId: string): Promise<void> {
+  const response = await apiFetch(
+    `/api/v1/cases/measurements/${encodeURIComponent(measurementId)}`,
+    { method: "DELETE" },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
 }
 
 export function fetchJobs(limit = 20): Promise<JobStatusResponse[]> {

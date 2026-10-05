@@ -820,6 +820,47 @@ export interface SubjectRanoResponse {
   calculator_note: string;
 }
 
+// ─── Reader measurements ────────────────────────────────────────────────────
+
+export type MeasurementToolKind = "distance" | "region";
+
+/**
+ * A measurement a reader made on a case's MRI. Attached to the case, not a
+ * result, so it survives a re-run. `modality` is part of the measurement:
+ * intensity statistics are of whichever sequence was displayed.
+ */
+export interface ReaderMeasurementInput {
+  tool: MeasurementToolKind;
+  plane: "axial" | "coronal" | "sagittal";
+  slice_index: number;
+  modality: "t1" | "t1ce" | "t2" | "flair";
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  millimetres?: number | null;
+  area_mm2?: number | null;
+  voxel_count?: number | null;
+  mean_intensity?: number | null;
+  sd_intensity?: number | null;
+  min_intensity?: number | null;
+  max_intensity?: number | null;
+  label?: string | null;
+}
+
+export interface ReaderMeasurementResponse extends ReaderMeasurementInput {
+  measurement_id: string;
+  case_id: string;
+  created_at: string;
+}
+
+export interface ReaderMeasurementListResponse {
+  measurements: ReaderMeasurementResponse[];
+  total: number;
+  /** Says what the numbers are; a bare mean would read as a unit it lacks. */
+  intensity_units_note: string;
+}
+
 // ─── Reader corrections ─────────────────────────────────────────────────────
 
 /**
