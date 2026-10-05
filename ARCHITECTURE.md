@@ -83,6 +83,11 @@ Activity history:
 
 - `GET /api/v1/activity` — the account's own recorded actions, append-only
 
+Reader measurements:
+
+- `GET/POST /api/v1/cases/{case_id}/measurements` — a reader's own measurements
+- `DELETE /api/v1/cases/measurements/{measurement_id}` — remove one
+
 Worklist and deletion:
 
 - `GET    /api/v1/cases` — the account's cases, newest first, paged
@@ -903,10 +908,26 @@ measurement can never become part of the rendered slice or be exported with it.
 A measurement tool takes the click when one is active, because it and the
 crosshair would otherwise fight over the same gesture.
 
-**Measurements are not saved with the result**, and the control says so where
-they are made rather than in a footnote elsewhere: a reader who measures
-something reasonably expects it kept. Persisting them would need a provenance
-design of its own — whose measurement, on which study, at which slice — and that
-is a separate piece of work.
+**Measurements are saved on the case, not the result.** The imaging is what was
+measured, and it is immutable once the case is READY, so a measurement survives a
+re-run of the analysis that a result-scoped one would not; a test asserts exactly
+that.
+
+A stored measurement carries **the sequence it was measured on**, because that is
+part of the measurement rather than context around it: the same rectangle over T1
+and over FLAIR are different measurements, and a mean intensity means nothing
+without knowing which sequence produced it. It also carries the plane, the slice
+and both points as fractions of the displayed slice, which is enough to redraw it
+exactly — storing pixels would break the moment the viewport resized.
+
+The schema **refuses a measurement that cannot be read back as one**: a distance
+with no length, or a region with no area or voxel count, is rejected rather than
+stored as a row that means nothing. Each measurement is attributable — it records
+who made it and when — and is written to the activity history like any other
+write.
+
+Ordering repeats the lesson from `activity_events`: the table has a monotonic
+`sequence`, because two measurements stored in the same second tie on
+`created_at` and ordering them by a random UUID is no ordering at all.
 
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).
