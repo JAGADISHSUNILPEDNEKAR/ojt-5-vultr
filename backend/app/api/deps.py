@@ -13,6 +13,7 @@ from app.services.job_service import JobService
 from app.services.result_service import ResultService
 from app.services.activity import ActivityService
 from app.services.correction_service import CorrectionService
+from app.services.measurement_store import MeasurementStore
 from app.services.subject_service import SubjectService
 
 
@@ -62,6 +63,13 @@ def get_correction_service(
     user: User = Depends(get_current_user),
 ) -> Generator[CorrectionService, None, None]:
     yield CorrectionService(session, owner_id=user.id)
+
+
+def get_measurement_store(
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> Generator[MeasurementStore, None, None]:
+    yield MeasurementStore(session, owner_id=user.id)
 
 
 def get_job_queue(request: Request) -> JobQueue:

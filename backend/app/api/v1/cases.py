@@ -1,7 +1,13 @@
 from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 
-from app.api.deps import get_case_service, get_result_service, get_subject_service
+from app.api.deps import (
+    get_activity_service,
+    get_case_service,
+    get_measurement_store,
+    get_result_service,
+    get_subject_service,
+)
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.auth.security import create_upload_token
@@ -12,7 +18,14 @@ from app.schemas.subjects import (
     RanoAssessmentInput,
     RanoAssessmentRecordResponse,
 )
+from app.schemas.measurements import (
+    ReaderMeasurementInput,
+    ReaderMeasurementListResponse,
+    ReaderMeasurementResponse,
+)
+from app.services.activity import ActivityService
 from app.services.case_service import CaseService
+from app.services.measurement_store import MeasurementStore
 from app.services.subject_service import SubjectService
 from app.services.result_service import ResultService
 
@@ -204,3 +217,50 @@ def get_case_artifact(
         content_disposition_type="inline",
         headers=headers,
     )
+
+
+@router.get("/{case_id}/measurements", response_model=ReaderMeasurementListResponse)
+def list_measurements(
+    case_id: str,
+    service: CaseService = Depends(get_case_service),
+    store: MeasurementStore = Depends(get_measurement_store),
+) -> ReaderMeasurementListResponse:
+    """The reader measurements stored on this case, newest first."""
+    return store.list_for_case(service.get_case(case_id))
+
+
+@router.post("/{case_id}/measurements", response_model=ReaderMeasurementResponse, status_code=201)
+def add_measurement(
+    case_id: str,
+    payload: ReaderMeasurementInput,
+    service: CaseService = Depends(get_case_service),
+    store: MeasurementStore = Depends(get_measurement_store),
+    activity: ActivityService = Depends(get_activity_service),
+) -> ReaderMeasurementResponse:
+    """Store a measurement a reader made on this case's MRI.
+
+    Attached to the case rather than to a result, because the imaging is what was
+    measured and it is immutable once the case is READY — so the measurement
+    survives a re-run of the analysis.
+    """
+    case = service.get_case(case_id)
+    record = store.add(case, payload)
+    activity.record(
+        "measurement.added",
+        entity_type="case",
+        entity_id=case_id,
+        detail=f"{payload.tool} on {payload.modality} {payload.plane}",
+    )
+    return store.to_response(record)
+
+
+@router.delete("/measurements/{measurement_id}", status_code=204)
+def delete_measurement(
+    measurement_id: str,
+    store: MeasurementStore = Depends(get_measurement_store),
+    activity: ActivityService = Depends(get_activity_service),
+) -> Response:
+    """Remove one reader measurement."""
+    case_id = store.delete(measurement_id)
+    activity.record("measurement.deleted", entity_type="case", entity_id=case_id)
+    return Response(status_code=204)
