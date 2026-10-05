@@ -873,4 +873,40 @@ same job, and the part that actually needed care is the provenance, not the
 painting. In-viewer editing can be added on top of this contract later without
 changing it.
 
+## Reader measurements say what kind of number each one is
+
+`frontend/src/lib/measurement.ts` adds a caliper and a region tool. Unlike the
+automated extents from the mask, these are a reader's own measurement — the more
+trustworthy kind — which is exactly why the geometry has to be right.
+
+**Distance is physical, not pixels.** A displayed slice has two in-plane voxel
+axes with their own spacings, often unequal, and the distance uses each axis's
+own spacing. It also takes the spacing of *that plane's* axes rather than axes 0
+and 1, which a sagittal measurement would otherwise get wrong. Display flips
+cancel for a distance — |Δ| is the same either way — but they do **not** cancel
+when mapping a region back to voxel indices, so the region path applies them, and
+a test pins that a flipped display measures the voxels the reader drew over
+rather than their mirror image.
+
+**A distance is in-plane and says so.** Two points on one slice are coplanar by
+construction; a lesion running obliquely through the slab is longer than any
+measurement here. Starting a measurement on a different plane abandons the
+previous one, because two points on different planes are not a distance.
+
+**Intensity statistics are labelled arbitrary units.** MRI signal carries no
+standard scale — unlike CT Hounsfield numbers it is not comparable between
+studies, scanners or sequences — so a bare "mean 412" would read as a unit it
+does not have. The readout says so beside every region measurement.
+
+The overlay is an SVG **above** the canvas rather than drawn into it, so a
+measurement can never become part of the rendered slice or be exported with it.
+A measurement tool takes the click when one is active, because it and the
+crosshair would otherwise fight over the same gesture.
+
+**Measurements are not saved with the result**, and the control says so where
+they are made rather than in a footnote elsewhere: a reader who measures
+something reasonably expects it kept. Persisting them would need a provenance
+design of its own — whose measurement, on which study, at which slice — and that
+is a separate piece of work.
+
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).
