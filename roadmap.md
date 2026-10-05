@@ -106,7 +106,7 @@ In order. Each step is useless without the one before it.
 | **Model-vs-pathology reconciliation** ✅ **done** | Compared against the model's *group*, plus a cohort-premise check the grade model could never make for itself. A comparison, never a correction |
 | **Extent of resection** ✅ **done** — pre/post volumes, residual volume, 72-hour timing check | Prognostic. No GTR/STR category: published thresholds disagree |
 | **Manual contour correction** ✅ **done** — upload a corrected mask; model output preserved beside it | A radiologist will not sign off on a contour they cannot edit. Grade and type are deliberately *not* recomputed |
-| **Viewer measurement tools** — caliper, ROI with mean±SD, key-image capture | Plus window/level presets per sequence, numeric W/L readout, voxel intensity under the cursor |
+| **Viewer measurement tools** ⚠️ **partly done** — caliper and region with mean±SD ship; key-image capture, W/L presets and a cursor intensity readout do not | Measurements are not persisted; intensity is labelled arbitrary units |
 | **2×2 linked multi-sequence compare** | Readers compare T1ce / T2 / FLAIR simultaneously; thumbnails are previews, not panes |
 | **Audit trail, roles, de-identification on ingest** | ⚠️ **partly done** — an append-only *activity history* ships (writes + exports, owner-scoped); it is deliberately **not** called an audit trail, because roles and tamper-resistant storage are missing. See [docs/activity_history.md](docs/activity_history.md) §6 |
 | **Tumor board packet** | Anonymised key images + volume table + timeline as one PDF. Low effort, high visibility, no new medical claims |
@@ -175,4 +175,5 @@ must land before any departmental use.
 | P2 Activity history | **done** — append-only, writes and exports; roles still absent, so not an audit trail |
 | P2 Extent of resection | **done** — per surgery, with the 72-hour window resolved as far as dates allow |
 | P2 Contour correction | **done** — upload path with full provenance; in-viewer brush not built |
-| P2 (remaining) | viewer measurement tools · **roles** · read events · tumor board packet |
+| P2 Viewer measurement tools | **partly done** — distance + region; not persisted, no key-image capture or W/L presets |
+| P2 (remaining) | **roles** · read events · tumor board packet · persisted measurements |
