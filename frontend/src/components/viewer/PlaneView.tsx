@@ -18,6 +18,8 @@ import {
   type PlaneGeometry,
 } from "../../lib/sliceExtraction";
 import { extractSegmentationContours } from "../../lib/segmentationContours";
+import { MeasurementOverlay, type MeasurementState } from "./MeasurementOverlay";
+import type { DistanceMeasurement, RegionStatistics } from "../../lib/measurement";
 import { useCanvasZoomPan } from "../../hooks/useCanvasZoomPan";
 
 interface PlaneViewProps {
@@ -61,6 +63,15 @@ interface PlaneViewProps {
   onActivate?: (plane: PlaneId) => void;
   /** Called when the user scrolls the wheel over this plane to change slices. */
   onSliceChange?: (plane: PlaneId, index: number) => void;
+  /**
+   * Reader measurement on this plane. When a tool is active, a click places a
+   * measurement point instead of moving the crosshair — the two would otherwise
+   * fight over the same gesture.
+   */
+  measurement?: MeasurementState;
+  measurementDistance?: DistanceMeasurement | null;
+  measurementRegion?: RegionStatistics | null;
+  onMeasurementPoint?: (plane: PlaneId, xFraction: number, yFraction: number) => void;
 }
 
 const PLANE_LABELS: Record<PlaneId, string> = {
@@ -96,6 +107,10 @@ export function PlaneView({
   active = false,
   onActivate,
   onSliceChange,
+  measurement,
+  measurementDistance = null,
+  measurementRegion = null,
+  onMeasurementPoint,
 }: PlaneViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasAreaRef = useRef<HTMLDivElement>(null);
@@ -304,15 +319,23 @@ export function PlaneView({
 
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     onActivate?.(plane);
-    if (!onCrosshairClick) return;
-    
+
     // Ignore clicks if Shift is held (user is panning)
     if (e.shiftKey) return;
-    
+
     const { xFrac, yFrac } = getFractionsFromClick(e);
     // Ensure clicks outside the image bounds are clamped
     const clampedX = Math.max(0, Math.min(1, xFrac));
     const clampedY = Math.max(0, Math.min(1, yFrac));
+
+    // A measurement tool takes the click: it and the crosshair would otherwise
+    // fight over the same gesture.
+    if (measurement && measurement.tool !== "none" && onMeasurementPoint) {
+      onMeasurementPoint(plane, clampedX, clampedY);
+      return;
+    }
+
+    if (!onCrosshairClick) return;
     onCrosshairClick(plane, clampedX, clampedY);
   };
 
@@ -396,6 +419,14 @@ export function PlaneView({
             aria-label={`${PLANE_LABELS[plane]} MRI slice ${sliceIndex + 1} of ${totalSlices}`}
           />
         </div>
+
+        {measurement && (
+          <MeasurementOverlay
+            state={measurement}
+            distance={measurementDistance}
+            region={measurementRegion}
+          />
+        )}
       </div>
       {sourceSlice?.alignmentIssue && (
         <p className="viewer-plane-alignment-warning" role="status">
