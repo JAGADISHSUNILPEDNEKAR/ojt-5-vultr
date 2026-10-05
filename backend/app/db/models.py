@@ -86,6 +86,9 @@ class CaseRecord(Base):
     rano_assessment: Mapped[RanoAssessmentRecord | None] = relationship(
         back_populates="case", uselist=False, cascade="all, delete-orphan"
     )
+    measurements: Mapped[list[ReaderMeasurementRecord]] = relationship(
+        back_populates="case", cascade="all, delete-orphan"
+    )
     files: Mapped[list[CaseFileRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
@@ -134,6 +137,64 @@ class SegmentationCorrectionRecord(Base):
     )
 
     result: Mapped[ResultRecord] = relationship(back_populates="correction")
+
+
+class ReaderMeasurementRecord(Base):
+    """A measurement a reader made on a case's MRI.
+
+    Attached to the **case**, not to a result: the measurement is of the imaging,
+    which is immutable once the case is READY, so it survives a re-run of the
+    analysis that a result-scoped measurement would not.
+
+    Enough is stored to redraw it exactly — plane, slice, the two points as
+    fractions of the displayed slice, and the modality that was on screen. The
+    modality matters: a region's intensity statistics are of whichever sequence
+    was displayed, and the same rectangle over T1 and over FLAIR are different
+    measurements.
+
+    The computed values are stored rather than recomputed on read, because they
+    are what the reader saw and quoted.
+    """
+
+    __tablename__ = "reader_measurements"
+
+    # Monotonic, for the same reason `activity_events` has one: two measurements
+    # stored in the same second tie on `created_at`, and ordering them by a
+    # random UUID is no ordering at all.
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    measurement_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, unique=True, index=True, default=lambda: str(uuid4())
+    )
+    case_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("cases.case_id"), nullable=False, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    # "distance" or "region".
+    tool: Mapped[str] = mapped_column(String(16), nullable=False)
+    plane: Mapped[str] = mapped_column(String(16), nullable=False)
+    slice_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Which sequence was displayed. Intensity statistics are of this one.
+    modality: Mapped[str] = mapped_column(String(16), nullable=False)
+    # The two points, as fractions of the displayed slice, so it can be redrawn.
+    x1: Mapped[float] = mapped_column(Float, nullable=False)
+    y1: Mapped[float] = mapped_column(Float, nullable=False)
+    x2: Mapped[float] = mapped_column(Float, nullable=False)
+    y2: Mapped[float] = mapped_column(Float, nullable=False)
+    # Distance measurements only.
+    millimetres: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Region measurements only. Intensity values are in arbitrary units.
+    area_mm2: Mapped[float | None] = mapped_column(Float, nullable=True)
+    voxel_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mean_intensity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sd_intensity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    min_intensity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_intensity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    case: Mapped[CaseRecord] = relationship(back_populates="measurements")
 
 
 class ActivityEventRecord(Base):
