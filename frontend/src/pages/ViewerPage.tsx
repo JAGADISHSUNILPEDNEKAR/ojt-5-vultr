@@ -39,6 +39,9 @@ import { CaseMetadataPanel } from "../components/viewer/CaseMetadataPanel";
 import { ViewerDisclaimer } from "../components/viewer/ViewerDisclaimer";
 import { ModalitySelector } from "../components/viewer/ModalitySelector";
 import { PlaneView } from "../components/viewer/PlaneView";
+import { MeasurementControls } from "../components/viewer/MeasurementControls";
+import type { MeasurementState, MeasurementTool } from "../components/viewer/MeasurementOverlay";
+import { measureDistance, measureRegion } from "../lib/measurement";
 import { SliceControls } from "../components/viewer/SliceControls";
 import { OverlayControls } from "../components/viewer/OverlayControls";
 import { ImageControls } from "../components/viewer/ImageControls";
@@ -331,6 +334,44 @@ export function ViewerPage() {
     setState((prev) => ({ ...prev, overlayOpacity: opacity }));
   }, []);
 
+  // Reader measurements are per-plane and are NOT saved with the result: they
+  // are a reading aid, and persisting them would need a provenance design of
+  // their own (whose measurement, on which study, at which slice).
+  const [measurementTool, setMeasurementTool] = useState<MeasurementTool>("none");
+  const [measurementPlane, setMeasurementPlane] = useState<PlaneId | null>(null);
+  const [measurementPoints, setMeasurementPoints] = useState<MeasurementState["first"][]>([]);
+
+  const clearMeasurement = useCallback(() => {
+    setMeasurementPoints([]);
+    setMeasurementPlane(null);
+  }, []);
+
+  const handleMeasurementTool = useCallback(
+    (tool: MeasurementTool) => {
+      setMeasurementTool(tool);
+      clearMeasurement();
+    },
+    [clearMeasurement],
+  );
+
+  const handleMeasurementPoint = useCallback(
+    (plane: PlaneId, xFraction: number, yFraction: number) => {
+      setMeasurementPlane((current) => {
+        // Starting on a different plane abandons the previous measurement:
+        // two points on different planes are not a distance.
+        if (current !== null && current !== plane) {
+          setMeasurementPoints([{ xFraction, yFraction }]);
+          return plane;
+        }
+        setMeasurementPoints((points) =>
+          points.length >= 2 ? [{ xFraction, yFraction }] : [...points, { xFraction, yFraction }],
+        );
+        return plane;
+      });
+    },
+    [],
+  );
+
   const handleViewModeChange = useCallback((segmentationViewMode: SegmentationViewMode) => {
     setState((prev) => ({ ...prev, segmentationViewMode }));
   }, []);
@@ -603,9 +644,53 @@ export function ViewerPage() {
                     geometry={orientation.planes[plane]}
                     onCrosshairClick={handleCrosshairClick}
                     onSliceChange={handleSliceChange}
+                    measurement={{
+                      tool: measurementPlane === plane ? measurementTool : "none",
+                      first: measurementPoints[0] ?? null,
+                      second: measurementPoints[1] ?? null,
+                    }}
+                    measurementDistance={
+                      measurementPlane === plane &&
+                      measurementTool === "distance" &&
+                      measurementPoints.length === 2 &&
+                      state.mriVolume
+                        ? measureDistance(
+                            measurementPoints[0]!,
+                            measurementPoints[1]!,
+                            state.mriVolume,
+                            orientation.planes[plane],
+                          )
+                        : null
+                    }
+                    measurementRegion={
+                      measurementPlane === plane &&
+                      measurementTool === "region" &&
+                      measurementPoints.length === 2 &&
+                      state.mriVolume
+                        ? measureRegion(
+                            measurementPoints[0]!,
+                            measurementPoints[1]!,
+                            state.mriVolume,
+                            orientation.planes[plane],
+                            state.slices[plane].index,
+                          )
+                        : null
+                    }
+                    onMeasurementPoint={
+                      measurementTool === "none" ? undefined : handleMeasurementPoint
+                    }
                   />
                 ))}
               </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-4">
+              <MeasurementControls
+                tool={measurementTool}
+                onToolChange={handleMeasurementTool}
+                onClear={clearMeasurement}
+                hasMeasurement={measurementPoints.length > 0}
+              />
+            </div>
 
             {/* Slice controls */}
             <div className="rounded-lg border border-slate-200 bg-white p-4">
