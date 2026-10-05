@@ -40,8 +40,15 @@ import { ViewerDisclaimer } from "../components/viewer/ViewerDisclaimer";
 import { ModalitySelector } from "../components/viewer/ModalitySelector";
 import { PlaneView } from "../components/viewer/PlaneView";
 import { MeasurementControls } from "../components/viewer/MeasurementControls";
+import { SavedMeasurements } from "../components/viewer/SavedMeasurements";
 import type { MeasurementState, MeasurementTool } from "../components/viewer/MeasurementOverlay";
 import { measureDistance, measureRegion } from "../lib/measurement";
+import {
+  deleteMeasurement,
+  fetchMeasurementsForCase,
+  saveMeasurement,
+} from "../lib/api";
+import type { ReaderMeasurementResponse } from "../types/api";
 import { SliceControls } from "../components/viewer/SliceControls";
 import { OverlayControls } from "../components/viewer/OverlayControls";
 import { ImageControls } from "../components/viewer/ImageControls";
@@ -341,6 +348,28 @@ export function ViewerPage() {
   const [measurementPlane, setMeasurementPlane] = useState<PlaneId | null>(null);
   const [measurementPoints, setMeasurementPoints] = useState<MeasurementState["first"][]>([]);
 
+  const [savedMeasurements, setSavedMeasurements] = useState<ReaderMeasurementResponse[]>([]);
+  const [unitsNote, setUnitsNote] = useState<string | null>(null);
+  const [savingMeasurement, setSavingMeasurement] = useState(false);
+  const [deletingMeasurement, setDeletingMeasurement] = useState<string | null>(null);
+
+  const loadMeasurements = useCallback(async () => {
+    if (!caseId) return;
+    try {
+      const body = await fetchMeasurementsForCase(caseId);
+      setSavedMeasurements(body.measurements);
+      setUnitsNote(body.intensity_units_note);
+    } catch {
+      // A failed load must not take the viewer down with it; the measuring
+      // tools keep working and the list simply stays empty.
+      setSavedMeasurements([]);
+    }
+  }, [caseId]);
+
+  useEffect(() => {
+    void loadMeasurements();
+  }, [loadMeasurements]);
+
   const clearMeasurement = useCallback(() => {
     setMeasurementPoints([]);
     setMeasurementPlane(null);
@@ -443,6 +472,82 @@ export function ViewerPage() {
   const orientation = useMemo<DisplayOrientation>(
     () => (state.mriVolume ? computeDisplayOrientation(state.mriVolume.affine) : RAW_ORIENTATION),
     [state.mriVolume],
+  );
+
+
+  const handleSaveMeasurement = useCallback(
+    async (label: string) => {
+      if (!caseId || !measurementPlane || !state.mriVolume || measurementPoints.length !== 2) {
+        return;
+      }
+      const [first, second] = measurementPoints as [
+        { xFraction: number; yFraction: number },
+        { xFraction: number; yFraction: number },
+      ];
+      const geometry = orientation.planes[measurementPlane];
+      const sliceIndex = state.slices[measurementPlane].index;
+
+      const distance =
+        measurementTool === "distance"
+          ? measureDistance(first, second, state.mriVolume, geometry)
+          : null;
+      const region =
+        measurementTool === "region"
+          ? measureRegion(first, second, state.mriVolume, geometry, sliceIndex)
+          : null;
+
+      setSavingMeasurement(true);
+      try {
+        await saveMeasurement(caseId, {
+          tool: measurementTool === "distance" ? "distance" : "region",
+          plane: measurementPlane,
+          slice_index: sliceIndex,
+          // Part of the measurement: intensity statistics are of this sequence.
+          modality: state.modality,
+          x1: first.xFraction,
+          y1: first.yFraction,
+          x2: second.xFraction,
+          y2: second.yFraction,
+          millimetres: distance?.millimetres ?? null,
+          area_mm2: region?.areaMm2 ?? null,
+          voxel_count: region?.voxelCount ?? null,
+          mean_intensity: region?.mean ?? null,
+          sd_intensity: region?.standardDeviation ?? null,
+          min_intensity: region?.min ?? null,
+          max_intensity: region?.max ?? null,
+          label: label || null,
+        });
+        clearMeasurement();
+        await loadMeasurements();
+      } finally {
+        setSavingMeasurement(false);
+      }
+    },
+    [
+      caseId,
+      measurementPlane,
+      measurementPoints,
+      measurementTool,
+      orientation,
+      state.mriVolume,
+      state.modality,
+      state.slices,
+      clearMeasurement,
+      loadMeasurements,
+    ],
+  );
+
+  const handleDeleteMeasurement = useCallback(
+    async (measurementId: string) => {
+      setDeletingMeasurement(measurementId);
+      try {
+        await deleteMeasurement(measurementId);
+        await loadMeasurements();
+      } finally {
+        setDeletingMeasurement(null);
+      }
+    },
+    [loadMeasurements],
   );
 
   // Belt and braces: even if a segmentation were in state, it is only handed
@@ -689,7 +794,18 @@ export function ViewerPage() {
                 onToolChange={handleMeasurementTool}
                 onClear={clearMeasurement}
                 hasMeasurement={measurementPoints.length > 0}
+                canSave={measurementTool !== "none" && measurementPoints.length === 2}
+                saving={savingMeasurement}
+                onSave={(label) => void handleSaveMeasurement(label)}
               />
+              <div className="mt-3 border-t border-slate-100 pt-3">
+                <SavedMeasurements
+                  measurements={savedMeasurements}
+                  unitsNote={unitsNote}
+                  busyId={deletingMeasurement}
+                  onDelete={(id) => void handleDeleteMeasurement(id)}
+                />
+              </div>
             </div>
 
             {/* Slice controls */}
