@@ -89,6 +89,9 @@ class CaseRecord(Base):
     measurements: Mapped[list[ReaderMeasurementRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
+    key_images: Mapped[list[KeyImageRecord]] = relationship(
+        back_populates="case", cascade="all, delete-orphan"
+    )
     files: Mapped[list[CaseFileRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
@@ -195,6 +198,48 @@ class ReaderMeasurementRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     case: Mapped[CaseRecord] = relationship(back_populates="measurements")
+
+
+class KeyImageRecord(Base):
+    """A view of a case a reader marked as worth coming back to.
+
+    Stored as a **reference to a view, not a rendered picture**. A PNG would be a
+    second copy of imaging data in a place with no link back to the NIfTI it came
+    from, and it would bake in a display window that this application treats as
+    presentation rather than data — the same reason the viewer renders from the
+    volume on every slice change instead of caching images. Re-rendering from the
+    source means a key image can never disagree with the study it points at.
+
+    Brightness and contrast are recorded because they are part of what the reader
+    was looking at, and restoring them restores the view exactly. They never
+    change voxel data.
+    """
+
+    __tablename__ = "key_images"
+
+    # Monotonic, for the same reason `activity_events` and `reader_measurements`
+    # have one: rows created in the same second tie on `created_at`.
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key_image_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, unique=True, index=True, default=lambda: str(uuid4())
+    )
+    case_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("cases.case_id"), nullable=False, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    modality: Mapped[str] = mapped_column(String(16), nullable=False)
+    plane: Mapped[str] = mapped_column(String(16), nullable=False)
+    slice_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Display-only window settings, so the view can be restored as it was seen.
+    brightness: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    contrast: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    overlay_visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    caption: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    case: Mapped[CaseRecord] = relationship(back_populates="key_images")
 
 
 class ActivityEventRecord(Base):
