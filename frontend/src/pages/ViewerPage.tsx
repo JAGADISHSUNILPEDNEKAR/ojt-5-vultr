@@ -41,14 +41,18 @@ import { ModalitySelector } from "../components/viewer/ModalitySelector";
 import { PlaneView } from "../components/viewer/PlaneView";
 import { MeasurementControls } from "../components/viewer/MeasurementControls";
 import { SavedMeasurements } from "../components/viewer/SavedMeasurements";
+import { KeyImages } from "../components/viewer/KeyImages";
 import type { MeasurementState, MeasurementTool } from "../components/viewer/MeasurementOverlay";
 import { measureDistance, measureRegion } from "../lib/measurement";
 import {
+  deleteKeyImage,
   deleteMeasurement,
+  fetchKeyImages,
   fetchMeasurementsForCase,
+  saveKeyImage,
   saveMeasurement,
 } from "../lib/api";
-import type { ReaderMeasurementResponse } from "../types/api";
+import type { KeyImageResponse, ReaderMeasurementResponse } from "../types/api";
 import { SliceControls } from "../components/viewer/SliceControls";
 import { OverlayControls } from "../components/viewer/OverlayControls";
 import { ImageControls } from "../components/viewer/ImageControls";
@@ -348,6 +352,10 @@ export function ViewerPage() {
   const [measurementPlane, setMeasurementPlane] = useState<PlaneId | null>(null);
   const [measurementPoints, setMeasurementPoints] = useState<MeasurementState["first"][]>([]);
 
+  const [keyImages, setKeyImages] = useState<KeyImageResponse[]>([]);
+  const [keyImageNote, setKeyImageNote] = useState<string | null>(null);
+  const [savingKeyImage, setSavingKeyImage] = useState(false);
+  const [deletingKeyImage, setDeletingKeyImage] = useState<string | null>(null);
   const [savedMeasurements, setSavedMeasurements] = useState<ReaderMeasurementResponse[]>([]);
   const [unitsNote, setUnitsNote] = useState<string | null>(null);
   const [savingMeasurement, setSavingMeasurement] = useState(false);
@@ -366,9 +374,22 @@ export function ViewerPage() {
     }
   }, [caseId]);
 
+  const loadKeyImages = useCallback(async () => {
+    if (!caseId) return;
+    try {
+      const body = await fetchKeyImages(caseId);
+      setKeyImages(body.key_images);
+      setKeyImageNote(body.storage_note);
+    } catch {
+      // A failed load must not take the viewer down with it.
+      setKeyImages([]);
+    }
+  }, [caseId]);
+
   useEffect(() => {
     void loadMeasurements();
-  }, [loadMeasurements]);
+    void loadKeyImages();
+  }, [loadMeasurements, loadKeyImages]);
 
   const clearMeasurement = useCallback(() => {
     setMeasurementPoints([]);
@@ -399,6 +420,68 @@ export function ViewerPage() {
       });
     },
     [],
+  );
+
+  const handleSaveKeyImage = useCallback(
+    async (caption: string) => {
+      if (!caseId) return;
+      setSavingKeyImage(true);
+      try {
+        await saveKeyImage(caseId, {
+          modality: state.modality,
+          plane: activePlane,
+          slice_index: state.slices[activePlane].index,
+          // Display-only, but part of what the reader was looking at.
+          brightness: state.brightness,
+          contrast: state.contrast,
+          overlay_visible: state.overlayVisible,
+          caption: caption || null,
+        });
+        await loadKeyImages();
+      } finally {
+        setSavingKeyImage(false);
+      }
+    },
+    [caseId, state.modality, state.slices, state.brightness, state.contrast, state.overlayVisible, activePlane, loadKeyImages],
+  );
+
+  const handleRestoreKeyImage = useCallback(
+    (keyImage: KeyImageResponse) => {
+      // Restores the whole view, window included: a key image is the view, not
+      // just its slice.
+      setActivePlane(keyImage.plane as PlaneId);
+      setState((prev) => ({
+        ...prev,
+        modality: keyImage.modality as Modality,
+        brightness: keyImage.brightness,
+        contrast: keyImage.contrast,
+        overlayVisible: keyImage.overlay_visible,
+        slices: {
+          ...prev.slices,
+          [keyImage.plane]: {
+            ...prev.slices[keyImage.plane as PlaneId],
+            index: Math.min(
+              keyImage.slice_index,
+              Math.max(0, prev.slices[keyImage.plane as PlaneId].total - 1),
+            ),
+          },
+        },
+      }));
+    },
+    [],
+  );
+
+  const handleDeleteKeyImage = useCallback(
+    async (keyImageId: string) => {
+      setDeletingKeyImage(keyImageId);
+      try {
+        await deleteKeyImage(keyImageId);
+        await loadKeyImages();
+      } finally {
+        setDeletingKeyImage(null);
+      }
+    },
+    [loadKeyImages],
   );
 
   const handleViewModeChange = useCallback((segmentationViewMode: SegmentationViewMode) => {
@@ -798,6 +881,18 @@ export function ViewerPage() {
                 saving={savingMeasurement}
                 onSave={(label) => void handleSaveMeasurement(label)}
               />
+              <div className="mt-3 border-t border-slate-100 pt-3">
+                <KeyImages
+                  keyImages={keyImages}
+                  storageNote={keyImageNote}
+                  saving={savingKeyImage}
+                  busyId={deletingKeyImage}
+                  onSave={(caption) => void handleSaveKeyImage(caption)}
+                  onRestore={handleRestoreKeyImage}
+                  onDelete={(id) => void handleDeleteKeyImage(id)}
+                />
+              </div>
+
               <div className="mt-3 border-t border-slate-100 pt-3">
                 <SavedMeasurements
                   measurements={savedMeasurements}
