@@ -53,6 +53,8 @@ ACTIONS: frozenset[str] = frozenset(
         "treatment.added",
         "treatment.updated",
         "treatment.deleted",
+        "key_image.added",
+        "key_image.deleted",
         "measurement.added",
         "measurement.deleted",
         "result.corrected",
