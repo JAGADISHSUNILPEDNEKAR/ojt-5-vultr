@@ -83,6 +83,11 @@ Activity history:
 
 - `GET /api/v1/activity` — the account's own recorded actions, append-only
 
+Key images:
+
+- `GET/POST /api/v1/cases/{case_id}/key-images` — views worth returning to
+- `DELETE /api/v1/cases/key-images/{key_image_id}` — remove one
+
 Reader measurements:
 
 - `GET/POST /api/v1/cases/{case_id}/measurements` — a reader's own measurements
@@ -929,5 +934,32 @@ write.
 Ordering repeats the lesson from `activity_events`: the table has a monotonic
 `sequence`, because two measurements stored in the same second tie on
 `created_at` and ordering them by a random UUID is no ordering at all.
+
+## A key image is a reference, not a picture
+
+"Key image" normally means a saved snapshot. These are not: a `KeyImageRecord`
+stores the sequence, plane, slice and display window, and the view is re-rendered
+from the study's own volume.
+
+Storing a PNG was the obvious alternative and was rejected for two reasons. It
+would be **a second copy of imaging data** in a place with no link back to the
+NIfTI it came from — the thing the provenance layer exists to prevent elsewhere.
+And it would **bake in a display window**, which this application treats as
+presentation rather than data: brightness and contrast never touch voxel values,
+and the viewer re-renders from the volume on every slice change rather than
+caching images precisely so that what is on screen is always the data.
+
+Re-rendering from the source means a key image can never disagree with the study
+it points at. `storage_note` says all of this on every response, because a reader
+who assumed a snapshot would also assume it stays fixed if the study changed.
+
+Brightness and contrast **are** recorded, because they are part of what the
+reader was looking at, and restoring a key image restores the whole view rather
+than only its slice. The window values are bounded to what the viewer's own
+controls can produce, so a stored key image cannot describe a view the viewer
+cannot show.
+
+Like `activity_events` and `reader_measurements`, the table has a monotonic
+`sequence`: rows created in the same second tie on `created_at`.
 
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).
