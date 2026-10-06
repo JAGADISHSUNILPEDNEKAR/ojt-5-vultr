@@ -4,6 +4,7 @@ from fastapi.responses import FileResponse
 from app.api.deps import (
     get_activity_service,
     get_case_service,
+    get_key_image_store,
     get_measurement_store,
     get_result_service,
     get_subject_service,
@@ -18,6 +19,11 @@ from app.schemas.subjects import (
     RanoAssessmentInput,
     RanoAssessmentRecordResponse,
 )
+from app.schemas.key_images import (
+    KeyImageInput,
+    KeyImageListResponse,
+    KeyImageResponse,
+)
 from app.schemas.measurements import (
     ReaderMeasurementInput,
     ReaderMeasurementListResponse,
@@ -25,6 +31,7 @@ from app.schemas.measurements import (
 )
 from app.services.activity import ActivityService
 from app.services.case_service import CaseService
+from app.services.key_image_store import KeyImageStore
 from app.services.measurement_store import MeasurementStore
 from app.services.subject_service import SubjectService
 from app.services.result_service import ResultService
@@ -263,4 +270,51 @@ def delete_measurement(
     """Remove one reader measurement."""
     case_id = store.delete(measurement_id)
     activity.record("measurement.deleted", entity_type="case", entity_id=case_id)
+    return Response(status_code=204)
+
+
+@router.get("/{case_id}/key-images", response_model=KeyImageListResponse)
+def list_key_images(
+    case_id: str,
+    service: CaseService = Depends(get_case_service),
+    store: KeyImageStore = Depends(get_key_image_store),
+) -> KeyImageListResponse:
+    """The key images marked on this case, newest first."""
+    return store.list_for_case(service.get_case(case_id))
+
+
+@router.post("/{case_id}/key-images", response_model=KeyImageResponse, status_code=201)
+def add_key_image(
+    case_id: str,
+    payload: KeyImageInput,
+    service: CaseService = Depends(get_case_service),
+    store: KeyImageStore = Depends(get_key_image_store),
+    activity: ActivityService = Depends(get_activity_service),
+) -> KeyImageResponse:
+    """Mark a view of this case as worth coming back to.
+
+    Stored as a reference — sequence, plane, slice and the display window — and
+    re-rendered from the study's own volume, so it cannot disagree with the
+    imaging it points at.
+    """
+    case = service.get_case(case_id)
+    record = store.add(case, payload)
+    activity.record(
+        "key_image.added",
+        entity_type="case",
+        entity_id=case_id,
+        detail=f"{payload.modality} {payload.plane} slice {payload.slice_index}",
+    )
+    return store.to_response(record)
+
+
+@router.delete("/key-images/{key_image_id}", status_code=204)
+def delete_key_image(
+    key_image_id: str,
+    store: KeyImageStore = Depends(get_key_image_store),
+    activity: ActivityService = Depends(get_activity_service),
+) -> Response:
+    """Remove one key image. The imaging it referred to is untouched."""
+    case_id = store.delete(key_image_id)
+    activity.record("key_image.deleted", entity_type="case", entity_id=case_id)
     return Response(status_code=204)

@@ -13,6 +13,7 @@ from app.services.job_service import JobService
 from app.services.result_service import ResultService
 from app.services.activity import ActivityService
 from app.services.correction_service import CorrectionService
+from app.services.key_image_store import KeyImageStore
 from app.services.measurement_store import MeasurementStore
 from app.services.subject_service import SubjectService
 
@@ -70,6 +71,13 @@ def get_measurement_store(
     user: User = Depends(get_current_user),
 ) -> Generator[MeasurementStore, None, None]:
     yield MeasurementStore(session, owner_id=user.id)
+
+
+def get_key_image_store(
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> Generator[KeyImageStore, None, None]:
+    yield KeyImageStore(session, owner_id=user.id)
 
 
 def get_job_queue(request: Request) -> JobQueue:
