@@ -11,6 +11,9 @@ import {
   type JobStatusResponse,
   type ActivityListResponse,
   type CorrectionInfo,
+  type KeyImageInput,
+  type KeyImageListResponse,
+  type KeyImageResponse,
   type ReaderMeasurementInput,
   type ReaderMeasurementListResponse,
   type ReaderMeasurementResponse,
@@ -690,6 +693,36 @@ export function saveMeasurement(
 export async function deleteMeasurement(measurementId: string): Promise<void> {
   const response = await apiFetch(
     `/api/v1/cases/measurements/${encodeURIComponent(measurementId)}`,
+    { method: "DELETE" },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+}
+
+export function fetchKeyImages(caseId: string): Promise<KeyImageListResponse> {
+  return getJson<KeyImageListResponse>(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/key-images`,
+  );
+}
+
+export function saveKeyImage(
+  caseId: string,
+  input: KeyImageInput,
+): Promise<KeyImageResponse> {
+  return sendJson<KeyImageResponse>(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/key-images`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function deleteKeyImage(keyImageId: string): Promise<void> {
+  const response = await apiFetch(
+    `/api/v1/cases/key-images/${encodeURIComponent(keyImageId)}`,
     { method: "DELETE" },
   );
   if (!response.ok) {

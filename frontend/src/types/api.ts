@@ -820,6 +820,36 @@ export interface SubjectRanoResponse {
   calculator_note: string;
 }
 
+// ─── Key images ─────────────────────────────────────────────────────────────
+
+/**
+ * A view a reader marked as worth returning to. A **reference**, not a picture:
+ * it is re-rendered from the study's own volume, so it cannot disagree with the
+ * imaging it points at.
+ */
+export interface KeyImageInput {
+  modality: "t1" | "t1ce" | "t2" | "flair";
+  plane: "axial" | "coronal" | "sagittal";
+  slice_index: number;
+  brightness: number;
+  contrast: number;
+  overlay_visible: boolean;
+  caption?: string | null;
+}
+
+export interface KeyImageResponse extends KeyImageInput {
+  key_image_id: string;
+  case_id: string;
+  created_at: string;
+}
+
+export interface KeyImageListResponse {
+  key_images: KeyImageResponse[];
+  total: number;
+  /** Says these are references, since "key image" usually means a picture. */
+  storage_note: string;
+}
+
 // ─── Reader measurements ────────────────────────────────────────────────────
 
 export type MeasurementToolKind = "distance" | "region";
