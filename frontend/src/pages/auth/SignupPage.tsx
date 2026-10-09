@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { Lock, Mail, User } from "lucide-react";
 
 import { useAuth } from "../../auth/AuthContext";
 import {
@@ -11,7 +12,7 @@ import {
   safeNextPath,
 } from "../../auth/validation";
 import { ApiError } from "../../types/api";
-import { AuthLayout, FormAlert, PasswordField, SubmitButton, TextField, linkClass } from "./AuthLayout";
+import { AuthLayout, FormAlert, PasswordField, SubmitButton, TextField } from "./AuthLayout";
 
 type Field = "full_name" | "email" | "password" | "confirm_password" | "acknowledged_research_use";
 type Errors = Partial<Record<Field, string | null>>;
@@ -87,20 +88,16 @@ export function SignupPage() {
       title="Create your account"
       kicker="New account"
       subtitle="Cases and results you create are private to your account."
-      footer={
-        <>
-          Already have an account?{" "}
-          <Link to={next ? `/login?next=${encodeURIComponent(next)}` : "/login"} className={linkClass}>
-            Sign in
-          </Link>
-        </>
-      }
+      tab="signup"
+      next={next}
     >
       <form noValidate onSubmit={onSubmit} className="auth-form" aria-label="Create account">
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         <TextField
           label="Full name"
           name="full_name"
+          icon={User}
+          placeholder="Ada Lovelace"
           autoComplete="name"
           autoFocus
           maxLength={120}
@@ -112,6 +109,8 @@ export function SignupPage() {
           label="Email"
           type="email"
           name="email"
+          icon={Mail}
+          placeholder="you@example.com"
           autoComplete="email"
           inputMode="email"
           value={email}
@@ -122,6 +121,8 @@ export function SignupPage() {
         <PasswordField
           label="Password"
           name="password"
+          icon={Lock}
+          placeholder="Choose a password"
           autoComplete="new-password"
           maxLength={128}
           value={password}
@@ -133,6 +134,8 @@ export function SignupPage() {
         <PasswordField
           label="Confirm password"
           name="confirm_password"
+          icon={Lock}
+          placeholder="Repeat your password"
           autoComplete="new-password"
           maxLength={128}
           value={confirm}
