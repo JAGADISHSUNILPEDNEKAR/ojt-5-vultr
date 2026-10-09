@@ -1,34 +1,74 @@
 import { useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import {
+  ArrowRight,
+  Box,
+  Brain,
+  Database,
+  Eye,
+  EyeOff,
+  FileText,
+  Layers,
+  Ruler,
+  ScanLine,
+  ShieldCheck,
+  Upload,
+  type LucideIcon,
+} from "lucide-react";
 
+import SectionViewer, { useSections, type Plane } from "../../landing/components/SectionViewer";
+import { LAYERS, LAYER_ORDER, MODALITIES } from "../../landing/lib/scene";
+import "../../landing/landing.css";
 import "./auth.css";
 
 /**
- * Split layout shared by the sign-in, sign-up and password pages: the
- * workbench's identity on the left, the form on the right. The surface is
- * deliberately the landing page's — dark, hairlined, DM Mono kickers — so
- * signing in continues the story the landing started instead of dropping
- * into a bare white box. See auth.css for the tokens.
+ * The shell behind sign-in, sign-up and the password pages.
+ *
+ * The landing page at "/" is dark and cinematic and the workbench behind the
+ * login is light; these screens are the hinge, so they keep the landing's
+ * vocabulary — hairlines, DM Mono kickers, the real section geometry from
+ * `/models/sections.json` — around a plain, legible form. Everything stated
+ * here is something the product actually does: no metrics, no partner logos,
+ * no identity providers the backend does not implement.
  */
 export function AuthLayout({
   title,
   subtitle,
   kicker = "Secure access",
+  tab,
+  next,
   children,
   footer,
 }: {
   title: string;
   subtitle?: ReactNode;
   kicker?: string;
+  /** Shows the sign-in / create-account switch, with this side selected. */
+  tab?: "login" | "signup";
+  next?: string | null;
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  const planes = useSections();
+  const suffix = next ? `?next=${encodeURIComponent(next)}` : "";
+
   return (
     <div className="auth-root">
       <div className="auth-grain" aria-hidden="true" />
-      <BrandPanel />
-      <main id="main-content" className="auth-main">
-        <div className="auth-column">
+      <AuthHeader />
+
+      <div className="auth-stage">
+        <div className="auth-left">
+          <section className="auth-lead" aria-label="About the Tumor Segmentation Workbench">
+            <AuthHero />
+            <AuthVisual planes={planes} />
+          </section>
+
+          <AuthPipeline />
+          <AuthFacts />
+        </div>
+
+        <main id="main-content" className="auth-panel">
           <div className="auth-card">
             <p className="auth-eyebrow">
               <span className="auth-dot" aria-hidden="true" />
@@ -36,23 +76,57 @@ export function AuthLayout({
             </p>
             <h1 className="auth-title">{title}</h1>
             {subtitle ? <p className="auth-subtitle">{subtitle}</p> : null}
+
+            {tab ? (
+              <nav className="auth-tabs" aria-label="Account">
+                <Link
+                  to={`/login${suffix}`}
+                  className="auth-tab"
+                  aria-current={tab === "login" ? "page" : undefined}
+                >
+                  Sign in
+                </Link>
+                <Link
+                  to={`/signup${suffix}`}
+                  className="auth-tab"
+                  aria-current={tab === "signup" ? "page" : undefined}
+                >
+                  Create an account
+                </Link>
+              </nav>
+            ) : null}
+
             <div className="auth-content">{children}</div>
           </div>
+
           {footer ? <div className="auth-switch">{footer}</div> : null}
+
           <p className="auth-legal">
             <span>Research prototype · Not a medical device</span>
             <span>Not for diagnosis or treatment decisions</span>
             <span>Upload de-identified research data only</span>
           </p>
-        </div>
-      </main>
+        </main>
+      </div>
+
+      <AuthSiteFooter />
     </div>
   );
 }
 
-function BrandPanel() {
+// ── Shell ───────────────────────────────────────────────────────────────────
+
+/** The landing's own sections — the only pages there are to link to. */
+const SECTIONS = [
+  { href: "/#pipeline", label: "Pipeline" },
+  { href: "/#explorer", label: "3D Explorer" },
+  { href: "/#evaluation", label: "Evaluation" },
+  { href: "/#architecture", label: "Architecture" },
+];
+
+function AuthHeader() {
   return (
-    <aside className="auth-aside" aria-label="About the Tumor Segmentation Workbench">
+    <header className="auth-nav">
       <Link to="/" className="auth-brand">
         <BrandMark />
         <span>
@@ -61,122 +135,179 @@ function BrandPanel() {
         </span>
       </Link>
 
-      {/* Narrow screens drop the narrative below; this keeps one line of it. */}
-      <p className="auth-aside-tagline">
-        Brain tumor sub-region segmentation you can inspect, measure and trace.
-      </p>
+      <nav className="auth-nav-links" aria-label="About this project">
+        {SECTIONS.map((item) => (
+          <Link key={item.href} to={item.href}>
+            {item.label}
+          </Link>
+        ))}
+      </nav>
 
-      <div className="auth-narrative">
-        <SliceIllustration />
-        <h2 className="auth-headline">
-          Brain tumor sub-regions you can <em>inspect</em>, measure and trace.
-        </h2>
-        <p className="auth-lede">
-          Upload a four-modality BraTS case (T1, T1ce, T2, FLAIR). A 3D U-Net
-          segments necrotic core, edema and enhancing tumor; every result keeps
-          its measurements and provenance.
-        </p>
-        <ul className="auth-points">
-          <BrandPoint index="01">Your cases, scans and results are visible only to your account.</BrandPoint>
-          <BrandPoint index="02">Imaging data stays inside this service's own processing pipeline.</BrandPoint>
-          <BrandPoint index="03">Research and decision-support use only — never a clinical diagnosis.</BrandPoint>
-        </ul>
-      </div>
-
-      <p className="auth-aside-foot">
-        <span>3D U-Net</span>
-        <span>·</span>
-        <span>BraTS multimodal</span>
-        <span>·</span>
-        <span>Not clinically validated</span>
-      </p>
-    </aside>
+      <Link to="/" className="auth-pill">
+        <span className="auth-dot" aria-hidden="true" />
+        Research prototype
+        <ArrowRight size={13} aria-hidden="true" />
+      </Link>
+    </header>
   );
 }
 
-function BrandPoint({ index, children }: { index: string; children: ReactNode }) {
+const FEATURES: { icon: LucideIcon; title: string; note: string }[] = [
+  { icon: Layers, title: "4 MRI modalities", note: "T1, T1ce, T2, FLAIR" },
+  { icon: Brain, title: "3D U-Net", note: "Sliding-window inference" },
+  { icon: Box, title: "Interactive 3D", note: "Slices, mesh, overlays" },
+  { icon: ShieldCheck, title: "Private by account", note: "Only you see your cases" },
+];
+
+function AuthHero() {
   return (
-    <li>
-      <span aria-hidden="true">{index}</span>
-      <span>{children}</span>
-    </li>
+    <div className="auth-hero">
+      <p className="auth-hero-pill">
+        <span className="auth-dot" aria-hidden="true" />
+        AI for neuro-oncology research
+      </p>
+      <h2 className="auth-headline">
+        Brain tumor sub-regions you can <em>inspect</em>, measure and trace.
+      </h2>
+      <p className="auth-lede">
+        Upload a four-modality BraTS case (T1, T1ce, T2, FLAIR). A 3D U-Net segments
+        necrotic core, edema and enhancing tumor; every result keeps its measurements
+        and provenance.
+      </p>
+      <ul className="auth-features">
+        {FEATURES.map(({ icon: Icon, title, note }) => (
+          <li key={title}>
+            <span className="auth-feature-icon" aria-hidden="true">
+              <Icon size={18} strokeWidth={1.6} />
+            </span>
+            <b>{title}</b>
+            <span>{note}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Real section geometry, cut through the demo case the landing page renders. */
+function AuthVisual({ planes }: { planes: Plane[] | null }) {
+  return (
+    <figure className="auth-figure">
+      <div className="auth-figure-strip">
+        {MODALITIES.map((modality) => (
+          <div key={modality.id} className="auth-modality">
+            <SectionViewer
+              plane="AXIAL"
+              overlay={false}
+              planes={planes}
+              variant="mark"
+              contrast={modality.id}
+            />
+            <span>{modality.id}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="auth-figure-main">
+        <SectionViewer plane="AXIAL" overlay planes={planes} />
+        <ul className="auth-legend">
+          {LAYER_ORDER.map((layer) => (
+            <li key={layer}>
+              <i aria-hidden="true" style={{ background: LAYERS[layer].hex }} />
+              <span>
+                <b>{LAYERS[layer].label}</b>
+                {LAYERS[layer].note}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <figcaption>
+        Demo case · contours cut from the MNI152 template surface at the lesion centroid
+      </figcaption>
+    </figure>
+  );
+}
+
+const PIPELINE: { icon: LucideIcon; step: string; title: string; note: string }[] = [
+  { icon: Upload, step: "1", title: "Upload", note: "T1, T1ce, T2, FLAIR" },
+  { icon: Brain, step: "2", title: "Segment", note: "3D U-Net inference" },
+  { icon: ScanLine, step: "3", title: "Inspect", note: "2D slices & 3D view" },
+  { icon: Ruler, step: "4", title: "Measure", note: "Volumes, distances" },
+  { icon: FileText, step: "5", title: "Report", note: "Results & provenance" },
+];
+
+function AuthPipeline() {
+  return (
+    <section className="auth-flow" aria-label="From MRI to insight">
+      <h3 className="auth-flow-title">From MRI to insight</h3>
+      <ol className="auth-flow-steps">
+        {PIPELINE.map(({ icon: Icon, step, title, note }) => (
+          <li key={step}>
+            <span className="auth-flow-icon" aria-hidden="true">
+              <Icon size={16} strokeWidth={1.6} />
+            </span>
+            <b>
+              {step}. {title}
+            </b>
+            <span>{note}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+const FACTS: { icon: LucideIcon; label: string; value: string; note: string }[] = [
+  { icon: Database, label: "Per case", value: "4 volumes", note: "T1, T1ce, T2, FLAIR" },
+  { icon: Layers, label: "Predicted", value: "3 sub-regions", note: "Core, edema, enhancing" },
+  { icon: Box, label: "Review", value: "3 planes + 3D", note: "Axial, coronal, sagittal" },
+  { icon: ShieldCheck, label: "Scope", value: "Research only", note: "Not for diagnosis" },
+];
+
+function AuthFacts() {
+  return (
+    <ul className="auth-facts" aria-label="What this workbench handles">
+      {FACTS.map(({ icon: Icon, label, value, note }) => (
+        <li key={label}>
+          <span className="auth-fact-icon" aria-hidden="true">
+            <Icon size={17} strokeWidth={1.6} />
+          </span>
+          <span>
+            <small>{label}</small>
+            <b>{value}</b>
+            <em>{note}</em>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AuthSiteFooter() {
+  return (
+    <footer className="auth-foot">
+      <span>Tumor Segmentation Workbench · Multimodal MRI research</span>
+      <nav aria-label="About this project, footer">
+        {SECTIONS.map((item) => (
+          <Link key={item.href} to={item.href}>
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+    </footer>
   );
 }
 
 function BrandMark() {
-  // The favicon's stacked-slice mark, built from elements so it can inherit
-  // the sheet's colours.
+  // The favicon's stacked-slice mark, built from elements so it inherits colour.
   return (
     <span className="auth-brand-mark" aria-hidden="true">
       <i />
       <i />
       <i />
     </span>
-  );
-}
-
-/** Schematic axial slice with nested sub-region contours (edema ⊃ core ⊃ enhancing). */
-function SliceIllustration() {
-  return (
-    <figure className="auth-figure">
-      <svg
-        viewBox="0 0 320 200"
-        role="img"
-        aria-label="Schematic axial MRI slice with segmented tumor sub-regions"
-      >
-        <defs>
-          <pattern id="auth-grid" width="16" height="16" patternUnits="userSpaceOnUse">
-            <path d="M16 0H0V16" fill="none" stroke="rgba(148,163,184,0.08)" strokeWidth="1" />
-          </pattern>
-          <linearGradient id="auth-sweep-fade" x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0" stopColor="#92c3c3" stopOpacity="0" />
-            <stop offset="0.5" stopColor="#92c3c3" stopOpacity="0.55" />
-            <stop offset="1" stopColor="#92c3c3" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <rect width="320" height="200" fill="url(#auth-grid)" />
-
-        {/* corner ticks — the viewport framing used throughout the workbench */}
-        <g stroke="rgba(146,195,195,0.3)" strokeWidth="1" fill="none">
-          <path d="M6 18V6h12M302 6h12v12M314 182v12h-12M18 194H6v-12" />
-        </g>
-
-        {/* skull + brain outline */}
-        <ellipse cx="160" cy="100" rx="92" ry="80" fill="none" stroke="rgba(239,236,230,0.22)" strokeWidth="3" />
-        <path
-          d="M160 26c-44 0-80 32-80 74s36 74 80 74 80-32 80-74-36-74-80-74z"
-          fill="rgba(239,236,230,0.06)"
-          stroke="rgba(239,236,230,0.35)"
-          strokeWidth="1.2"
-        />
-        <path d="M160 30v140" stroke="rgba(239,236,230,0.14)" strokeWidth="1" />
-        <path d="M120 70c10 8 10 22 0 30M200 70c-10 8-10 22 0 30" fill="none" stroke="rgba(239,236,230,0.16)" strokeWidth="1.2" />
-
-        {/* acquisition sweep */}
-        <rect className="auth-sweep" x="68" y="26" width="184" height="2" fill="url(#auth-sweep-fade)" />
-
-        {/* edema */}
-        <path
-          className="auth-contour"
-          d="M186 60c22-4 40 12 38 34s-16 38-38 36-34-14-34-34 12-34 34-36z"
-          fill="rgba(146,195,195,0.16)"
-          stroke="#92c3c3"
-          strokeWidth="1.4"
-          strokeDasharray="4 3"
-        />
-        {/* necrotic core */}
-        <path d="M190 76c12 0 20 8 20 19s-9 19-20 19-19-8-19-19 7-19 19-19z" fill="rgba(213,171,114,0.22)" stroke="#d5ab72" strokeWidth="1.4" />
-        {/* enhancing rim */}
-        <circle cx="191" cy="95" r="8" fill="rgba(229,115,115,0.35)" stroke="#e57373" strokeWidth="1.4" />
-        {/* crosshair */}
-        <path d="M191 40v12M191 138v12M136 95h12M234 95h12" stroke="rgba(239,236,230,0.4)" strokeWidth="1" />
-      </svg>
-      <figcaption>
-        <span><b style={{ background: "#92c3c3" }} />ED edema</span>
-        <span><b style={{ background: "#d5ab72" }} />NCR core</span>
-        <span><b style={{ background: "#e57373" }} />ET enhancing</span>
-      </figcaption>
-    </figure>
   );
 }
 
@@ -188,8 +319,15 @@ export function TextField({
   label,
   error,
   hint,
+  icon: Icon,
   ...input
-}: InputProps & { label: string; error?: string | null; hint?: ReactNode }) {
+}: InputProps & {
+  label: string;
+  error?: string | null;
+  hint?: ReactNode;
+  /** Auth screens only; the workbench's Account page keeps plain fields. */
+  icon?: LucideIcon;
+}) {
   const id = useId();
   const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null]
     .filter(Boolean)
@@ -199,13 +337,20 @@ export function TextField({
       <label htmlFor={id} className="auth-label">
         {label}
       </label>
-      <input
-        id={id}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy || undefined}
-        className="auth-input"
-        {...input}
-      />
+      <div className={Icon ? "auth-input-wrap has-icon" : undefined}>
+        {Icon ? (
+          <span className="auth-input-icon" aria-hidden="true">
+            <Icon size={16} strokeWidth={1.6} />
+          </span>
+        ) : null}
+        <input
+          id={id}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy || undefined}
+          className="auth-input"
+          {...input}
+        />
+      </div>
       {hint ? (
         <div id={`${id}-hint`} className="auth-hint">
           {hint}
@@ -224,8 +369,14 @@ export function PasswordField({
   label,
   error,
   children,
+  icon: Icon,
   ...input
-}: InputProps & { label: string; error?: string | null; children?: ReactNode }) {
+}: InputProps & {
+  label: string;
+  error?: string | null;
+  children?: ReactNode;
+  icon?: LucideIcon;
+}) {
   const id = useId();
   const [visible, setVisible] = useState(false);
   return (
@@ -233,7 +384,12 @@ export function PasswordField({
       <label htmlFor={id} className="auth-label">
         {label}
       </label>
-      <div className="auth-input-wrap">
+      <div className={`auth-input-wrap${Icon ? " has-icon" : ""}`}>
+        {Icon ? (
+          <span className="auth-input-icon" aria-hidden="true">
+            <Icon size={16} strokeWidth={1.6} />
+          </span>
+        ) : null}
         <input
           id={id}
           type={visible ? "text" : "password"}
@@ -247,9 +403,19 @@ export function PasswordField({
           onClick={() => setVisible((value) => !value)}
           aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
           aria-pressed={visible}
-          className="auth-reveal"
+          className={`auth-reveal${Icon ? " is-icon" : ""}`}
         >
-          {visible ? "Hide" : "Show"}
+          {Icon ? (
+            visible ? (
+              <EyeOff size={16} strokeWidth={1.6} aria-hidden="true" />
+            ) : (
+              <Eye size={16} strokeWidth={1.6} aria-hidden="true" />
+            )
+          ) : visible ? (
+            "Hide"
+          ) : (
+            "Show"
+          )}
         </button>
       </div>
       {children}
@@ -270,10 +436,7 @@ export function FormAlert({
   children: ReactNode;
 }) {
   return (
-    <div
-      role={tone === "error" ? "alert" : "status"}
-      className={`auth-alert auth-alert-${tone}`}
-    >
+    <div role={tone === "error" ? "alert" : "status"} className={`auth-alert auth-alert-${tone}`}>
       <span>{children}</span>
     </div>
   );
@@ -298,9 +461,7 @@ export function SubmitButton({
       ) : (
         <>
           {children}
-          <span aria-hidden="true" className="auth-arrow">
-            →
-          </span>
+          <ArrowRight size={16} strokeWidth={2} aria-hidden="true" className="auth-arrow" />
         </>
       )}
     </button>
