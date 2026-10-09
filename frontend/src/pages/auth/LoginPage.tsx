@@ -63,7 +63,7 @@ export function LoginPage() {
         </>
       }
     >
-      <form noValidate onSubmit={onSubmit} className="space-y-5" aria-label="Sign in">
+      <form noValidate onSubmit={onSubmit} className="auth-form" aria-label="Sign in">
         {incoming.notice ? (
           <FormAlert tone={incoming.noticeTone ?? "success"}>{incoming.notice}</FormAlert>
         ) : null}
@@ -92,24 +92,23 @@ export function LoginPage() {
             onChange={(event) => setPassword(event.target.value)}
             error={errors.password}
           />
-          <div className="mt-2 text-right text-sm">
+          <div className="auth-aside-link">
             <Link to="/forgot-password" state={{ email }} className={linkClass}>
               Forgot password?
             </Link>
           </div>
         </div>
 
-        <label className="flex items-start gap-3 text-sm text-ink-700">
+        <label className="auth-check">
           <input
             type="checkbox"
             name="remember_me"
             checked={rememberMe}
             onChange={(event) => setRememberMe(event.target.checked)}
-            className="mt-0.5 h-4 w-4 accent-accent-700"
           />
           <span>
             Keep me signed in on this device
-            <span className="block text-xs text-ink-500">
+            <span className="auth-check-note">
               For 14 days. Leave unchecked on shared computers.
             </span>
           </span>
