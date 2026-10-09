@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Lock, Mail } from "lucide-react";
 
 import { useAuth } from "../../auth/AuthContext";
 import { emailError, safeNextPath } from "../../auth/validation";
@@ -27,7 +28,6 @@ export function LoginPage() {
   const [pending, setPending] = useState(false);
 
   const next = params.get("next");
-  const signupHref = next ? `/signup?next=${encodeURIComponent(next)}` : "/signup";
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -52,16 +52,10 @@ export function LoginPage() {
 
   return (
     <AuthLayout
-      title="Sign in"
-      subtitle="Access your cases, segmentation results and reports."
-      footer={
-        <>
-          New to the workbench?{" "}
-          <Link to={signupHref} className={linkClass}>
-            Create an account
-          </Link>
-        </>
-      }
+      title="Welcome back"
+      subtitle="Sign in to access your cases, segmentation results and reports."
+      tab="login"
+      next={next}
     >
       <form noValidate onSubmit={onSubmit} className="auth-form" aria-label="Sign in">
         {incoming.notice ? (
@@ -76,6 +70,8 @@ export function LoginPage() {
           label="Email"
           type="email"
           name="email"
+          icon={Mail}
+          placeholder="you@example.com"
           autoComplete="email"
           inputMode="email"
           autoFocus
@@ -87,6 +83,8 @@ export function LoginPage() {
           <PasswordField
             label="Password"
             name="password"
+            icon={Lock}
+            placeholder="Enter your password"
             autoComplete="current-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
