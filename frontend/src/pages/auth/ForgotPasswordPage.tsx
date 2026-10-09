@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { Mail } from "lucide-react";
 
 import { emailError } from "../../auth/validation";
 import { requestPasswordReset } from "../../lib/api";
@@ -68,6 +69,8 @@ export function ForgotPasswordPage() {
             label="Email"
             type="email"
             name="email"
+            icon={Mail}
+            placeholder="you@example.com"
             autoComplete="email"
             inputMode="email"
             autoFocus
