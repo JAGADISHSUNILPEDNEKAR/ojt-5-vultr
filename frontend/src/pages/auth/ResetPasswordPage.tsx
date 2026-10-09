@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Lock } from "lucide-react";
 
 import { confirmError, passwordError, passwordStrength } from "../../auth/validation";
 import { resetPassword } from "../../lib/api";
@@ -89,6 +90,7 @@ export function ResetPasswordPage() {
         <PasswordField
           label="New password"
           name="password"
+          icon={Lock}
           autoComplete="new-password"
           autoFocus
           maxLength={128}
@@ -101,6 +103,7 @@ export function ResetPasswordPage() {
         <PasswordField
           label="Confirm new password"
           name="confirm_password"
+          icon={Lock}
           autoComplete="new-password"
           maxLength={128}
           value={confirm}
