@@ -59,7 +59,7 @@ describe("protected routes", () => {
     mockBackend({ signedIn: false });
     renderApp("/app/cases/c1/jobs/j1?tab=report");
 
-    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
     expect(currentPath()).toBe(`/login?next=${encodeURIComponent("/app/cases/c1/jobs/j1?tab=report")}`);
     expect(screen.getByText(/Sign in to continue to the page you requested/)).toBeInTheDocument();
   });
@@ -118,7 +118,7 @@ describe("login page", () => {
     mockBackend();
     renderApp("/login");
 
-    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
     expect(screen.getByLabelText("About the Tumor Segmentation Workbench")).toBeInTheDocument();
     const password = screen.getByLabelText("Password");
     expect(password).toHaveAttribute("type", "password");
