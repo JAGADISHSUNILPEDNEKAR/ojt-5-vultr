@@ -27,8 +27,8 @@ export function ResetPasswordPage() {
 
   if (!token) {
     return (
-      <AuthLayout title="Reset link missing">
-        <div className="space-y-4">
+      <AuthLayout title="Reset link missing" kicker="Account recovery">
+        <div className="auth-stack">
           <FormAlert>This page needs the link from your password reset email.</FormAlert>
           <Link to="/forgot-password" className={linkClass}>
             Request a new reset link
@@ -69,6 +69,7 @@ export function ResetPasswordPage() {
   return (
     <AuthLayout
       title="Choose a new password"
+      kicker="Account recovery"
       subtitle="Signing in again will be required on every device."
       footer={
         <Link to="/login" className={linkClass}>
@@ -76,11 +77,11 @@ export function ResetPasswordPage() {
         </Link>
       }
     >
-      <form noValidate onSubmit={onSubmit} className="space-y-5" aria-label="Choose a new password">
+      <form noValidate onSubmit={onSubmit} className="auth-form" aria-label="Choose a new password">
         {formError ? (
           <FormAlert>
             {formError}{" "}
-            <Link to="/forgot-password" className="font-semibold underline">
+            <Link to="/forgot-password" className={linkClass}>
               Request a new link
             </Link>
           </FormAlert>
