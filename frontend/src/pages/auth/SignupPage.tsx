@@ -85,6 +85,7 @@ export function SignupPage() {
   return (
     <AuthLayout
       title="Create your account"
+      kicker="New account"
       subtitle="Cases and results you create are private to your account."
       footer={
         <>
@@ -95,7 +96,7 @@ export function SignupPage() {
         </>
       }
     >
-      <form noValidate onSubmit={onSubmit} className="space-y-5" aria-label="Create account">
+      <form noValidate onSubmit={onSubmit} className="auth-form" aria-label="Create account">
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         <TextField
           label="Full name"
@@ -140,14 +141,13 @@ export function SignupPage() {
           error={errors.confirm_password}
         />
         <div>
-          <label className="flex items-start gap-3 text-sm text-ink-700">
+          <label className="auth-check">
             <input
               type="checkbox"
               name="acknowledged_research_use"
               checked={acknowledged}
               onChange={(event) => setAcknowledged(event.target.checked)}
               aria-invalid={errors.acknowledged_research_use ? true : undefined}
-              className="mt-0.5 h-4 w-4 accent-accent-700"
             />
             <span>
               I understand this is a research prototype, not a medical device, and
@@ -155,7 +155,7 @@ export function SignupPage() {
             </span>
           </label>
           {errors.acknowledged_research_use ? (
-            <p className="mt-1 text-sm text-red-700">{errors.acknowledged_research_use}</p>
+            <p className="auth-error">{errors.acknowledged_research_use}</p>
           ) : null}
         </div>
         <SubmitButton pending={pending} pendingLabel="Creating account…">
@@ -166,33 +166,29 @@ export function SignupPage() {
   );
 }
 
-const STRENGTH_COLORS = ["bg-red-700", "bg-red-700", "bg-caution-800", "bg-accent-600", "bg-accent-700"];
-
 export function StrengthMeter({ password, level, label }: { password: string; level: number; label: string }) {
   if (!password) {
     return (
-      <p className="mt-1 text-xs text-ink-500">
+      <p className="auth-hint">
         8+ characters with at least three of: lowercase, uppercase, numbers, symbols.
       </p>
     );
   }
   return (
-    <div className="mt-2" aria-live="polite">
-      <div className="flex gap-1" aria-hidden="true">
+    <div aria-live="polite">
+      <div className="auth-meter-track" data-level={level} aria-hidden="true">
         {[1, 2, 3, 4].map((step) => (
-          <span
-            key={step}
-            className={`h-1 flex-1 ${step <= Math.max(level, 1) ? STRENGTH_COLORS[level] : "bg-ink-900/10"}`}
-          />
+          <i key={step} className={step <= Math.max(level, 1) ? "on" : undefined} />
         ))}
       </div>
-      <p className="mt-1 text-xs text-ink-700">
-        Password strength: <span className="font-semibold">{label}</span>
+      <p className="auth-meter-label">
+        Password strength: <b>{label}</b>
       </p>
-      <ul className="mt-1 grid grid-cols-2 gap-x-3 text-xs">
+      <ul className="auth-meter-checks">
         {passwordChecks(password).map((check) => (
-          <li key={check.label} className={check.met ? "text-accent-700" : "text-ink-500"}>
-            <span aria-hidden="true">{check.met ? "✓" : "○"}</span> {check.label}
+          <li key={check.label} className={check.met ? "met" : undefined}>
+            <i aria-hidden="true">{check.met ? "\u2713" : "\u25cb"}</i>
+            {check.label}
             <span className="sr-only">{check.met ? " (met)" : " (not met)"}</span>
           </li>
         ))}
