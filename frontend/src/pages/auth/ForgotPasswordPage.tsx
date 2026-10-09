@@ -39,6 +39,7 @@ export function ForgotPasswordPage() {
   return (
     <AuthLayout
       title="Reset your password"
+      kicker="Account recovery"
       subtitle="Enter the email you signed up with and we'll send a reset link."
       footer={
         <Link to="/login" className={linkClass}>
@@ -47,21 +48,21 @@ export function ForgotPasswordPage() {
       }
     >
       {sentMessage ? (
-        <div className="space-y-4">
+        <div className="auth-stack">
           <FormAlert tone="success">{sentMessage}</FormAlert>
-          <p className="text-sm text-ink-700">
+          <p className="auth-body">
             The link expires after a short time and works once. Check your spam
             folder if nothing arrives.
           </p>
           {import.meta.env.DEV ? (
-            <p className="border border-dashed border-ink-900/20 bg-paper-100 px-3 py-2 text-xs text-ink-700">
+            <p className="auth-note">
               Development: with <code>EMAIL_PROVIDER=console</code> the message is
               written to <code>backend/data/dev_outbox/</code> as an <code>.eml</code> file.
             </p>
           ) : null}
         </div>
       ) : (
-        <form noValidate onSubmit={onSubmit} className="space-y-5" aria-label="Request password reset">
+        <form noValidate onSubmit={onSubmit} className="auth-form" aria-label="Request password reset">
           {formError ? <FormAlert>{formError}</FormAlert> : null}
           <TextField
             label="Email"
