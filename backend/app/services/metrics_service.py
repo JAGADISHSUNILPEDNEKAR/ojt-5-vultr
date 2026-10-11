@@ -8,6 +8,7 @@ from app.core.constants import (
     COMPOSITE_REGION_NAMES,
     COMPOSITE_REGIONS,
     REGION_NAMES,
+    canonical_brats_mask,
 )
 from app.schemas.results import (
     CompositeMetrics,
@@ -30,7 +31,17 @@ class MetricsService:
         ground_truth: np.ndarray,
         spacing: tuple[float, float, float],
     ) -> EvaluationInfo:
-        """Compute metrics for BraTS segmentation labels."""
+        """Compute metrics for BraTS segmentation labels.
+
+        The prediction is always in canonical labels because this service
+        wrote it. The ground truth is whatever the reader uploaded, so it is
+        brought onto the same numbering first: a BraTS-Africa mask labels
+        enhancing tumour 3, and scored as-is every ET and TC number would come
+        out 0 against a correct prediction. The convention it arrived in is
+        reported beside the metrics rather than being silently absorbed.
+        """
+        ground_truth, gt_convention = canonical_brats_mask(ground_truth)
+
         # BraTS labels: 1=NCR, 2=ED, 4=ET
         labels_of_interest = [1, 2, 4]
         
@@ -121,6 +132,7 @@ class MetricsService:
             per_composite=per_composite,
             mean_composite_dice=mean_composite_dice,
             mean_composite_hd95=mean_composite_hd95,
+            ground_truth_label_convention=gt_convention,
         )
 
     def _compute_dice(self, pred: np.ndarray, gt: np.ndarray) -> DiceMetric:
