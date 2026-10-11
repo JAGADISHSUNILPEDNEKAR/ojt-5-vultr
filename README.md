@@ -213,6 +213,14 @@ npm run build
 App: http://localhost:3000 — use **Upload MRI** to assign T1 / T1ce / T2 / FLAIR (and optional `seg`),
 run the analysis, then open the viewer.
 
+BraTS 2021 and BraTS 2023 studies are both accepted, BraTS-Africa (BraTS-SSA)
+among them. A BraTS 2023 study names its volumes `-t1n` / `-t1c` / `-t2w` / `-t2f`
+and labels enhancing tumour `3` rather than `4`; the upload page states both, and
+a `3` ground truth is scored on the canonical labels with the numbering it arrived
+in reported beside the metrics. Note that BraTS-Africa is the measured degradation
+domain for both the tumour-type classifier and the WHO-grade model — see
+`docs/input_domain_check.md` and the reliability notes on each panel.
+
 ### Viewer controls
 
 | Input | Action |
