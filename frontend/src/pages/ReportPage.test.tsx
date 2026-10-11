@@ -262,6 +262,28 @@ describe("ReportPage — nested regions", () => {
     expect(screen.getByText(/not\s+interchangeable/i)).toBeInTheDocument();
   });
 
+  it("says nothing about label conventions for a canonical ground truth", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(mockJob());
+    vi.mocked(fetchReport).mockResolvedValue(mockReport());
+    renderReport();
+
+    await screen.findByRole("heading", { name: /evaluation metrics/i });
+    expect(screen.queryByTestId("ground-truth-label-convention")).not.toBeInTheDocument();
+  });
+
+  it("states when the ground truth was read in the BraTS 2023 numbering", async () => {
+    const report = mockReport();
+    report.evaluation.ground_truth_label_convention = "brats2023";
+    vi.mocked(fetchJob).mockResolvedValue(mockJob());
+    vi.mocked(fetchReport).mockResolvedValue(report);
+    renderReport();
+
+    const note = await screen.findByTestId("ground-truth-label-convention");
+    expect(note).toHaveTextContent(/BraTS 2023 label convention/i);
+    expect(note).toHaveTextContent(/BraTS-Africa/i);
+    expect(note).toHaveTextContent(/reported below as label 4/i);
+  });
+
   it("limits the extent numbers in the disclaimer section", async () => {
     vi.mocked(fetchJob).mockResolvedValue(mockJob());
     vi.mocked(fetchReport).mockResolvedValue(mockReport());
