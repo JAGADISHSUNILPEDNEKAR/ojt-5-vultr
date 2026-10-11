@@ -24,6 +24,10 @@ COLUMNS: tuple[str, ...] = (
     "model_version",
     "synthetic",
     "input_similarity_status",
+    # Which numbering the uploaded ground truth used, so a Dice column is never
+    # read as though it came from the canonical labels when it did not. Empty
+    # when the case carried no ground truth.
+    "ground_truth_label_convention",
     "region_kind",
     "region",
     "label",
@@ -98,6 +102,7 @@ def measurements_csv(response: ResultResponse) -> str:
         "model_version": response.model_version or "",
         "synthetic": measurements.synthetic,
         "input_similarity_status": response.input_similarity.status,
+        "ground_truth_label_convention": evaluation.ground_truth_label_convention or "",
         "voxel_spacing_mm": spacing,
     }
 
