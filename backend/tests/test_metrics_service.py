@@ -161,3 +161,50 @@ def test_composite_means_are_none_when_nothing_was_scored():
     # Every composite is both-empty, so no Dice value enters the mean.
     assert res.mean_composite_dice is None
     assert all(c.dice.both_empty for c in res.per_composite)
+
+
+def test_a_brats2023_ground_truth_is_scored_on_canonical_labels():
+    """A BraTS-Africa ground truth labels ET 3. Scored as it arrives, every ET
+    and TC number would read 0 against a prediction that is in fact perfect.
+    """
+    svc = MetricsService()
+    pred = np.zeros((10, 10, 10), dtype=np.int16)
+    pred[2:5, 2:5, 2:5] = 1
+    pred[5:8, 2:5, 2:5] = 4
+
+    gt = np.zeros((10, 10, 10), dtype=np.int16)
+    gt[2:5, 2:5, 2:5] = 1
+    gt[5:8, 2:5, 2:5] = 3
+
+    res = svc.compute_evaluation(pred, gt, (1.0, 1.0, 1.0))
+
+    assert res.ground_truth_label_convention == "brats2023"
+    et = next(c for c in res.per_class if c.label == 4)
+    assert et.dice.value == 1.0
+    assert et.dice.both_empty is False
+    composites = {c.key: c.dice.value for c in res.per_composite}
+    assert composites["ET"] == 1.0
+    assert composites["TC"] == 1.0
+
+
+def test_a_canonical_ground_truth_reports_its_own_convention():
+    svc = MetricsService()
+    pred = np.zeros((8, 8, 8), dtype=np.int16)
+    pred[2:5, 2:5, 2:5] = 4
+    gt = pred.copy()
+
+    res = svc.compute_evaluation(pred, gt, (1.0, 1.0, 1.0))
+
+    assert res.ground_truth_label_convention == "brats2021"
+
+
+def test_scoring_does_not_modify_the_caller_s_ground_truth_array():
+    svc = MetricsService()
+    pred = np.zeros((8, 8, 8), dtype=np.int16)
+    pred[2:5, 2:5, 2:5] = 4
+    gt = np.zeros((8, 8, 8), dtype=np.int16)
+    gt[2:5, 2:5, 2:5] = 3
+
+    svc.compute_evaluation(pred, gt, (1.0, 1.0, 1.0))
+
+    assert set(np.unique(gt).tolist()) == {0, 3}
