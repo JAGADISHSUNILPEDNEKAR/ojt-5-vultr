@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { completeCase, createCase, uploadCaseFile, predictCase } from "../lib/api";
 import { prepareNiftiForUpload } from "../lib/nifti";
 import {
+  BRATS2023_FILENAME_SUFFIX,
   MODALITY_LABELS,
   OPTIONAL_MODALITIES,
   REQUIRED_MODALITIES,
@@ -159,6 +160,12 @@ export function UploadPage() {
           Assign each NIfTI volume to its modality slot. PNG, JPEG, and DICOM
           files are not accepted. Inference is not run in this phase.
         </p>
+        <p className="mt-3 text-sm text-ink-500">
+          BraTS 2021 and BraTS 2023 studies are both accepted, BraTS-Africa
+          (BraTS-SSA) among them. An optional segmentation may number enhancing
+          tumour 4 (2021) or 3 (2023); either is read, and the file is stored as
+          supplied.
+        </p>
       </header>
 
       <form className="mt-8 space-y-6" onSubmit={(event) => void onSubmit(event)}>
@@ -223,6 +230,9 @@ function ModalitySlot({
         {required ? <span className="text-caution-800"> *</span> : null}
       </label>
       <p className="mt-1 text-sm text-ink-500">Drop .nii / .nii.gz here</p>
+      <p className="mt-1 text-xs text-ink-500">
+        BraTS 2023 and BraTS-Africa name this file …-{BRATS2023_FILENAME_SUFFIX[modality]}.nii[.gz]
+      </p>
       <input
         id={inputId}
         name={modality}
