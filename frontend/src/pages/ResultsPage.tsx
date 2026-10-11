@@ -24,6 +24,7 @@ import {
 import { ApiError, type JobStatusResponse, type ResultResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
 import { assessResultProvenance, type ProvenanceAssessment } from "../lib/provenance";
+import { GROUND_TRUTH_2023_NOTE } from "../lib/labelConvention";
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
 import { WhoGradePanel } from "../components/results/WhoGradePanel";
 import { TumorBurdenPanel } from "../components/results/TumorBurdenPanel";
@@ -464,6 +465,11 @@ export function ResultsPage() {
                   <h3 className="text-sm font-medium text-ink-500">
                     Evaluation Metrics (Ground Truth Available)
                   </h3>
+                  {result.evaluation.ground_truth_label_convention === "brats2023" && (
+                    <p className="text-xs text-ink-500" data-testid="ground-truth-label-convention">
+                      {GROUND_TRUTH_2023_NOTE}
+                    </p>
+                  )}
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="flex flex-col rounded-md border border-slate-100 bg-slate-50 p-4">
                        <p className="text-xs font-semibold text-ink-500 uppercase">Mean Dice — WT/TC/ET</p>
