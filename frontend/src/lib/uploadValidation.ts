@@ -12,6 +12,22 @@ export const MODALITY_LABELS: Record<Modality, string> = {
   seg: "seg (optional)",
 };
 
+/**
+ * The filename suffix each slot carries in BraTS 2023 and later — the naming
+ * BraTS-Africa (BraTS-SSA) ships in. The 2021 suffixes (`t1`, `t1ce`, `t2`,
+ * `flair`) already read as the slot names; these do not, and nobody pairing
+ * `BraTS-SSA-00009-000-t2f.nii` with the FLAIR slot should have to know the
+ * table by heart. Shown as a hint only: the slot decides the modality, never
+ * the filename.
+ */
+export const BRATS2023_FILENAME_SUFFIX: Record<Modality, string> = {
+  t1: "t1n",
+  t1ce: "t1c",
+  t2: "t2w",
+  flair: "t2f",
+  seg: "seg",
+};
+
 export function hasAllowedNiftiExtension(filename: string): boolean {
   const name = filename.replaceAll("\\", "/").split("/").pop()?.toLowerCase() ?? "";
   return name.endsWith(".nii.gz") || name.endsWith(".nii");
