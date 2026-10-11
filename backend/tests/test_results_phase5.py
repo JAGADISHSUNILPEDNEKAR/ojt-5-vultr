@@ -1,7 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import create_ready_case_files, wait_for_job
+import numpy as np
+
+from tests.conftest import REQUIRED, create_ready_case_files, file_tuple, wait_for_job, write_nifti
 
 
 def test_measurements_and_metrics_endpoints(client: TestClient, tmp_path):
@@ -39,6 +41,42 @@ def test_measurements_and_metrics_endpoints(client: TestClient, tmp_path):
     # has different coordinates. So we expect some Dice/HD95.
     assert eval["mean_dice"] is not None
     assert eval["mean_hd95"] is not None
+
+
+def test_evaluation_against_a_brats_africa_ground_truth(client: TestClient, tmp_path):
+    """A BraTS-Africa case must be scoreable end to end.
+
+    Its ground truth numbers enhancing tumour 3. The report has to say which
+    numbering was read, so a Dice table can never be read as though it came
+    from the canonical labels when it did not.
+    """
+    shape = (8, 8, 8)
+    ground_truth = np.zeros(shape, dtype=np.int16)
+    ground_truth[1:4, 1:4, 1:4] = 1
+    ground_truth[2:5, 2:5, 2:5] = 2
+    ground_truth[3:6, 3:6, 3:6] = 3  # ET in the BraTS 2023 numbering
+
+    files = {
+        name: file_tuple(write_nifti(tmp_path / f"{name}.nii.gz", shape=shape))
+        for name in REQUIRED
+    }
+    files["seg"] = file_tuple(write_nifti(tmp_path / "seg.nii.gz", data=ground_truth))
+
+    response = client.post("/api/v1/evaluate", files=files)
+    assert response.status_code == 202
+
+    job = wait_for_job(client, response.json()["job_id"])
+    assert job["status"] == "COMPLETED"
+
+    report = client.get(f"/api/v1/results/{job['result_id']}/report").json()
+    evaluation = report["evaluation"]
+
+    assert evaluation["available"] is True
+    assert evaluation["ground_truth_label_convention"] == "brats2023"
+    # Scored on canonical labels: ET is reported as label 4, and the ground
+    # truth's enhancing region was read rather than seen as empty.
+    enhancing = next(c for c in evaluation["per_class"] if c["label"] == 4)
+    assert enhancing["dice"]["both_empty"] is False
 
 
 def test_missing_result_returns_404(client: TestClient):
