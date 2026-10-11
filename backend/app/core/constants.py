@@ -4,6 +4,8 @@ HARD failures reject the upload/case.
 WARNINGS are recorded and returned but do not block READY.
 """
 
+from collections.abc import Iterable
+
 try:
     from enum import StrEnum
 except ImportError:
@@ -20,8 +22,27 @@ OPTIONAL_MODALITIES: tuple[str, ...] = ("seg",)
 ALL_MODALITIES: tuple[str, ...] = REQUIRED_MODALITIES + OPTIONAL_MODALITIES
 
 # ── BraTS segmentation labels ────────────────────────────────────────────────
-# Raw BraTS dataset labels. Do not remap 3 → 4 at upload time.
+# Canonical labels (the BraTS 2021 numbering). Everything this service writes,
+# measures, scores and displays uses these, and nothing else.
 BRATS_SEG_LABELS: frozenset[int] = frozenset({0, 1, 2, 4})
+
+# BraTS 2023 and later — which is what BraTS-Africa (BraTS-SSA) ships — number
+# enhancing tumour 3 instead of 4. Labels 1 (NCR) and 2 (ED) are unchanged, and
+# no release uses 3 and 4 together, so the two sets identify the convention a
+# file was written in.
+BRATS2023_ET = 3
+BRATS2023_SEG_LABELS: frozenset[int] = frozenset({0, 1, 2, 3})
+
+LABEL_CONVENTION_2021 = "brats2021"
+LABEL_CONVENTION_2023 = "brats2023"
+
+# Shown to the reader whenever a 2023-convention segmentation is accepted. The
+# API and the UI render this string rather than their own wording.
+BRATS2023_LABEL_NOTE = (
+    "Segmentation uses the BraTS 2023 label convention (3 = enhancing tumour), "
+    "as BraTS-Africa does. Label 3 is read as enhancing tumour for scoring and "
+    "display; the uploaded file itself is stored exactly as supplied."
+)
 
 # Internal labels used during synthetic segmentation generation.
 # Label 3 is used internally for ET; it is remapped to 4 on export.
@@ -163,7 +184,47 @@ def to_brats_labels(mask: np.ndarray) -> np.ndarray:
 
     Internal labels: {0, 1, 2, 3}
     BraTS labels:    {0, 1, 2, 4}
+
+    This is the same arithmetic as `canonical_brats_mask()` but a different
+    claim: here 3 is *this application's* internal ET class, not a label any
+    file arrived with. Use `canonical_brats_mask()` for uploaded data.
     """
     out = mask.copy()
     out[mask == INTERNAL_ET] = BRATS_ET
     return out
+
+
+def detect_label_convention(labels: Iterable[int]) -> str | None:
+    """Which BraTS numbering a segmentation's label set was written in.
+
+    Returns ``LABEL_CONVENTION_2021`` for a subset of ``{0, 1, 2, 4}``,
+    ``LABEL_CONVENTION_2023`` for a subset of ``{0, 1, 2, 3}``, and ``None``
+    for anything else — including a mask holding both 3 and 4, where the two
+    conventions disagree about what 3 means and a guess would silently
+    relabel tumour.
+
+    A mask of only ``{0, 1, 2}`` is reported as 2021: the conventions agree on
+    those labels, and nothing is remapped either way.
+    """
+    present = {int(value) for value in labels}
+    if present <= BRATS_SEG_LABELS:
+        return LABEL_CONVENTION_2021
+    if present <= BRATS2023_SEG_LABELS:
+        return LABEL_CONVENTION_2023
+    return None
+
+
+def canonical_brats_mask(mask: np.ndarray) -> tuple[np.ndarray, str | None]:
+    """Return ``(mask in canonical labels, the convention it arrived in)``.
+
+    The only rewrite is BraTS 2023's ET 3 → canonical ET 4, so a BraTS-Africa
+    ground truth is scored against the model's output label for label. A mask
+    already canonical, or in no recognised convention, is returned untouched —
+    this never invents a mapping it cannot justify.
+    """
+    convention = detect_label_convention(np.unique(mask))
+    if convention != LABEL_CONVENTION_2023:
+        return mask, convention
+    out = mask.copy()
+    out[mask == BRATS2023_ET] = BRATS_ET
+    return out, convention
