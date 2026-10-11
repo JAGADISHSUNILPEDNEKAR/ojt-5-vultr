@@ -145,6 +145,10 @@ class EvaluationInfo(BaseModel):
     per_composite: list[CompositeMetrics] | None = None
     mean_composite_dice: DiceMetric | None = None
     mean_composite_hd95: HD95Metric | None = None
+    ground_truth_label_convention: Literal["brats2021", "brats2023"] | None = None
+    """Which BraTS numbering the uploaded ground truth used. `brats2023` (as
+    BraTS-Africa ships) means its enhancing tumour was read from label 3; the
+    metrics above are always reported on canonical labels."""
 
 
 class InputSimilarityInfo(BaseModel):
