@@ -330,7 +330,7 @@ export function PlaneView({
 
     // A measurement tool takes the click: it and the crosshair would otherwise
     // fight over the same gesture.
-    if (measurement && measurement.tool !== "none" && onMeasurementPoint) {
+    if (onMeasurementPoint) {
       onMeasurementPoint(plane, clampedX, clampedY);
       return;
     }

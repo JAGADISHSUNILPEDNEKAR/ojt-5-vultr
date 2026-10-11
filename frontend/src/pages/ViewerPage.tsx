@@ -833,9 +833,12 @@ export function ViewerPage() {
                     onCrosshairClick={handleCrosshairClick}
                     onSliceChange={handleSliceChange}
                     measurement={{
-                      tool: measurementPlane === plane ? measurementTool : "none",
-                      first: measurementPoints[0] ?? null,
-                      second: measurementPoints[1] ?? null,
+                      tool:
+                        measurementPlane === null || measurementPlane === plane
+                          ? measurementTool
+                          : "none",
+                      first: measurementPlane === plane ? (measurementPoints[0] ?? null) : null,
+                      second: measurementPlane === plane ? (measurementPoints[1] ?? null) : null,
                     }}
                     measurementDistance={
                       measurementPlane === plane &&

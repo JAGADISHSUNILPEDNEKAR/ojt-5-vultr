@@ -42,7 +42,7 @@ export function MeasurementOverlay({ state, distance, region }: MeasurementOverl
   return (
     <>
       <svg
-        className="pointer-events-none absolute inset-0 h-full w-full"
+        className="pointer-events-none absolute inset-0 z-10 h-full w-full"
         data-testid="measurement-overlay"
         aria-hidden
       >
@@ -84,7 +84,7 @@ export function MeasurementOverlay({ state, distance, region }: MeasurementOverl
       </svg>
 
       <div
-        className="pointer-events-none absolute bottom-2 left-2 right-2 rounded bg-ink-950/85 px-2.5 py-1.5 text-xs text-white"
+        className="pointer-events-none absolute bottom-2 left-2 right-2 z-20 rounded bg-ink-950/85 px-2.5 py-1.5 text-xs text-white"
         data-testid="measurement-readout"
       >
         {!complete ? (
