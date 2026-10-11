@@ -132,6 +132,7 @@ def test_spacing_mismatch(client, tmp_path: Path) -> None:
 
 
 def test_invalid_segmentation_labels(client, tmp_path: Path) -> None:
+    """A mask numbered in both conventions at once is ambiguous, not remapped."""
     case_id = _create(client)
     for name in REQUIRED:
         _upload(client, case_id, name, write_nifti(tmp_path / f"{name}.nii.gz"))
@@ -140,6 +141,63 @@ def test_invalid_segmentation_labels(client, tmp_path: Path) -> None:
     assert response.status_code == 422
     assert response.json()["error"] == "INVALID_SEGMENTATION_LABEL"
     assert "3" in response.json()["detail"]
+
+
+def test_a_label_in_neither_brats_convention_is_refused(client, tmp_path: Path) -> None:
+    case_id = _create(client)
+    for name in REQUIRED:
+        _upload(client, case_id, name, write_nifti(tmp_path / f"{name}.nii.gz"))
+    bad = write_nifti(tmp_path / "seg.nii.gz", segmentation=True, extra_label=7)
+    response = _upload(client, case_id, "seg", bad)
+    assert response.status_code == 422
+    assert response.json()["error"] == "INVALID_SEGMENTATION_LABEL"
+    assert "[7]" in response.json()["detail"]
+
+
+def test_brats2023_segmentation_is_accepted_with_a_note(client, tmp_path: Path) -> None:
+    """BraTS-Africa ships ET as label 3. The case must reach READY, and the
+    reader must be told which numbering was read."""
+    case_id = _create(client)
+    for name in REQUIRED:
+        _upload(client, case_id, name, write_nifti(tmp_path / f"{name}.nii.gz"))
+
+    seg = write_nifti(tmp_path / "seg.nii.gz", data=_brats2023_mask())
+    response = _upload(client, case_id, "seg", seg)
+    assert response.status_code == 200
+
+    completed = client.post(f"/api/v1/cases/{case_id}/complete")
+    assert completed.status_code == 200
+    body = completed.json()
+    assert body["status"] == "READY"
+    assert body["validation"]["ready_for_evaluation"] is True
+    assert any("BraTS 2023" in warning for warning in body["validation"]["warnings"])
+
+
+def test_brats2023_segmentation_is_stored_unchanged(client, tmp_path: Path) -> None:
+    """Accepting label 3 must not rewrite the reader's file on disk."""
+    import nibabel as nib
+
+    from app.core.config import get_settings
+
+    case_id = _create(client)
+    for name in REQUIRED:
+        _upload(client, case_id, name, write_nifti(tmp_path / f"{name}.nii.gz"))
+    assert _upload(
+        client, case_id, "seg", write_nifti(tmp_path / "seg.nii.gz", data=_brats2023_mask())
+    ).status_code == 200
+
+    stored = Path(get_settings().upload_dir).resolve() / "cases" / case_id / "input" / "seg.nii.gz"
+    labels = set(np.unique(np.asanyarray(nib.load(str(stored)).dataobj)).astype(int).tolist())
+    assert labels == {0, 1, 2, 3}
+
+
+def _brats2023_mask() -> np.ndarray:
+    """A segmentation in the BraTS 2023 numbering: ET is 3, and 4 is absent."""
+    volume = np.zeros((8, 8, 8), dtype=np.int16)
+    volume[1:4, 1:4, 1:4] = 1
+    volume[2:5, 2:5, 2:5] = 2
+    volume[3:6, 3:6, 3:6] = 3
+    return volume
 
 
 def test_case_size_limit(client, tmp_path: Path, monkeypatch, app) -> None:
