@@ -335,6 +335,30 @@ describe("ResultsPage", () => {
     expect(screen.getByText(/not interchangeable/i)).toBeInTheDocument();
   });
 
+  it("states when the ground truth arrived in the BraTS 2023 numbering", async () => {
+    const payload = result();
+    payload.evaluation.ground_truth_label_convention = "brats2023";
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue(payload);
+    renderResults();
+
+    // A BraTS-Africa ground truth labels ET 3 and is scored as label 4. The
+    // reader has to be able to see that, or the table cannot be checked
+    // against the file they uploaded.
+    const note = await screen.findByTestId("ground-truth-label-convention");
+    expect(note).toHaveTextContent(/BraTS 2023 label convention/i);
+    expect(note).toHaveTextContent(/reported below as label 4/i);
+  });
+
+  it("says nothing about label conventions for a canonical ground truth", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue(result());
+    renderResults();
+
+    await screen.findByTestId("mean-composite-dice");
+    expect(screen.queryByTestId("ground-truth-label-convention")).not.toBeInTheDocument();
+  });
+
   it("renders a Dice and HD95 row per nested region", async () => {
     vi.mocked(fetchJob).mockResolvedValue(job());
     vi.mocked(fetchResult).mockResolvedValue(result());
