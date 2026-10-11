@@ -521,6 +521,49 @@ describe("ViewerPage back navigation to results", () => {
       ).toBeInTheDocument();
     });
   });
+
+  describe("Measurement interactions", () => {
+    it("places first mark, prompts for second point, and completes measurement on click", async () => {
+      const mockedLoad = vi.mocked(loadNiftiFromUrl);
+      mockedLoad.mockResolvedValue(mockVolume);
+
+      renderViewer();
+      await screen.findByText("AXIAL");
+
+      // Activate Distance measurement tool
+      const distanceBtn = screen.getByRole("button", { name: /distance/i });
+      fireEvent.click(distanceBtn);
+
+      const axialPlane = screen.getByText("AXIAL").closest(".viewer-plane-card")!;
+      const canvasArea = axialPlane.querySelector(".viewer-plane-canvas-area")!;
+      vi.spyOn(canvasArea, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        right: 200,
+        bottom: 200,
+        width: 200,
+        height: 200,
+      } as DOMRect);
+
+      // Click first point
+      fireEvent.click(canvasArea, { clientX: 50, clientY: 50 });
+
+      expect(await screen.findByTestId("measurement-overlay")).toBeInTheDocument();
+      expect(screen.getByText(/click a second point to measure/i)).toBeInTheDocument();
+
+      // Click second point on the same plane
+      fireEvent.click(canvasArea, { clientX: 100, clientY: 100 });
+
+      const overlay = screen.getByTestId("measurement-overlay");
+      expect(overlay.querySelector("line")).toBeInTheDocument();
+      expect(overlay.querySelectorAll("circle")).toHaveLength(2);
+
+      const readout = screen.getByTestId("measurement-readout");
+      expect(readout).toHaveTextContent(/in-plane/i);
+      expect(screen.getByRole("button", { name: /save/i })).toBeInTheDocument();
+      expect(screen.getByPlaceholderText(/label \(optional\)/i)).toBeInTheDocument();
+    });
+  });
 });
 
 
