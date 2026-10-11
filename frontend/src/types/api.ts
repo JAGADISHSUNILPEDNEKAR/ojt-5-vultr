@@ -253,6 +253,13 @@ export interface CompositeMetrics {
   hd95: HD95Metric | null;
 }
 
+/**
+ * Which BraTS numbering a segmentation was written in: 2021 labels enhancing
+ * tumour 4, 2023 (what BraTS-Africa ships) labels it 3. Uploads may use
+ * either; everything this app displays is on the 2021 labels.
+ */
+export type LabelConvention = "brats2021" | "brats2023";
+
 export interface EvaluationInfo {
   available: boolean;
   ground_truth_available: boolean;
@@ -264,6 +271,12 @@ export interface EvaluationInfo {
   /** Mean over WT/TC/ET — the BraTS convention. A different number. */
   mean_composite_dice: DiceMetric | null;
   mean_composite_hd95: HD95Metric | null;
+  /**
+   * Which BraTS numbering the uploaded ground truth used. "brats2023" (as
+   * BraTS-Africa ships) means its enhancing tumour was read from label 3. The
+   * metrics above are always on the canonical labels either way.
+   */
+  ground_truth_label_convention?: LabelConvention | null;
 }
 
 /**
