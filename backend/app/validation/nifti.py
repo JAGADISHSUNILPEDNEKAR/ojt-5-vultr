@@ -11,10 +11,14 @@ from nibabel.spatialimages import SpatialImage
 from app.core.constants import (
     AFFINE_ATOL,
     AFFINE_RTOL,
+    BRATS2023_LABEL_NOTE,
+    BRATS2023_SEG_LABELS,
     BRATS_SEG_LABELS,
+    LABEL_CONVENTION_2023,
     SPACING_ATOL,
     SPACING_RTOL,
     ErrorCode,
+    detect_label_convention,
 )
 from app.core.errors import AppError
 
@@ -27,6 +31,9 @@ class VolumeInfo:
     orientation: tuple[str, str, str]
     warnings: list[str] = field(default_factory=list)
     unique_labels: list[int] | None = None
+    label_convention: str | None = None
+    """Which BraTS numbering a segmentation arrived in — `brats2021` (ET 4)
+    or `brats2023` (ET 3, as BraTS-Africa ships). None for a non-segmentation."""
     content_sha256: str | None = None
     """SHA-256 of the squeezed voxel array; detects the same volume uploaded
     under two modality slots. It says nothing about MRI contrast."""
@@ -130,19 +137,19 @@ def inspect_nifti(path: Path, *, is_segmentation: bool, case_id: str | None = No
         warnings.append("qform and sform differ; the loader affine was used. No resampling was applied.")
 
     unique_labels: list[int] | None = None
+    label_convention: str | None = None
     if is_segmentation:
         unique_labels = sorted({int(v) for v in np.unique(data)})
-        unexpected = [label for label in unique_labels if label not in BRATS_SEG_LABELS]
-        if unexpected:
+        label_convention = detect_label_convention(unique_labels)
+        if label_convention is None:
             raise AppError(
                 ErrorCode.INVALID_SEGMENTATION_LABEL,
-                (
-                    f"Segmentation contains labels {unexpected} that are not BraTS labels "
-                    f"{{0, 1, 2, 4}}. Label 3 is not accepted as an alias for enhancing tumor."
-                ),
+                _label_rejection(unique_labels),
                 status_code=422,
                 case_id=case_id,
             )
+        if label_convention == LABEL_CONVENTION_2023:
+            warnings.append(BRATS2023_LABEL_NOTE)
 
     orientation = orientation_from_affine(affine)
     return VolumeInfo(
@@ -152,7 +159,32 @@ def inspect_nifti(path: Path, *, is_segmentation: bool, case_id: str | None = No
         orientation=(orientation[0], orientation[1], orientation[2]),
         warnings=warnings,
         unique_labels=unique_labels,
+        label_convention=label_convention,
         content_sha256=hashlib.sha256(np.ascontiguousarray(data).tobytes()).hexdigest(),
+    )
+
+
+def _label_rejection(labels: list[int]) -> str:
+    """Why a segmentation's label set belongs to no BraTS convention.
+
+    Two different faults, and a reader can only act on the right one: a mask
+    numbered in both conventions at once, or a label from neither.
+    """
+    present = set(labels)
+    # A label from outside both sets is reported first: it has to go whichever
+    # convention the mask is meant to be in.
+    unexpected = sorted(present - BRATS_SEG_LABELS - BRATS2023_SEG_LABELS)
+    if unexpected:
+        return (
+            f"Segmentation contains labels {unexpected} that belong to no BraTS label "
+            "set. Accepted: {0, 1, 2, 4} (BraTS 2021) or {0, 1, 2, 3} (BraTS 2023, "
+            "including BraTS-Africa), where 3 is enhancing tumour."
+        )
+    return (
+        f"Segmentation contains both label 3 and label 4 ({labels}). BraTS 2021 "
+        "numbers enhancing tumour 4 and BraTS 2023 (including BraTS-Africa) "
+        "numbers it 3, so a mask holding both is ambiguous and is not remapped. "
+        "Re-export it in one convention."
     )
 
 
