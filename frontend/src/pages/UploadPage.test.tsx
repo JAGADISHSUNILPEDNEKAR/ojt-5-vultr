@@ -31,6 +31,23 @@ describe("UploadPage", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Required modality 'T1' is missing.");
   });
 
+  it("names the BraTS 2023 filename suffix beside each slot", () => {
+    renderUpload();
+    // A BraTS-Africa study ships -t1n/-t1c/-t2w/-t2f, which do not read as the
+    // slot names; the pairing has to be on the page, not in the reader's head.
+    const flair = document.getElementById("modality-flair")?.closest("div");
+    expect(flair).toHaveTextContent("…-t2f.nii[.gz]");
+    const t1ce = document.getElementById("modality-t1ce")?.closest("div");
+    expect(t1ce).toHaveTextContent("…-t1c.nii[.gz]");
+  });
+
+  it("says both label conventions are accepted for the segmentation", () => {
+    renderUpload();
+    expect(screen.getByText(/BraTS-SSA/)).toHaveTextContent(
+      /number(ing)? enhancing\s+tumour 4 \(2021\) or 3 \(2023\)/i,
+    );
+  });
+
   it("rejects an invalid extension in the T1 slot", () => {
     renderUpload();
     const input = document.getElementById("modality-t1") as HTMLInputElement;
