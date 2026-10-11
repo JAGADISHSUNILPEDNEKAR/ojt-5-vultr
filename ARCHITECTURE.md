@@ -358,19 +358,46 @@ else is a 400 before any path is constructed, so the route cannot be walked.
 
 **Hard failure:** unreadable NIfTI, not 3D, non-finite affine/spacing/voxels, missing
 required modality, duplicate modality, shape/affine/spacing mismatch, `seg` labels
-outside `{0,1,2,4}`, case over `MAX_UPLOAD_SIZE_MB`.
+in neither BraTS convention, case over `MAX_UPLOAD_SIZE_MB`.
 
-**Warning only:** all-zero volume; qform/sform disagreement.
+**Warning only:** all-zero volume; qform/sform disagreement; a `seg` in the BraTS
+2023 numbering.
 
-No resampling. Label `3` is not rewritten to `4` on upload.
+No resampling, and no file is rewritten on upload.
 
 ## BraTS label semantics
 
-Uploads carry raw BraTS labels `{0, 1, 2, 4}`. The mock generates internally with
-`3` for ET and converts once, in `to_brats_labels()` in `app/core/constants.py`,
-before anything is written to disk. Every exported artifact and every API response
-uses BraTS labels. A real model that emits class `3` must call the same function —
-internal class `3` is never displayed as "BraTS label 3".
+### Two numberings in, one out
+
+BraTS 2021 labels enhancing tumour `4`. BraTS 2023 and later — which is what
+BraTS-Africa (BraTS-SSA) ships — label it `3`, with NCR `1` and ED `2` unchanged.
+A `seg` upload may be in either; `{0,1,2,4}` is the canonical set and everything
+this service writes, measures, scores and displays uses it.
+
+`detect_label_convention()` in `app/core/constants.py` places an uploaded mask by
+its label set, and `canonical_brats_mask()` is the one place a `3` becomes a `4`.
+Rules it enforces:
+
+* A mask holding **both** `3` and `4` is refused, not remapped. The two
+  conventions disagree about what `3` means there, and guessing relabels tumour.
+* A mask of only `{0,1,2}` is treated as canonical. The conventions agree on
+  those labels and nothing is rewritten either way.
+* The **stored file is never rewritten**. Remapping happens when the ground truth
+  is read for scoring, so the bytes on disk stay the ones the reader uploaded.
+* Accepting a `3` is a validation **warning**, surfaced on the case and repeated
+  on the result as `evaluation.ground_truth_label_convention`. Scoring a BraTS
+  2023 ground truth as if it were canonical would report ET and TC Dice of 0
+  against a correct prediction, so which numbering was read is never implicit.
+
+### Internal class 3 is a different thing
+
+The mock generates internally with `3` for ET and converts once, in
+`to_brats_labels()`, before anything is written to disk. Every exported artifact
+and every API response uses canonical BraTS labels. A real model that emits class
+`3` must call the same function — internal class `3` is never displayed as
+"BraTS label 3". That `3` is this application's own class index and has nothing
+to do with the BraTS 2023 label of the same number; `canonical_brats_mask()` is
+for uploaded data, `to_brats_labels()` for data this service generated.
 
 The frontend keeps the matching display config in `src/types/viewer.ts`
 (`REGION_CONFIG`), keyed by BraTS label. Results and viewer read the same table,
@@ -408,6 +435,12 @@ keep their existing meaning — the mean over the per-label classes — and
 `mean_composite_dice` / `mean_composite_hd95` are the BraTS-convention mean
 over WT/TC/ET. Redefining the existing field would have changed a displayed
 number's meaning silently, so it was not touched.
+
+Every number in the block is on the canonical labels whatever the uploaded
+ground truth used, so `evaluation.ground_truth_label_convention` states which
+numbering was read. It is also a column in the measurements CSV: a Dice value
+is not interpretable without knowing that a `3` in the reader's own file was
+scored as enhancing tumour.
 
 ### Extents are mask measurements, and say so
 
