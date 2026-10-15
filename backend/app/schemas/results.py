@@ -188,6 +188,58 @@ class InputSimilarityInfo(BaseModel):
     detail: str
 
 
+class SlotRelation(BaseModel):
+    """One intensity relationship the slot check measures, in plain language."""
+
+    id: str
+    asserts: str
+
+
+class SlotSwapDetection(BaseModel):
+    """What a given slot swap did in testing. Measured, and small.
+
+    ``of`` is 15 — the studies available locally. It is carried with every
+    entry so a rate can never be quoted without its denominator.
+    """
+
+    swap: list[str]
+    caught: int
+    of: int
+
+
+class SlotPlausibilityInfo(BaseModel):
+    """Whether the four volumes look like the slots they were declared in.
+
+    A reader who uploads T1ce into the T2 slot gets a confident, completely
+    invalid segmentation; this is the warning for that. Three rules hold it to
+    what it can support:
+
+    * It is **never a gate and never a reassignment.** Slot identity stays the
+      user's declaration — the honest design — and this only reports that the
+      declaration and the images disagree.
+    * ``plausible`` is the **absence of a contradiction, not a confirmation**,
+      and ``blind_spot`` says so on every result: a T1/T1ce swap was caught in
+      1 of 15 studies and cannot be detected by this method in principle.
+    * ``not_available`` is returned whenever the check could not run. An
+      absent check must never render as a passing one.
+
+    ``note`` carries the server's exact wording for an implausible result and
+    is ``None`` otherwise; a client renders it rather than its own, so the two
+    cannot drift.
+    """
+
+    status: Literal["plausible", "implausible", "not_available"]
+    margins: dict[str, float] = Field(default_factory=dict)
+    """Signed margin per relation. Positive means the relation held."""
+    failed_relations: list[str] = Field(default_factory=list)
+    relations: list[SlotRelation] = Field(default_factory=list)
+    swap_detection: list[SlotSwapDetection] = Field(default_factory=list)
+    evidence: str | None = None
+    blind_spot: str | None = None
+    detail: str
+    note: str | None = None
+
+
 class ProvenanceInfo(BaseModel):
     """Where a result came from, and whether that can be trusted.
 
@@ -268,6 +320,7 @@ class ResultResponse(BaseModel):
     # and `who_grade`: a client reads `input_similarity.status` rather than
     # probing for a field. It never gates a job and never alters an output.
     input_similarity: InputSimilarityInfo
+    slot_plausibility: SlotPlausibilityInfo
     # Present only when a reader has corrected this result's segmentation. The
     # model's own mask and measurements above are unchanged by it.
     correction: CorrectionInfo | None = None
@@ -287,6 +340,7 @@ class ReportResponse(BaseModel):
     classification: ClassificationInfo
     who_grade: WhoGradeInfo
     input_similarity: InputSimilarityInfo
+    slot_plausibility: SlotPlausibilityInfo
     correction: CorrectionInfo | None = None
     provenance: ProvenanceInfo
     created_at: datetime
