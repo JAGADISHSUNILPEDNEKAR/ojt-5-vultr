@@ -145,10 +145,18 @@ class EvaluationInfo(BaseModel):
     per_composite: list[CompositeMetrics] | None = None
     mean_composite_dice: DiceMetric | None = None
     mean_composite_hd95: HD95Metric | None = None
-    ground_truth_label_convention: Literal["brats2021", "brats2023"] | None = None
+    ground_truth_label_convention: Literal["brats2021", "brats2023", "brats2024"] | None = None
     """Which BraTS numbering the uploaded ground truth used. `brats2023` (as
-    BraTS-Africa ships) means its enhancing tumour was read from label 3; the
-    metrics above are always reported on canonical labels."""
+    BraTS-Africa ships) means its enhancing tumour was read from label 3, and
+    `brats2024` (the post-treatment release) that it was read from label 3 with
+    label 4 taken as a resection cavity; the metrics above are always reported
+    on canonical labels."""
+
+    ground_truth_resection_cavity_voxels: int | None = None
+    """How many ground-truth voxels were labelled resection cavity and so
+    scored as background — there is no such class to score them against. Only
+    set for `brats2024`; `None` means the question does not arise, never that
+    the count was zero."""
 
 
 class InputSimilarityInfo(BaseModel):
