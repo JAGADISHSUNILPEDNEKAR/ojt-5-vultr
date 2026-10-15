@@ -436,6 +436,36 @@ export function normalizeToGrayscale(
   return result;
 }
 
+/**
+ * The stored voxel value under a fractional position in a displayed slice.
+ *
+ * Reads the same `values` array the grayscale pixels were made from, so the
+ * number reported is by construction the value of the pixel under the cursor —
+ * it cannot drift from what is drawn.
+ *
+ * "Stored" is exact: `lib/nifti.ts` does not apply `scl_slope` / `scl_inter`,
+ * so this is the number in the file and not a rescaled physical quantity. MRI
+ * has no absolute units for it to be rescaled into anyway, which is why every
+ * surface that shows it says *arbitrary units*.
+ *
+ * Returns null outside the slice, so a readout can be absent rather than zero.
+ */
+export function sampleSliceValue(
+  slice: { values: Float32Array; width: number; height: number },
+  xFraction: number,
+  yFraction: number,
+): number | null {
+  if (!Number.isFinite(xFraction) || !Number.isFinite(yFraction)) return null;
+  if (xFraction < 0 || xFraction >= 1 || yFraction < 0 || yFraction >= 1) return null;
+
+  const x = Math.floor(xFraction * slice.width);
+  const y = Math.floor(yFraction * slice.height);
+  if (x < 0 || x >= slice.width || y < 0 || y >= slice.height) return null;
+
+  const value = slice.values[y * slice.width + x];
+  return value === undefined || !Number.isFinite(value) ? null : value;
+}
+
 /** Apply minimal display-only brightness and contrast adjustments. */
 export function adjustDisplayWindow(
   grayPixels: Uint8Array,
