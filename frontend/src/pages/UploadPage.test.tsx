@@ -41,11 +41,16 @@ describe("UploadPage", () => {
     expect(t1ce).toHaveTextContent("…-t1c.nii[.gz]");
   });
 
-  it("says both label conventions are accepted for the segmentation", () => {
+  it("says all three label conventions are accepted for the segmentation", () => {
     renderUpload();
-    expect(screen.getByText(/BraTS-SSA/)).toHaveTextContent(
-      /number(ing)? enhancing\s+tumour 4 \(2021\) or 3 \(2023\)/i,
+    const copy = screen.getByText(/BraTS-SSA/);
+    expect(copy).toHaveTextContent(
+      /number(ing)? enhancing\s+tumour 4 \(2021\) or 3 \(2023 and 2024\)/i,
     );
+    // 4 means enhancing tumour in 2021 and a resection cavity in 2024. A
+    // reader uploading a post-treatment mask has to know which one this
+    // service scores before they read a Dice table.
+    expect(copy).toHaveTextContent(/resection cavity at 4/i);
   });
 
   it("rejects an invalid extension in the T1 slot", () => {
