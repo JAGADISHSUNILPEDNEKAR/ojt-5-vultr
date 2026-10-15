@@ -255,10 +255,11 @@ export interface CompositeMetrics {
 
 /**
  * Which BraTS numbering a segmentation was written in: 2021 labels enhancing
- * tumour 4, 2023 (what BraTS-Africa ships) labels it 3. Uploads may use
- * either; everything this app displays is on the 2021 labels.
+ * tumour 4, 2023 (what BraTS-Africa ships) labels it 3, and 2024 post-treatment
+ * labels it 3 with a resection cavity at 4. Uploads may use any of the three;
+ * everything this app displays is on the 2021 labels.
  */
-export type LabelConvention = "brats2021" | "brats2023";
+export type LabelConvention = "brats2021" | "brats2023" | "brats2024";
 
 export interface EvaluationInfo {
   available: boolean;
@@ -273,10 +274,17 @@ export interface EvaluationInfo {
   mean_composite_hd95: HD95Metric | null;
   /**
    * Which BraTS numbering the uploaded ground truth used. "brats2023" (as
-   * BraTS-Africa ships) means its enhancing tumour was read from label 3. The
-   * metrics above are always on the canonical labels either way.
+   * BraTS-Africa ships) means its enhancing tumour was read from label 3, and
+   * "brats2024" that it was read from label 3 with label 4 taken as a resection
+   * cavity. The metrics above are always on the canonical labels either way.
    */
   ground_truth_label_convention?: LabelConvention | null;
+  /**
+   * Ground-truth voxels labelled resection cavity, which were scored as
+   * background because no class names them. Only set for "brats2024"; null
+   * means the question does not arise, not that the count was zero.
+   */
+  ground_truth_resection_cavity_voxels?: number | null;
 }
 
 /**
