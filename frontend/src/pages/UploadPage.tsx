@@ -161,10 +161,12 @@ export function UploadPage() {
           files are not accepted. Inference is not run in this phase.
         </p>
         <p className="mt-3 text-sm text-ink-500">
-          BraTS 2021 and BraTS 2023 studies are both accepted, BraTS-Africa
-          (BraTS-SSA) among them. An optional segmentation may number enhancing
-          tumour 4 (2021) or 3 (2023); either is read, and the file is stored as
-          supplied.
+          BraTS 2021, BraTS 2023 (BraTS-Africa / BraTS-SSA among them) and BraTS
+          2024 post-treatment studies are all accepted. An optional segmentation
+          may number enhancing tumour 4 (2021) or 3 (2023 and 2024); each is
+          read, and the file is stored as supplied. A 2024 mask also carries a
+          resection cavity at 4, which is scored as background because this
+          model has no class for it.
         </p>
       </header>
 
