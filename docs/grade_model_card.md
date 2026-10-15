@@ -211,6 +211,16 @@ output is unchanged; the result panel now reports a split ensemble as
 unresolved and shows the calibration bin and operating point beside every
 grade (`app/inference/grade/reliability.py`).
 
+The bin is reported with **how many evaluation patients populate it**, because
+the count is what makes the rate readable: 0.9–1.0 holds 49 patients, 0.7–0.8
+holds six, and 0.5–0.6 — where `BraTS-SSA-00040` and `BraTS-SSA-00018` both
+land — holds none. A band of fewer than ten patients is marked thin and
+reported as a count rather than as an accuracy; an empty band is stated as "no
+evaluation patients in this probability band" and never as a percentage, and it
+is raised above the grade rather than left in a panel below it. A probability
+near the threshold with no evaluation support behind it is not a borderline
+case; it is a case this model was not evaluated on.
+
 This is ten studies with no grade ground truth — an observation of the
 model's behaviour, not an evaluation of its accuracy. It does not substitute
 for §11.
