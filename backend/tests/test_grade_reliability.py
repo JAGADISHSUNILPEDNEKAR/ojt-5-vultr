@@ -13,9 +13,15 @@ import pytest
 
 from app.inference.grade.reliability import (
     CALIBRATION_BINS,
+    CALIBRATION_PATIENTS,
+    CALIBRATION_SUPPORT_NOTE,
+    LARGEST_BIN_N,
+    MIN_PATIENTS_FOR_A_RATE,
     OPERATING_POINT,
+    calibration_artifact_bins,
     calibration_bin_for,
     reliability_for,
+    support_for,
 )
 from app.services.result_service import build_who_grade_info
 
@@ -151,7 +157,7 @@ def test_a_result_stored_before_this_field_existed_gains_it():
     info = build_who_grade_info(_grade(0.9982, "4", UNANIMOUS_SEEDS), None)
 
     assert info.reliability is not None
-    assert info.reliability.calibration_bin["n"] == 49
+    assert info.reliability.calibration_bin.n == 49
 
 
 def test_a_record_with_no_per_seed_data_still_reports_the_bin():
@@ -159,7 +165,7 @@ def test_a_record_with_no_per_seed_data_still_reports_the_bin():
 
     assert info.reliability.status == "decisive"
     assert info.reliability.seed_agreement is None
-    assert info.reliability.calibration_bin["observed"] == pytest.approx(0.5)
+    assert info.reliability.calibration_bin.observed == pytest.approx(0.5)
 
 
 @pytest.mark.parametrize("bad", [None, "x", -1.0, 2.0])
@@ -173,3 +179,157 @@ def test_a_malformed_per_model_entry_is_skipped_not_fatal():
     r = reliability_for(0.5176, "4", [{"seed": 1}, "nonsense", SSA_00040_SEEDS[0]])
 
     assert r["status"] in {"decisive", "unresolved"}
+
+
+# ── Evidential support for the probability (target.md item 1) ───────────────
+#
+# The grade probability was always shown; how much evaluation data stands
+# behind a probability of that size was not. These pin the half that makes the
+# number readable: the count, the tier, and the words — and in particular that
+# an empty bin can never leave the server as a percentage.
+
+
+def test_the_shipped_bins_match_the_committed_calibration_artifact():
+    """The bin table is a copy, so it is a copy that cannot drift.
+
+    `docs/` is not in the deployment image, so the table ships as a Python
+    constant rather than a read of the artifact. This is what keeps the two
+    honest: every bound, count, mean and observed rate is asserted against
+    `docs/grade_resnet18_roi_v2_calibration.json`.
+    """
+    artifact = calibration_artifact_bins()
+    assert artifact is not None, (
+        "docs/grade_resnet18_roi_v2_calibration.json must be committed"
+    )
+    assert len(artifact) == len(CALIBRATION_BINS)
+
+    for shipped, stored in zip(CALIBRATION_BINS, artifact):
+        assert shipped["lower"] == pytest.approx(stored["lower"], abs=5e-4)
+        assert shipped["upper"] == pytest.approx(stored["upper"], abs=5e-4)
+        assert shipped["n"] == stored["n"]
+        if stored["predicted"] is None:
+            assert shipped["predicted"] is None
+        else:
+            assert shipped["predicted"] == pytest.approx(stored["predicted"], abs=5e-4)
+        if stored["observed"] is None:
+            assert shipped["observed"] is None
+        else:
+            assert shipped["observed"] == pytest.approx(stored["observed"], abs=5e-4)
+
+
+def test_the_cohort_size_is_the_sum_of_the_bins():
+    """75 patients, derived rather than restated: a count beside a bin and the
+    cohort it is a fraction of cannot disagree."""
+    assert CALIBRATION_PATIENTS == 75
+    assert CALIBRATION_PATIENTS == sum(entry["n"] for entry in CALIBRATION_BINS)
+
+
+def test_an_empty_bin_is_stated_in_words_and_never_as_a_percentage():
+    """The acceptance condition for item 1. p = 0.5176 — the real Africa case —
+    lands in the one bin with no patients, and the 0.5 threshold hides it."""
+    bin_ = calibration_bin_for(0.5176)
+
+    assert bin_["support"] == "none"
+    assert bin_["n"] == 0
+    assert bin_["observed_patients"] is None
+    assert "no evaluation patients in this probability band" in (
+        bin_["support_statement"].lower()
+    )
+    # The band's own bounds are percentages of probability and belong here.
+    # What must not appear is a RATE: no observed fraction, no "x% were grade
+    # 4", from zero patients.
+    assert "grade 4" not in bin_["support_statement"]
+    assert "has not been measured" in bin_["support_statement"]
+
+
+def test_a_thinly_populated_bin_says_so_in_words():
+    """n = 6 and observed 0.5 is three patients. The rate is shown, and so is
+    what a single patient is worth in it."""
+    bin_ = calibration_bin_for(0.757)
+
+    assert bin_["support"] == "thin"
+    assert bin_["n"] == 6
+    assert bin_["observed_patients"] == 3
+    assert "3 of 6 evaluation patients" in bin_["support_statement"]
+    assert "not an accuracy for this band" in bin_["support_statement"]
+
+
+def test_a_bin_of_one_is_not_phrased_as_a_fraction():
+    bin_ = calibration_bin_for(0.45)
+
+    assert bin_["n"] == 1
+    assert "1 of 1" not in bin_["support_statement"]
+    assert "single patient is the whole band" in bin_["support_statement"]
+
+
+def test_a_measured_bin_reports_its_count_and_its_rate():
+    bin_ = calibration_bin_for(0.9982)
+
+    assert bin_["support"] == "measured"
+    assert bin_["observed_patients"] == 47
+    assert "47 of 49 evaluation patients" in bin_["support_statement"]
+    assert "96%" in bin_["support_statement"]
+
+
+def test_only_the_two_top_bins_clear_the_bar_for_a_rate():
+    """Where the thin/measured line falls is a claim in itself, so it is pinned.
+    Everything below 0.8 is a handful of patients."""
+    measured = [
+        (entry["lower"], entry["upper"])
+        for entry in CALIBRATION_BINS
+        if support_for(entry["n"]) == "measured"
+    ]
+
+    assert measured == [(0.8, 0.9), (0.9, 1.0)]
+    assert MIN_PATIENTS_FOR_A_RATE == 10
+
+
+@pytest.mark.parametrize(
+    "n,expected",
+    [(0, "none"), (-1, "none"), (None, "none"), (True, "none"), (1, "thin"),
+     (9, "thin"), (10, "measured"), (49, "measured")],
+)
+def test_the_support_tier_of_a_count(n, expected):
+    assert support_for(n) == expected
+
+
+def test_the_support_bar_is_a_fraction_of_the_best_populated_bin():
+    """A width to draw, not a statistic. Scaled to the top bin so the reader
+    sees this band against the best this model has."""
+    assert calibration_bin_for(0.9982)["support_bar"] == pytest.approx(1.0)
+    assert calibration_bin_for(0.5176)["support_bar"] == pytest.approx(0.0)
+    assert calibration_bin_for(0.85)["support_bar"] == pytest.approx(10 / LARGEST_BIN_N, abs=1e-4)
+
+    for entry in CALIBRATION_BINS:
+        bar = calibration_bin_for((entry["lower"] + entry["upper"]) / 2)["support_bar"]
+        assert 0.0 <= bar <= 1.0
+
+
+def test_the_note_ships_with_the_readout_from_the_servers_own_copy():
+    """Rendered by the client rather than written there, exactly as
+    CORRECTION_NOTE is, so the two cannot drift."""
+    r = reliability_for(0.5176, "4", SSA_00040_SEEDS)
+
+    assert r["calibration_note"] == CALIBRATION_SUPPORT_NOTE
+    assert r["calibration_patients"] == CALIBRATION_PATIENTS
+    assert "has not been measured" in CALIBRATION_SUPPORT_NOTE
+    assert "it is unverified" in CALIBRATION_SUPPORT_NOTE
+    assert "was not evaluated on" in CALIBRATION_SUPPORT_NOTE
+
+
+def test_the_note_does_not_call_the_probability_a_confidence():
+    """The banned feature is a confidence badge (target.md §6.2). This item is
+    its inverse and must not acquire its vocabulary."""
+    assert "confiden" not in CALIBRATION_SUPPORT_NOTE.lower()
+
+
+def test_the_support_block_reaches_the_api_shape():
+    info = build_who_grade_info(_grade(0.5176, "4", SSA_00040_SEEDS), None)
+
+    assert info.reliability.calibration_bin.support == "none"
+    assert info.reliability.calibration_bin.support_bar == 0.0
+    assert info.reliability.calibration_note == CALIBRATION_SUPPORT_NOTE
+    assert info.reliability.calibration_patients == 75
+    # And still never touches the locked output.
+    assert info.probability_grade_4 == pytest.approx(0.5176)
+    assert info.grade_group == "4"
