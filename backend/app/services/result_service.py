@@ -40,6 +40,7 @@ from app.schemas.results import (
     ProvenanceInfo,
     ResultResponse,
     SegmentationInfo,
+    SlotPlausibilityInfo,
 )
 
 logger = logging.getLogger(__name__)
@@ -99,6 +100,38 @@ def build_input_similarity_info(raw: object) -> InputSimilarityInfo:
             ),
         )
     return info
+
+
+_SLOT_ABSENT_DETAIL = (
+    "No slot-plausibility check was recorded for this result. It was produced "
+    "before the check existed, or the check could not run, so nothing is "
+    "claimed about whether the four volumes are in the slots they were "
+    "declared in."
+)
+
+
+def build_slot_plausibility_info(raw: object) -> SlotPlausibilityInfo:
+    """Parse the stored slot-plausibility block into its API shape.
+
+    An unreadable or absent record becomes ``not_available``, never the
+    reassuring ``plausible``. The asymmetry is the point: this check's whole
+    value is that it speaks up, so a record that cannot be read must not be
+    presented as one that had nothing to say.
+    """
+    if not isinstance(raw, dict):
+        return SlotPlausibilityInfo(status="not_available", detail=_SLOT_ABSENT_DETAIL)
+
+    try:
+        return SlotPlausibilityInfo.model_validate(raw)
+    except Exception:  # noqa: BLE001 - a malformed record never reassures
+        logger.warning("slot_plausibility_record_unparsable")
+        return SlotPlausibilityInfo(
+            status="not_available",
+            detail=(
+                "The stored slot-plausibility record could not be read, so "
+                "nothing is reported about the slot assignment for this study."
+            ),
+        )
 
 
 def build_classification_info(
@@ -457,6 +490,9 @@ class ResultService:
             ),
             input_similarity=build_input_similarity_info(
                 metadata_data.get("input_similarity")
+            ),
+            slot_plausibility=build_slot_plausibility_info(
+                metadata_data.get("slot_plausibility")
             ),
             correction=(
                 self.correction_info(result.correction)

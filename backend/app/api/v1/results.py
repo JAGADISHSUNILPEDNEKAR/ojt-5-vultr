@@ -62,6 +62,7 @@ def get_report(
         classification=response.classification,
         who_grade=response.who_grade,
         input_similarity=response.input_similarity,
+        slot_plausibility=response.slot_plausibility,
         provenance=response.provenance,
         created_at=response.created_at,
     )

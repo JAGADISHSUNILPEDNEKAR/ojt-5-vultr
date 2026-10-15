@@ -394,10 +394,15 @@ class JobQueue:
                 # inference, classification or grading succeeded. Its own error
                 # boundary: a check that cannot run must report that it could
                 # not, never fail the job and never reassure.
-                inference_result.metadata["input_similarity"] = self._assess_input_domain(
+                # Both checks read the same four volumes, so they are loaded
+                # once: four 240x240x155 float32 arrays is 140 MB, and this
+                # worker shares 8 GB with the models.
+                similarity, slots = self._assess_input_volumes(
                     case_dir=paths.input_dir,
                     case_id=item.case_id,
                 )
+                inference_result.metadata["input_similarity"] = similarity
+                inference_result.metadata["slot_plausibility"] = slots
 
                 inference_result.metadata["classification"] = self._classify_case(
                     case_dir=paths.input_dir,
@@ -515,14 +520,18 @@ class JobQueue:
             session.close()
 
 
-    def _assess_input_domain(self, *, case_dir: Path, case_id: str) -> dict:
-        """Compare this case's intensity distribution to the reference. NEVER raises.
+    def _assess_input_volumes(
+        self, *, case_dir: Path, case_id: str
+    ) -> tuple[dict, dict]:
+        """Both advisory input checks, from one load of the four volumes.
 
-        The comparison is indicative and additive. It does not gate the job, it
-        does not alter the segmentation, the measurements or any prediction, and
-        a failure here leaves all of them intact. A check that cannot run
-        reports ``not_available`` rather than the reassuring
-        ``within_reference``, because an absent comparison is not a passing one.
+        Returns ``(input_similarity, slot_plausibility)``. NEVER raises.
+
+        Both are indicative and additive. Neither gates the job, neither alters
+        the segmentation, the measurements or any prediction, and a failure here
+        leaves all of them intact. A check that cannot run reports
+        ``not_available`` rather than the reassuring ``within_reference`` /
+        ``plausible``, because an absent check is not a passing one.
         """
         # Deferred like the other heavy imports in this module, so a mock-mode
         # host pays for them only when a job actually runs.
@@ -552,30 +561,53 @@ class JobQueue:
                 )
 
             assessment = input_domain.assess(volumes)
+            slots = input_domain.assess_slots(volumes)
             del volumes
             gc.collect()
 
             logger.info(
-                "input_similarity_assessed",
-                extra={"case_id": case_id, "similarity_status": assessment.status},
+                "input_checks_assessed",
+                extra={
+                    "case_id": case_id,
+                    "similarity_status": assessment.status,
+                    "slot_status": slots.status,
+                    "slot_failed_relations": slots.failed,
+                },
             )
-            return assessment.as_dict()
+            return assessment.as_dict(), slots.as_dict()
         except Exception:  # noqa: BLE001 - never fail a job over an advisory check
-            logger.warning("input_similarity_failed", extra={"case_id": case_id})
-            return {
-                "status": "not_available",
-                "mean_bulk_fraction": None,
-                "per_modality_bulk_fraction": {},
-                "reference_range": None,
-                "reference_n": None,
-                "comparison_domain": None,
-                "comparison_range": None,
-                "detail": (
-                    "The input-similarity check could not be completed for this "
-                    "study, so nothing is claimed about how well it matches the "
-                    "data the model was evaluated on."
-                ),
-            }
+            logger.warning("input_checks_failed", extra={"case_id": case_id})
+            return (
+                {
+                    "status": "not_available",
+                    "mean_bulk_fraction": None,
+                    "per_modality_bulk_fraction": {},
+                    "reference_range": None,
+                    "reference_n": None,
+                    "comparison_domain": None,
+                    "comparison_range": None,
+                    "detail": (
+                        "The input-similarity check could not be completed for this "
+                        "study, so nothing is claimed about how well it matches the "
+                        "data the model was evaluated on."
+                    ),
+                },
+                {
+                    "status": "not_available",
+                    "margins": {},
+                    "failed_relations": [],
+                    "relations": [],
+                    "swap_detection": [],
+                    "evidence": None,
+                    "blind_spot": None,
+                    "detail": (
+                        "The slot-plausibility check could not be completed for "
+                        "this study, so nothing is claimed about whether the four "
+                        "volumes are in the slots they were declared in."
+                    ),
+                    "note": None,
+                },
+            )
 
     def _classify_case(
         self,
