@@ -284,6 +284,20 @@ describe("ReportPage — nested regions", () => {
     expect(note).toHaveTextContent(/reported below as label 4/i);
   });
 
+  it("states when the ground truth was read in the BraTS 2024 numbering", async () => {
+    const report = mockReport();
+    report.evaluation.ground_truth_label_convention = "brats2024";
+    report.evaluation.ground_truth_resection_cavity_voxels = 4290;
+    vi.mocked(fetchJob).mockResolvedValue(mockJob());
+    vi.mocked(fetchReport).mockResolvedValue(report);
+    renderReport();
+
+    const note = await screen.findByTestId("ground-truth-label-convention");
+    expect(note).toHaveTextContent(/BraTS 2024 post-treatment label convention/i);
+    expect(note).toHaveTextContent(/resection cavity/i);
+    expect(note).toHaveTextContent(/4,290 ground-truth voxels/);
+  });
+
   it("limits the extent numbers in the disclaimer section", async () => {
     vi.mocked(fetchJob).mockResolvedValue(mockJob());
     vi.mocked(fetchReport).mockResolvedValue(mockReport());
