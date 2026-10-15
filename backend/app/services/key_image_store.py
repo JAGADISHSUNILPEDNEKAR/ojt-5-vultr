@@ -22,7 +22,10 @@ STORAGE_NOTE = (
     "A key image is a reference to a view — sequence, plane, slice and the "
     "display window — and is re-rendered from the study's own volume. No picture "
     "is stored, so a key image cannot disagree with the imaging it points at, and "
-    "the display window it records changes presentation only and never voxel data."
+    "the display window it records changes presentation only and never voxel data. "
+    "The window is a percentile range of that volume, not a calibrated tissue "
+    "window: MRI carries no absolute intensity units, so it is meaningful for "
+    "this study and for no other."
 )
 
 
@@ -95,6 +98,8 @@ class KeyImageStore:
             slice_index=record.slice_index,
             brightness=record.brightness,
             contrast=record.contrast,
+            window_p_low=record.window_p_low,
+            window_p_high=record.window_p_high,
             overlay_visible=record.overlay_visible,
             caption=record.caption,
         )
