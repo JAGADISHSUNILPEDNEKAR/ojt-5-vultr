@@ -196,3 +196,85 @@ def test_key_images_are_recorded_in_the_activity_history(
     latest = client.get("/api/v1/activity?limit=1").json()["events"][0]
     assert latest["action"] == "key_image.added"
     assert "t1ce axial slice 77" in latest["detail"]
+
+
+# ── The percentile window (target.md item 3) ─────────────────────────────────
+#
+# A key image promises to restore what was on screen. The percentile pair is
+# the larger half of that promise: the same slice at 1-99% and at 5-95% are two
+# different pictures, so a view stored without it restores as a different
+# picture of the right slice.
+
+
+def test_a_key_image_records_the_percentile_window(
+    client: TestClient, tmp_path: Path
+) -> None:
+    case_id = _ready_case(client, tmp_path)
+
+    created = _add(client, case_id, key_image(window_p_low=2, window_p_high=98))
+    assert created.status_code == 201, created.text
+    body = created.json()
+
+    assert (body["window_p_low"], body["window_p_high"]) == (2.0, 98.0)
+    assert _list(client, case_id)["key_images"][0]["window_p_low"] == 2.0
+
+
+def test_a_view_saved_without_a_window_reports_null_not_a_default(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """The viewer restores these at its own default. A fabricated 1/99 here
+    would be presented as what the reader saw, which it is not."""
+    case_id = _ready_case(client, tmp_path)
+
+    body = _add(client, case_id, key_image()).json()
+
+    assert body["window_p_low"] is None
+    assert body["window_p_high"] is None
+
+
+def test_half_a_window_is_refused(client: TestClient, tmp_path: Path) -> None:
+    case_id = _ready_case(client, tmp_path)
+
+    assert _add(client, case_id, key_image(window_p_low=2)).status_code == 422
+    assert _add(client, case_id, key_image(window_p_high=98)).status_code == 422
+
+
+def test_an_inverted_or_degenerate_window_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    case_id = _ready_case(client, tmp_path)
+
+    assert _add(
+        client, case_id, key_image(window_p_low=98, window_p_high=2)
+    ).status_code == 422
+    assert _add(
+        client, case_id, key_image(window_p_low=50, window_p_high=50)
+    ).status_code == 422
+
+
+def test_percentiles_outside_zero_to_one_hundred_are_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    case_id = _ready_case(client, tmp_path)
+
+    assert _add(
+        client, case_id, key_image(window_p_low=-1, window_p_high=98)
+    ).status_code == 422
+    assert _add(
+        client, case_id, key_image(window_p_low=2, window_p_high=101)
+    ).status_code == 422
+
+
+def test_the_storage_note_does_not_call_the_window_calibrated(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """MRI has no absolute intensity units, so a stored window is meaningful
+    for this study and no other. The note has to say so."""
+    case_id = _ready_case(client, tmp_path)
+    _add(client, case_id, key_image(window_p_low=2, window_p_high=98))
+
+    note = _list(client, case_id)["storage_note"]
+
+    assert "percentile range" in note
+    assert "not a calibrated tissue window" in note
+    assert "no absolute intensity units" in note
