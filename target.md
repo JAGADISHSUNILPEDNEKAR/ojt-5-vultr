@@ -826,8 +826,8 @@ Maintain alongside `roadmap.md` §9.
 
 | # | Item | Tier | Size | Disclaimer | State |
 |---|---|---|---|---|---|
-| 1 | Grade calibration-support readout | 0 | S | §7.1 | not started |
-| 2 | Modality slot plausibility warning | 0 | S | §7.2 | not started |
+| 1 | Grade calibration-support readout | 0 | S | §7.1 | **done** |
+| 2 | Modality slot plausibility warning | 0 | S | §7.2 | **done** |
 | 3 | Per-sequence W/L + presets + readout | 1 | S | §7.3 | not started |
 | 4 | 2×2 linked multi-sequence grid | 1 | M | — | not started |
 | 5 | Slice capture substrate | 1 | M | §7.4 | not started |
