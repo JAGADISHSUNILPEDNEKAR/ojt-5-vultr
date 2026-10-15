@@ -27,14 +27,24 @@ ALL_MODALITIES: tuple[str, ...] = REQUIRED_MODALITIES + OPTIONAL_MODALITIES
 BRATS_SEG_LABELS: frozenset[int] = frozenset({0, 1, 2, 4})
 
 # BraTS 2023 and later — which is what BraTS-Africa (BraTS-SSA) ships — number
-# enhancing tumour 3 instead of 4. Labels 1 (NCR) and 2 (ED) are unchanged, and
-# no release uses 3 and 4 together, so the two sets identify the convention a
-# file was written in.
+# enhancing tumour 3 instead of 4. Labels 1 (NCR) and 2 (ED) are unchanged, so
+# the two sets identify the convention a file was written in.
 BRATS2023_ET = 3
 BRATS2023_SEG_LABELS: frozenset[int] = frozenset({0, 1, 2, 3})
 
+# BraTS 2024's post-treatment glioma release (BraTS-GLI 2024) keeps enhancing
+# tumour at 3 and adds 4 for the **resection cavity** — a surgical void, not
+# tumour, and a class no release before it had. So 4 means two different things
+# depending on the release: enhancing tumour in 2021, resection cavity in 2024.
+# A mask holding 3 and 4 at once is therefore not ambiguous, it is 2024: no
+# other release uses both.
+BRATS2024_ET = 3
+BRATS2024_RC = 4
+BRATS2024_SEG_LABELS: frozenset[int] = frozenset({0, 1, 2, 3, 4})
+
 LABEL_CONVENTION_2021 = "brats2021"
 LABEL_CONVENTION_2023 = "brats2023"
+LABEL_CONVENTION_2024 = "brats2024"
 
 # Shown to the reader whenever a 2023-convention segmentation is accepted. The
 # API and the UI render this string rather than their own wording.
@@ -43,6 +53,23 @@ BRATS2023_LABEL_NOTE = (
     "as BraTS-Africa does. Label 3 is read as enhancing tumour for scoring and "
     "display; the uploaded file itself is stored exactly as supplied."
 )
+
+BRATS2024_LABEL_NOTE = (
+    "Segmentation uses the BraTS 2024 post-treatment label convention "
+    "(3 = enhancing tumour, 4 = resection cavity). Label 3 is read as enhancing "
+    "tumour for scoring and display. Label 4 is a surgical cavity rather than "
+    "tumour and this service's model has no resection-cavity class, so those "
+    "voxels are scored as background and anything predicted inside the cavity "
+    "counts against the prediction; the uploaded file itself is stored exactly "
+    "as supplied."
+)
+
+# Which note belongs to an accepted convention. 2021 is canonical and needs no
+# note — nothing was reinterpreted.
+LABEL_CONVENTION_NOTES: dict[str, str] = {
+    LABEL_CONVENTION_2023: BRATS2023_LABEL_NOTE,
+    LABEL_CONVENTION_2024: BRATS2024_LABEL_NOTE,
+}
 
 # Internal labels used during synthetic segmentation generation.
 # Label 3 is used internally for ET; it is remapped to 4 on export.
@@ -198,33 +225,60 @@ def detect_label_convention(labels: Iterable[int]) -> str | None:
     """Which BraTS numbering a segmentation's label set was written in.
 
     Returns ``LABEL_CONVENTION_2021`` for a subset of ``{0, 1, 2, 4}``,
-    ``LABEL_CONVENTION_2023`` for a subset of ``{0, 1, 2, 3}``, and ``None``
-    for anything else — including a mask holding both 3 and 4, where the two
-    conventions disagree about what 3 means and a guess would silently
-    relabel tumour.
+    ``LABEL_CONVENTION_2023`` for a subset of ``{0, 1, 2, 3}``,
+    ``LABEL_CONVENTION_2024`` for a mask carrying **both** 3 and 4 within
+    ``{0, 1, 2, 3, 4}``, and ``None`` for any label outside that range.
+
+    3-and-4 together identifies 2024 because no earlier release uses the two
+    at once: there, 3 is enhancing tumour and 4 the resection cavity.
 
     A mask of only ``{0, 1, 2}`` is reported as 2021: the conventions agree on
-    those labels, and nothing is remapped either way.
+    those labels, and nothing is rewritten either way.
+
+    Known limit — ``{0, 1, 2, 4}`` is read as 2021, so a 2024 post-treatment
+    mask whose case has a resection cavity but *no* enhancing tumour is
+    indistinguishable from a 2021 mask and its cavity would be read as
+    enhancing tumour. Nothing in the label set can separate the two; closing
+    it needs the reader to state the release, not a better guess here.
     """
     present = {int(value) for value in labels}
+    if not present <= BRATS2024_SEG_LABELS:
+        return None
+    if BRATS2024_ET in present and BRATS2024_RC in present:
+        return LABEL_CONVENTION_2024
     if present <= BRATS_SEG_LABELS:
         return LABEL_CONVENTION_2021
-    if present <= BRATS2023_SEG_LABELS:
-        return LABEL_CONVENTION_2023
-    return None
+    return LABEL_CONVENTION_2023
 
 
 def canonical_brats_mask(mask: np.ndarray) -> tuple[np.ndarray, str | None]:
     """Return ``(mask in canonical labels, the convention it arrived in)``.
 
-    The only rewrite is BraTS 2023's ET 3 → canonical ET 4, so a BraTS-Africa
-    ground truth is scored against the model's output label for label. A mask
-    already canonical, or in no recognised convention, is returned untouched —
-    this never invents a mapping it cannot justify.
+    Two rewrites, both of them forced by the canonical label set:
+
+    * BraTS 2023's ET 3 → canonical ET 4, so a BraTS-Africa ground truth is
+      scored against the model's output label for label.
+    * BraTS 2024 post-treatment: ET 3 → 4 as above, and the resection cavity 4
+      → background. The cavity is not tumour, the canonical set has no number
+      for it, and this service's model has no such class — so it is dropped
+      rather than folded into a tumour label it is not. Cavity voxels then
+      score as background, and a prediction that fills the cavity is counted
+      wrong, which is the honest reading of a model that cannot name it.
+
+    A mask already canonical, or in no recognised convention, is returned
+    untouched — this never invents a mapping it cannot justify. The caller's
+    array is never modified in place.
     """
     convention = detect_label_convention(np.unique(mask))
-    if convention != LABEL_CONVENTION_2023:
-        return mask, convention
-    out = mask.copy()
-    out[mask == BRATS2023_ET] = BRATS_ET
-    return out, convention
+    if convention == LABEL_CONVENTION_2023:
+        out = mask.copy()
+        out[mask == BRATS2023_ET] = BRATS_ET
+        return out, convention
+    if convention == LABEL_CONVENTION_2024:
+        # Both conditions read `mask`, never the partly-rewritten `out`, so
+        # the cavity cannot swallow the ET voxels just written at 4.
+        out = mask.copy()
+        out[mask == BRATS2024_RC] = BRATS_BACKGROUND
+        out[mask == BRATS2024_ET] = BRATS_ET
+        return out, convention
+    return mask, convention
