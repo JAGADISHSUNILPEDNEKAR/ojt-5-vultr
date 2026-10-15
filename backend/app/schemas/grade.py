@@ -187,6 +187,39 @@ class WhoGradeSeedAgreement(BaseModel):
     spread: float | None = None
 
 
+class WhoGradeCalibrationBin(BaseModel):
+    """The model's own observed grade-4 rate among probabilities like this one.
+
+    Typed rather than a loose dict, because the fields that keep it honest are
+    the ones a loose dict lets a server omit:
+
+    * ``n`` is the number of evaluation patients that populate the bin, and it
+      is required. A rate without its sample size is the thing this block
+      exists to replace.
+    * ``support`` is ``"none"`` for an empty bin, ``"thin"`` below ten
+      patients, ``"measured"`` at or above it. A client reads the tier
+      structurally instead of deciding for itself what a small n means.
+    * ``support_statement`` is required and is the server's wording. An empty
+      bin must reach the reader as "no evaluation patients in this probability
+      band" and never as a percentage, so the sentence is not the client's to
+      compose.
+    * ``observed_patients`` is the count behind ``observed``. At n = 6 the
+      count is the measurement and the rate is a presentation of it.
+    * ``support_bar`` is a width in [0, 1] relative to the best-populated bin.
+      It is a number to draw, not a statistic to quote.
+    """
+
+    lower: float = Field(ge=0.0, le=1.0)
+    upper: float = Field(ge=0.0, le=1.0)
+    n: int = Field(ge=0)
+    predicted: float | None = Field(default=None, ge=0.0, le=1.0)
+    observed: float | None = Field(default=None, ge=0.0, le=1.0)
+    observed_patients: int | None = Field(default=None, ge=0)
+    support: Literal["none", "thin", "measured"]
+    support_statement: str
+    support_bar: float = Field(ge=0.0, le=1.0)
+
+
 class WhoGradeReliability(BaseModel):
     """How much weight this study's probability can carry.
 
@@ -199,9 +232,10 @@ class WhoGradeReliability(BaseModel):
       which side of the threshold this study falls on, ``"decisive"`` when
       they agree, ``"unknown"`` when the stored record cannot be read.
     * ``calibration_bin`` is the model's OWN observed grade-4 rate among
-      patients it gave a similar probability to. Bins are small and come from
-      the inner calibration subset, so ``calibration_source`` states that
-      wherever the bin is shown.
+      patients it gave a similar probability to, carrying how many evaluation
+      patients stand behind it and the sentence that states it. Bins are small
+      and come from the inner calibration subset, so ``calibration_source``
+      states that wherever the bin is shown.
     * ``operating_point`` is DATASET level: what this model does across its
       test split, never a statement about this study.
     """
@@ -211,8 +245,14 @@ class WhoGradeReliability(BaseModel):
     threshold: float | None = None
     distance_from_threshold: float | None = None
     seed_agreement: WhoGradeSeedAgreement | None = None
-    calibration_bin: dict[str, Any] | None = None
+    calibration_bin: WhoGradeCalibrationBin | None = None
     calibration_source: str | None = None
+    calibration_patients: int | None = None
+    """Evaluation patients across all bins — what ``calibration_bin.n`` is a
+    fraction of."""
+    calibration_note: str | None = None
+    """The note that must render in the same view as the readout. Server copy,
+    so the two cannot drift; the client renders it rather than its own."""
     operating_point: dict[str, Any] | None = None
     message: str | None = None
 
