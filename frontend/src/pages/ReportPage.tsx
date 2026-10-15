@@ -9,7 +9,10 @@ import { GroundTruthConventionNote } from "../components/results/GroundTruthConv
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
 import { WhoGradePanel } from "../components/results/WhoGradePanel";
 import { TumorBurdenPanel } from "../components/results/TumorBurdenPanel";
-import { InputSimilarityPanel } from "../components/results/InputSimilarityPanel";
+import {
+  InputSimilarityPanel,
+  SlotPlausibilityPanel,
+} from "../components/results/InputSimilarityPanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
 export function ReportPage() {
@@ -231,6 +234,12 @@ export function ReportPage() {
             fallbackMessage="An unexpected error occurred while rendering the input-similarity panel. Treat this result's similarity to the model's reference data as unassessed."
           >
             <InputSimilarityPanel similarity={report.input_similarity} variant="report" />
+          </ErrorBoundary>
+          <ErrorBoundary
+            fallbackTitle="The slot-plausibility check could not be displayed."
+            fallbackMessage="An unexpected error occurred while rendering the slot-plausibility panel. Treat the slot assignment for this study as unchecked."
+          >
+            <SlotPlausibilityPanel slots={report.slot_plausibility} variant="report" />
           </ErrorBoundary>
         </section>
 

@@ -28,7 +28,10 @@ import { GroundTruthConventionNote } from "../components/results/GroundTruthConv
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
 import { WhoGradePanel } from "../components/results/WhoGradePanel";
 import { TumorBurdenPanel } from "../components/results/TumorBurdenPanel";
-import { InputSimilarityPanel } from "../components/results/InputSimilarityPanel";
+import {
+  InputSimilarityPanel,
+  SlotPlausibilityPanel,
+} from "../components/results/InputSimilarityPanel";
 import { CorrectionPanel } from "../components/results/CorrectionPanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
@@ -334,6 +337,18 @@ export function ResultsPage() {
               fallbackMessage="An unexpected error occurred while rendering the input-similarity panel. Treat this result's similarity to the model's reference data as unassessed."
             >
               <InputSimilarityPanel similarity={result.input_similarity} />
+            </ErrorBoundary>
+          )}
+
+          {/* Above everything derived from the segmentation, and first among
+              the two input checks: a sequence in the wrong slot does not
+              degrade the result, it invalidates it. */}
+          {result && (
+            <ErrorBoundary
+              fallbackTitle="The slot-plausibility check could not be displayed."
+              fallbackMessage="An unexpected error occurred while rendering the slot-plausibility panel. Treat the slot assignment for this study as unchecked."
+            >
+              <SlotPlausibilityPanel slots={result.slot_plausibility} />
             </ErrorBoundary>
           )}
 
