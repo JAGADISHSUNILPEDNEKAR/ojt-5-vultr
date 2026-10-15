@@ -174,6 +174,128 @@ export const ALL_MODALITY_LABELS: readonly { key: string; label: string }[] = [
   { key: "flair", label: "FLAIR" },
 ] as const;
 
+/** Display name per modality. The canonical map; keep new code on this one. */
+export const MODALITY_LABEL: Record<Modality, string> = {
+  t1: "T1",
+  t1ce: "T1ce",
+  t2: "T2",
+  flair: "FLAIR",
+};
+
+// ─── Display window ──────────────────────────────────────────────────────────
+
+/**
+ * One sequence's display window. Presentation only — the source NIfTI is never
+ * modified, and nothing here reaches a model or a measurement.
+ *
+ * The window is two stacked things, and separating them is the point:
+ *
+ *  - `pLow` / `pHigh` are **percentiles of this volume's own slice values**,
+ *    mapped to black and white. This is the window proper, and it is what a
+ *    preset sets.
+ *  - `brightness` / `contrast` are the fine adjustment applied after that
+ *    mapping.
+ *
+ * Percentiles rather than intensities because MRI has no absolute intensity
+ * units: there is no Hounsfield equivalent to name a window after, and these
+ * volumes are per-case normalised besides, so a stored value means nothing
+ * across studies. A percentile pair is a statement about *this* volume, which
+ * is the only kind of windowing statement this application can make honestly.
+ */
+export interface SequenceWindow {
+  /** Percentile of this slice's values mapped to black. */
+  pLow: number;
+  /** Percentile mapped to white. */
+  pHigh: number;
+  /** Post-mapping brightness shift, -1 to 1. */
+  brightness: number;
+  /** Post-mapping contrast multiplier, 0.25 to 2.5. */
+  contrast: number;
+}
+
+/** A window per sequence. A reader windows FLAIR and T1ce differently. */
+export type SequenceWindows = Record<Modality, SequenceWindow>;
+
+/**
+ * The percentile pairs offered as presets.
+ *
+ * The same ladder for every sequence, deliberately. A sequence-specific
+ * recommendation — "FLAIR is best at 2-98%" — would be a claim this project
+ * has not measured, and the honest thing a preset can offer is a named,
+ * repeatable range rather than a recommendation. What is per-sequence is which
+ * one the reader *chose*, which is remembered.
+ */
+export const WINDOW_PRESETS: readonly { pLow: number; pHigh: number }[] = [
+  { pLow: 0, pHigh: 100 },
+  { pLow: 1, pHigh: 99 },
+  { pLow: 2, pHigh: 98 },
+  { pLow: 5, pHigh: 95 },
+] as const;
+
+/** `"FLAIR, 2–98%"`. Named by sequence and percentile pair, never by tissue. */
+export function windowPresetLabel(
+  modality: Modality,
+  preset: { pLow: number; pHigh: number },
+): string {
+  return `${MODALITY_LABEL[modality]}, ${preset.pLow}–${preset.pHigh}%`;
+}
+
+/** The default window: 1–99%, unadjusted — what the viewer has always shown. */
+export function defaultSequenceWindow(): SequenceWindow {
+  return { pLow: 1, pHigh: 99, brightness: 0, contrast: 1 };
+}
+
+export function defaultSequenceWindows(): SequenceWindows {
+  return {
+    t1: defaultSequenceWindow(),
+    t1ce: defaultSequenceWindow(),
+    t2: defaultSequenceWindow(),
+    flair: defaultSequenceWindow(),
+  };
+}
+
+/**
+ * The window a stored view restores to.
+ *
+ * A key image saved before per-sequence windowing existed carries brightness
+ * and contrast but no percentile pair. Those restore at the **default** pair,
+ * not at whatever is on screen: the reader asked to go back to a stored view,
+ * and inheriting the current sequence's window would hand them a third thing
+ * that is neither. A partial window is completed from the default rather than
+ * guessed at.
+ */
+export function restoredWindow(saved: {
+  brightness: number;
+  contrast: number;
+  pLow?: number | null;
+  pHigh?: number | null;
+}): SequenceWindow {
+  const fallback = defaultSequenceWindow();
+  const paired = saved.pLow != null && saved.pHigh != null && saved.pLow < saved.pHigh;
+  return {
+    pLow: paired ? saved.pLow! : fallback.pLow,
+    pHigh: paired ? saved.pHigh! : fallback.pHigh,
+    brightness: Number.isFinite(saved.brightness) ? saved.brightness : fallback.brightness,
+    contrast: Number.isFinite(saved.contrast) ? saved.contrast : fallback.contrast,
+  };
+}
+
+/**
+ * Ships with the window controls, in the same view. Rendered as written.
+ *
+ * This is the whole reason the presets are percentile pairs and not "brain /
+ * subdural / stroke / bone": those are CT windows, named after Hounsfield
+ * ranges that MRI has no equivalent of. A preset that borrowed the name would
+ * imply a calibration that does not exist.
+ */
+export const WINDOW_DISCLAIMER =
+  "Window presets here are percentile ranges of this volume, named by " +
+  "sequence. They are not calibrated tissue windows: MRI carries no absolute " +
+  "intensity units, and these volumes are normalised per case, so values are " +
+  "not comparable between studies or between patients. The readout is the " +
+  "stored voxel value in arbitrary units. Window and level are display-only; " +
+  "the source image is never modified.";
+
 /** Overall viewer loading status. */
 export type ViewerStatus = "loading" | "loaded" | "error";
 
@@ -203,9 +325,16 @@ export interface ViewerState {
   /** Overlay, contour-only, or mask-only display. */
   segmentationViewMode: SegmentationViewMode;
 
-  /** Display-only window adjustments. The source NIfTI is never modified. */
-  brightness: number;
-  contrast: number;
+  /**
+   * Display-only window, per sequence. The source NIfTI is never modified.
+   *
+   * Per sequence rather than one global pair because a reader cannot read four
+   * sequences through one window — separating true enhancement on T1ce from
+   * intrinsic T1 hyperintensity needs each windowed on its own terms. It is
+   * also what lets the multi-sequence grid give each pane its own window
+   * without this state being rebuilt underneath it.
+   */
+  windows: SequenceWindows;
 
   /** Per-region visibility toggles. */
   regionVisibility: RegionVisibility;
