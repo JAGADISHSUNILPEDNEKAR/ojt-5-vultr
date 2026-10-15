@@ -10,10 +10,15 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-import { InputSimilarityPanel } from "./InputSimilarityPanel";
+import { InputSimilarityPanel, SlotPlausibilityPanel } from "./InputSimilarityPanel";
 import {
+  SLOT_BLIND_SPOT,
+  SLOT_PLAUSIBILITY_NOTE,
   belowReference,
   similarityNotAvailable,
+  slotsImplausible,
+  slotsNotAvailable,
+  slotsPlausible,
   withinReference,
 } from "../../test/similarityFixtures";
 
@@ -115,5 +120,121 @@ describe("InputSimilarityPanel", () => {
     );
 
     expect(screen.getByText(/was not assessed/i)).toBeInTheDocument();
+  });
+});
+
+/**
+ * SlotPlausibilityPanel — target.md item 2.
+ *
+ * The failure: a reader uploads T1ce into the T2 slot, the segmentation comes
+ * back confident and completely invalid, and nothing says so. These cover the
+ * three things the panel must never do — announce a finding, offer a
+ * correction, or let a passing result read as a confirmation.
+ */
+describe("SlotPlausibilityPanel", () => {
+  it("raises an implausible assignment as an alert a reader cannot miss", () => {
+    render(<SlotPlausibilityPanel slots={slotsImplausible()} />);
+
+    const panel = screen.getByTestId("slot-plausibility-panel");
+    expect(panel).toHaveAttribute("data-slot-status", "implausible");
+    expect(panel).toHaveAttribute("role", "alert");
+  });
+
+  it("asks the reader a question instead of stating a finding", () => {
+    render(<SlotPlausibilityPanel slots={slotsImplausible()} />);
+
+    expect(
+      screen.getByRole("heading", { name: /are these volumes in the slots you declared/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the server's warning verbatim, including that nothing was reassigned", () => {
+    render(<SlotPlausibilityPanel slots={slotsImplausible()} />);
+
+    const note = screen.getByTestId("slot-plausibility-note");
+    expect(note).toHaveTextContent(SLOT_PLAUSIBILITY_NOTE);
+    expect(note).toHaveTextContent(/nothing has been reassigned/i);
+    expect(note).toHaveTextContent(/please confirm each file is in the correct slot/i);
+  });
+
+  it("never offers a corrected slot assignment", () => {
+    // The banned half of this feature (§6.5): automatic modality
+    // classification. A warning may say the declaration looks wrong; it may
+    // not say what the right one would be. Note the panel DOES say "nothing
+    // has been reassigned" — the thing it must not do is name a replacement.
+    const panel = render(<SlotPlausibilityPanel slots={slotsImplausible()} />).container;
+    const text = panel.textContent ?? "";
+
+    for (const correction of [
+      /is actually (a |an )?(t1|t1ce|t2|flair)/i,
+      /appears to be (a |an )?(t1|t1ce|t2|flair)/i,
+      /should be in the .{0,12}slot/i,
+      /we have reassigned/i,
+      /suggested (slot|assignment)/i,
+    ]) {
+      expect(text).not.toMatch(correction);
+    }
+  });
+
+  it("lists what was expected and contradicted, not a verdict", () => {
+    render(<SlotPlausibilityPanel slots={slotsImplausible()} />);
+    const failed = screen.getByTestId("slot-plausibility-failed");
+
+    expect(failed).toHaveTextContent(/expected:/i);
+    expect(failed).toHaveTextContent(/CSF is brightest on T2/i);
+    // Only the relations that actually inverted.
+    expect(failed).not.toHaveTextContent(/for the same reason/i);
+  });
+
+  it("does not style a plausible assignment as reassurance", () => {
+    render(<SlotPlausibilityPanel slots={slotsPlausible()} />);
+    const panel = screen.getByTestId("slot-plausibility-panel");
+
+    expect(panel).toHaveAttribute("data-slot-status", "plausible");
+    expect(panel).toHaveAttribute("role", "status");
+    expect(panel.className).not.toMatch(/caution|emerald|green/);
+    expect(screen.queryByTestId("slot-plausibility-note")).not.toBeInTheDocument();
+  });
+
+  it("ships the blind spot with a passing result, not only a failing one", () => {
+    // "Plausible" without this would be the reassurance the check must never
+    // give: a T1/T1ce swap was caught in 1 of 15 studies.
+    render(<SlotPlausibilityPanel slots={slotsPlausible()} />);
+
+    expect(screen.getByTestId("slot-plausibility-blind-spot")).toHaveTextContent(
+      SLOT_BLIND_SPOT,
+    );
+    expect(screen.getByTestId("slot-plausibility-blind-spot")).toHaveTextContent(
+      /caught in 1 of 15/i,
+    );
+  });
+
+  it("quotes every detection figure with its denominator", () => {
+    render(<SlotPlausibilityPanel slots={slotsPlausible()} />);
+    const detection = screen.getByTestId("slot-plausibility-detection");
+
+    expect(detection).toHaveTextContent("T1ce / T2 15/15");
+    expect(detection).toHaveTextContent("T1 / T1ce 1/15");
+  });
+
+  it("distinguishes a check that could not run from one that found nothing", () => {
+    render(<SlotPlausibilityPanel slots={slotsNotAvailable()} />);
+    const panel = screen.getByTestId("slot-plausibility-panel");
+
+    expect(panel).toHaveAttribute("data-slot-status", "not_available");
+    expect(
+      screen.getByRole("heading", { name: /was not checked/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("slot-plausibility-note")).not.toBeInTheDocument();
+  });
+
+  it("treats an absent block as unchecked, never as a pass", () => {
+    render(<SlotPlausibilityPanel slots={null} />);
+    const panel = screen.getByTestId("slot-plausibility-panel");
+
+    expect(panel).toHaveAttribute("data-slot-status", "not_available");
+    expect(screen.getByTestId("slot-plausibility-detail")).toHaveTextContent(
+      /nothing is claimed/i,
+    );
   });
 });
