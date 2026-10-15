@@ -22,6 +22,7 @@ import {
   getCoronalSlice,
   getSagittalSlice,
   normalizeToGrayscale,
+  sampleSliceValue,
   compositeSlice,
 } from "./sliceExtraction";
 import { extractSegmentationContours } from "./segmentationContours";
@@ -413,5 +414,64 @@ describe("crosshair ↔ click mapping under flips", () => {
         expect(Math.round(cross.yFraction * (height - 1))).toBe(r);
       }
     }
+  });
+});
+
+/**
+ * The cursor intensity readout — target.md item 3.
+ *
+ * It reports the STORED voxel value: `lib/nifti.ts` applies no `scl_slope` or
+ * `scl_inter`, and MRI has no absolute units to rescale into. A calibrated
+ * readout was struck from scope (§3.2) rather than approximated, so what this
+ * must get right is which voxel it read and when it refuses to read one.
+ */
+describe("sampleSliceValue", () => {
+  const slice = {
+    // 4x3, value = row * 10 + col, so every pixel is identifiable.
+    values: new Float32Array([
+      0, 1, 2, 3,
+      10, 11, 12, 13,
+      20, 21, 22, 23,
+    ]),
+    width: 4,
+    height: 3,
+  };
+
+  it("reads the value of the pixel under the cursor", () => {
+    // Centre of each cell: fraction (col + 0.5)/width, (row + 0.5)/height.
+    expect(sampleSliceValue(slice, 0.5 / 4, 0.5 / 3)).toBe(0);
+    expect(sampleSliceValue(slice, 2.5 / 4, 1.5 / 3)).toBe(12);
+    expect(sampleSliceValue(slice, 3.5 / 4, 2.5 / 3)).toBe(23);
+  });
+
+  it("reads the same array the displayed pixels are built from", () => {
+    // The guarantee that makes the readout trustworthy: the value shown is the
+    // value that was windowed into the grey pixel at that position.
+    const gray = normalizeToGrayscale(slice.values, 0, 100);
+    const probed = sampleSliceValue(slice, 2.5 / 4, 1.5 / 3)!;
+    const index = 1 * slice.width + 2;
+
+    expect(slice.values[index]).toBe(probed);
+    expect(gray[index]).toBe(Math.round((probed / 23) * 255));
+  });
+
+  it("returns null outside the slice rather than clamping to an edge voxel", () => {
+    for (const [x, y] of [[-0.01, 0.5], [0.5, -0.01], [1, 0.5], [0.5, 1], [1.4, 1.4]]) {
+      expect(sampleSliceValue(slice, x!, y!)).toBeNull();
+    }
+  });
+
+  it("returns null for a non-finite position or value", () => {
+    expect(sampleSliceValue(slice, Number.NaN, 0.5)).toBeNull();
+    expect(sampleSliceValue(slice, 0.5, Number.POSITIVE_INFINITY)).toBeNull();
+
+    const broken = { values: new Float32Array([Number.NaN]), width: 1, height: 1 };
+    expect(sampleSliceValue(broken, 0.5, 0.5)).toBeNull();
+  });
+
+  it("reports a negative value as itself, since z-scored volumes have them", () => {
+    const zScored = { values: new Float32Array([-2.5]), width: 1, height: 1 };
+
+    expect(sampleSliceValue(zScored, 0.5, 0.5)).toBeCloseTo(-2.5, 5);
   });
 });
