@@ -213,13 +213,31 @@ npm run build
 App: http://localhost:3000 — use **Upload MRI** to assign T1 / T1ce / T2 / FLAIR (and optional `seg`),
 run the analysis, then open the viewer.
 
-BraTS 2021 and BraTS 2023 studies are both accepted, BraTS-Africa (BraTS-SSA)
-among them. A BraTS 2023 study names its volumes `-t1n` / `-t1c` / `-t2w` / `-t2f`
-and labels enhancing tumour `3` rather than `4`; the upload page states both, and
-a `3` ground truth is scored on the canonical labels with the numbering it arrived
-in reported beside the metrics. Note that BraTS-Africa is the measured degradation
-domain for both the tumour-type classifier and the WHO-grade model — see
+BraTS 2021, BraTS 2023 (BraTS-Africa / BraTS-SSA among them) and BraTS 2024
+post-treatment studies are all accepted. A BraTS 2023 or 2024 study names its
+volumes `-t1n` / `-t1c` / `-t2w` / `-t2f` and labels enhancing tumour `3` rather
+than `4`; the upload page states this, and a `3` ground truth is scored on the
+canonical labels with the numbering it arrived in reported beside the metrics.
+
+A BraTS 2024 post-treatment mask additionally carries a **resection cavity at
+`4`** — the number 2021 uses for enhancing tumour. A mask holding `3` and `4`
+together is therefore read as 2024, since no earlier release uses both. The
+cavity is scored as background because the segmentation model has no class for
+it, and how many voxels that excluded is reported beside the Dice table. One
+corner this cannot resolve: a 2024 mask with a cavity but no enhancing tumour
+is `{0,1,2,4}` and indistinguishable from a 2021 mask, so its cavity would be
+read as enhancing tumour.
+
+Note that BraTS-Africa is the measured degradation domain for both the
+tumour-type classifier and the WHO-grade model — see
 `docs/input_domain_check.md` and the reliability notes on each panel.
+
+The segmentation model was trained on BraTS 2021 geometry (240×240×155 @ 1.0 mm,
+orientation L/P/S) and this service never resamples or reorients an upload, so a
+study distributed on a different grid — the 2024 post-treatment release on
+Kaggle is 182×218×182 in L/A/S — reaches the model anterior/posterior-flipped
+relative to its training data. It runs, and the metrics are computed honestly,
+but the segmentation quality is not comparable to a 2021-geometry case.
 
 ### Viewer controls
 
