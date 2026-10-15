@@ -28,13 +28,23 @@ import { ApiError, type TimelineEntry } from "../types/api";
 import {
   ALL_MODALITY_LABELS,
   FOREGROUND_LABELS,
+  defaultSequenceWindow,
   type Modality,
   type NiftiVolume,
   type PlaneId,
+  type SequenceWindow,
 } from "../types/viewer";
 import { PlaneView } from "../components/viewer/PlaneView";
 
 const PLANES: PlaneId[] = ["axial", "coronal", "sagittal"];
+/**
+ * The comparison view windows both studies identically and does not expose
+ * controls: a prior/current comparison is only readable if the two sides are
+ * windowed the same way. This is the viewer's default — 1-99%, unadjusted —
+ * so the two pages agree on what an unwindowed study looks like.
+ */
+const COMPARE_WINDOW: SequenceWindow = defaultSequenceWindow();
+
 const ALL_REGIONS_VISIBLE = Object.fromEntries(
   FOREGROUND_LABELS.map((label) => [label, true]),
 );
@@ -382,8 +392,7 @@ export function ComparePage() {
                     overlayOpacity={0.45}
                     regionVisibility={ALL_REGIONS_VISIBLE}
                     viewMode="overlay"
-                    brightness={0}
-                    contrast={1}
+                    displayWindow={COMPARE_WINDOW}
                     crosshair={{ xFraction: 0.5, yFraction: 0.5 }}
                     geometry={layout.planes[plane]}
                     onSliceChange={onSlice}
