@@ -357,29 +357,45 @@ else is a 400 before any path is constructed, so the route cannot be walked.
 ## Validation
 
 **Hard failure:** unreadable NIfTI, not 3D, non-finite affine/spacing/voxels, missing
-required modality, duplicate modality, shape/affine/spacing mismatch, `seg` labels
-in neither BraTS convention, case over `MAX_UPLOAD_SIZE_MB`.
+required modality, duplicate modality, shape/affine/spacing mismatch, a `seg`
+label outside `{0,1,2,3,4}`, case over `MAX_UPLOAD_SIZE_MB`.
 
 **Warning only:** all-zero volume; qform/sform disagreement; a `seg` in the BraTS
-2023 numbering.
+2023 or BraTS 2024 numbering.
 
 No resampling, and no file is rewritten on upload.
 
 ## BraTS label semantics
 
-### Two numberings in, one out
+### Three numberings in, one out
 
-BraTS 2021 labels enhancing tumour `4`. BraTS 2023 and later — which is what
-BraTS-Africa (BraTS-SSA) ships — label it `3`, with NCR `1` and ED `2` unchanged.
-A `seg` upload may be in either; `{0,1,2,4}` is the canonical set and everything
-this service writes, measures, scores and displays uses it.
+| Release | Label set | `3` | `4` |
+|---|---|---|---|
+| BraTS 2021 | `{0,1,2,4}` | — | enhancing tumour |
+| BraTS 2023 (BraTS-Africa / SSA) | `{0,1,2,3}` | enhancing tumour | — |
+| BraTS 2024 post-treatment | `{0,1,2,3,4}` | enhancing tumour | resection cavity |
+
+NCR `1` and ED `2` are unchanged throughout. `{0,1,2,4}` is the canonical set and
+everything this service writes, measures, scores and displays uses it.
+
+Note what the table makes plain: `4` means enhancing tumour in one release and a
+surgical void in another. Reading a 2024 mask as 2021 would score a resection
+cavity as enhancing tumour — the single mistake this area makes easy.
 
 `detect_label_convention()` in `app/core/constants.py` places an uploaded mask by
-its label set, and `canonical_brats_mask()` is the one place a `3` becomes a `4`.
-Rules it enforces:
+its label set, and `canonical_brats_mask()` is the one place those numbers are
+rewritten. Rules they enforce:
 
-* A mask holding **both** `3` and `4` is refused, not remapped. The two
-  conventions disagree about what `3` means there, and guessing relabels tumour.
+* A mask holding **both** `3` and `4` is 2024, not an error. No earlier release
+  uses the two together, so the pair identifies the release on its own.
+* A 2024 mask's resection cavity is mapped to **background**, not to a tumour
+  label. The canonical set has no number for it and the segmentation model has
+  no such class, so it is dropped rather than folded into something it is not.
+  Cavity voxels then score as background and a prediction that fills the cavity
+  is counted wrong — the honest reading of a model that cannot name it. How many
+  voxels this excluded is reported as
+  `evaluation.ground_truth_resection_cavity_voxels` rather than left to be
+  inferred from a Dice score that moved.
 * A mask of only `{0,1,2}` is treated as canonical. The conventions agree on
   those labels and nothing is rewritten either way.
 * The **stored file is never rewritten**. Remapping happens when the ground truth
@@ -388,6 +404,13 @@ Rules it enforces:
   on the result as `evaluation.ground_truth_label_convention`. Scoring a BraTS
   2023 ground truth as if it were canonical would report ET and TC Dice of 0
   against a correct prediction, so which numbering was read is never implicit.
+
+**The one corner detection cannot resolve.** A 2024 post-treatment mask for a
+case with a resection cavity but *no* enhancing tumour is `{0,1,2,4}`, byte-for-byte
+the shape of a 2021 mask, and its cavity is read as enhancing tumour. No property
+of the label set separates the two — closing it requires the reader to state the
+release on upload, not a cleverer rule here. It is documented rather than guessed
+at.
 
 ### Internal class 3 is a different thing
 
