@@ -932,6 +932,13 @@ export interface KeyImageInput {
   slice_index: number;
   brightness: number;
   contrast: number;
+  /**
+   * The percentile pair the view was windowed at. Optional because key images
+   * saved before per-sequence windowing existed do not carry one — those
+   * restore at the default rather than at whatever is on screen.
+   */
+  window_p_low?: number | null;
+  window_p_high?: number | null;
   overlay_visible: boolean;
   caption?: string | null;
 }
