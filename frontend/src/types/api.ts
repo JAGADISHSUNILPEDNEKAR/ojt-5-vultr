@@ -312,6 +312,52 @@ export interface InputSimilarityInfo {
   detail: string;
 }
 
+export type SlotPlausibilityStatus = "plausible" | "implausible" | "not_available";
+
+/** One intensity relationship the slot check measures, in plain language. */
+export interface SlotRelation {
+  id: string;
+  asserts: string;
+}
+
+/** What a given slot swap did in testing. `of` is the denominator, always 15. */
+export interface SlotSwapDetection {
+  swap: string[];
+  caught: number;
+  of: number;
+}
+
+/**
+ * Whether the four volumes look like the slots they were declared in.
+ *
+ * A reader who uploads T1ce into the T2 slot gets a confident, completely
+ * invalid segmentation; this is the warning for that. Three things it is not:
+ *
+ *  - It is **not a gate and not a reassignment.** Slot identity stays the
+ *    user's declaration; this only reports that the declaration and the images
+ *    disagree. Never render it as a suggested correction.
+ *  - `plausible` is the **absence of a contradiction, not a confirmation.**
+ *    `blind_spot` states what the check cannot see — a T1/T1ce swap was caught
+ *    in 1 of 15 studies — and must be rendered with a passing result, not only
+ *    with a failing one.
+ *  - `not_available` means no check was made. Never style it as a pass.
+ *
+ * `note` carries the server's exact wording for an implausible result and is
+ * null otherwise. Render it; do not write your own.
+ */
+export interface SlotPlausibilityInfo {
+  status: SlotPlausibilityStatus;
+  /** Signed margin per relation; positive means the relation held. */
+  margins: Record<string, number>;
+  failed_relations: string[];
+  relations: SlotRelation[];
+  swap_detection: SlotSwapDetection[];
+  evidence?: string | null;
+  blind_spot?: string | null;
+  detail: string;
+  note?: string | null;
+}
+
 /**
  * The backend's authoritative provenance verdict for a stored result
  * (backend/app/services/provenance.py). Anything other than these literal
@@ -739,6 +785,7 @@ export interface ResultResponse {
   classification?: ClassificationInfo | null;
   who_grade?: WhoGradeInfo | null;
   input_similarity?: InputSimilarityInfo | null;
+  slot_plausibility?: SlotPlausibilityInfo | null;
   correction?: CorrectionInfo | null;
   provenance: ProvenanceInfo | null;
   created_at: string;
@@ -1182,6 +1229,7 @@ export interface ReportResponse {
   classification?: ClassificationInfo | null;
   who_grade?: WhoGradeInfo | null;
   input_similarity?: InputSimilarityInfo | null;
+  slot_plausibility?: SlotPlausibilityInfo | null;
   correction?: CorrectionInfo | null;
   provenance: ProvenanceInfo;
   created_at: string;
