@@ -213,6 +213,11 @@ class KeyImageRecord(Base):
     Brightness and contrast are recorded because they are part of what the reader
     was looking at, and restoring them restores the view exactly. They never
     change voxel data.
+
+    The percentile pair is recorded for the same reason and is the larger half
+    of it: it is the mapping from this volume's own values to black and white,
+    so the same slice at 1-99% and at 5-95% are two different pictures. Without
+    it a restored key image would be a different view of the right slice.
     """
 
     __tablename__ = "key_images"
@@ -235,6 +240,12 @@ class KeyImageRecord(Base):
     # Display-only window settings, so the view can be restored as it was seen.
     brightness: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     contrast: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    # The percentile pair the volume was windowed at. Nullable: rows written
+    # before per-sequence windowing existed have no window of their own, and a
+    # reader restoring one should get the viewer's default rather than a
+    # fabricated pair presented as what they saw.
+    window_p_low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    window_p_high: Mapped[float | None] = mapped_column(Float, nullable=True)
     overlay_visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     caption: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
