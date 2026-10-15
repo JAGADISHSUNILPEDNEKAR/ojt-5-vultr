@@ -7,10 +7,16 @@ import type {
   NiftiVolume,
   PlaneId,
   SegmentationViewMode,
+  SequenceWindow,
   SliceState,
   ViewerState,
 } from "../types/viewer";
-import { defaultRegionVisibility, MODALITIES } from "../types/viewer";
+import {
+  defaultRegionVisibility,
+  defaultSequenceWindows,
+  MODALITIES,
+  restoredWindow,
+} from "../types/viewer";
 import { loadNiftiFromUrl, loadResultSegmentation } from "../lib/nifti";
 import { fetchCase, fetchJob, fetchResult } from "../lib/api";
 import type { CaseResponse, EvaluationInfo, JobStatusResponse, Measurements } from "../types/api";
@@ -106,8 +112,7 @@ export function ViewerPage() {
     overlayVisible: true,
     overlayOpacity: 0.38,
     segmentationViewMode: "overlay",
-    brightness: 0,
-    contrast: 1,
+    windows: defaultSequenceWindows(),
     regionVisibility: defaultRegionVisibility(),
     show3D: false,
   });
@@ -427,13 +432,18 @@ export function ViewerPage() {
       if (!caseId) return;
       setSavingKeyImage(true);
       try {
+        const saved = state.windows[state.modality];
         await saveKeyImage(caseId, {
           modality: state.modality,
           plane: activePlane,
           slice_index: state.slices[activePlane].index,
-          // Display-only, but part of what the reader was looking at.
-          brightness: state.brightness,
-          contrast: state.contrast,
+          // Display-only, but part of what the reader was looking at. The
+          // percentile pair goes with them: without it the restored view is a
+          // different picture of the same slice.
+          brightness: saved.brightness,
+          contrast: saved.contrast,
+          window_p_low: saved.pLow,
+          window_p_high: saved.pHigh,
           overlay_visible: state.overlayVisible,
           caption: caption || null,
         });
@@ -442,7 +452,7 @@ export function ViewerPage() {
         setSavingKeyImage(false);
       }
     },
-    [caseId, state.modality, state.slices, state.brightness, state.contrast, state.overlayVisible, activePlane, loadKeyImages],
+    [caseId, state.modality, state.slices, state.windows, state.overlayVisible, activePlane, loadKeyImages],
   );
 
   const handleRestoreKeyImage = useCallback(
@@ -450,11 +460,23 @@ export function ViewerPage() {
       // Restores the whole view, window included: a key image is the view, not
       // just its slice.
       setActivePlane(keyImage.plane as PlaneId);
+      const restored = keyImage.modality as Modality;
       setState((prev) => ({
         ...prev,
-        modality: keyImage.modality as Modality,
-        brightness: keyImage.brightness,
-        contrast: keyImage.contrast,
+        modality: restored,
+        // The window is restored onto the key image's OWN sequence, not the
+        // one on screen: a saved T1ce view must not re-window FLAIR on its way
+        // back. A key image written before the percentile pair was recorded
+        // restores at the default rather than at whatever is on screen.
+        windows: {
+          ...prev.windows,
+          [restored]: restoredWindow({
+            brightness: keyImage.brightness,
+            contrast: keyImage.contrast,
+            pLow: keyImage.window_p_low,
+            pHigh: keyImage.window_p_high,
+          }),
+        },
         overlayVisible: keyImage.overlay_visible,
         slices: {
           ...prev.slices,
@@ -488,12 +510,22 @@ export function ViewerPage() {
     setState((prev) => ({ ...prev, segmentationViewMode }));
   }, []);
 
-  const handleBrightnessChange = useCallback((brightness: number) => {
-    setState((prev) => ({ ...prev, brightness }));
-  }, []);
-
-  const handleContrastChange = useCallback((contrast: number) => {
-    setState((prev) => ({ ...prev, contrast }));
+  /**
+   * Patch the window of the sequence on screen, leaving the other three alone.
+   *
+   * Scoped to `prev.modality` rather than taking a modality argument: the
+   * controls act on what the reader is looking at, and reading the modality
+   * from the same state update that writes the window means the two cannot
+   * disagree if a sequence switch is in flight.
+   */
+  const handleWindowChange = useCallback((change: Partial<SequenceWindow>) => {
+    setState((prev) => ({
+      ...prev,
+      windows: {
+        ...prev.windows,
+        [prev.modality]: { ...prev.windows[prev.modality], ...change },
+      },
+    }));
   }, []);
 
   const handleToggleRegion = useCallback((label: number) => {
@@ -768,10 +800,9 @@ export function ViewerPage() {
               onViewModeChange={handleViewModeChange}
             />
             <ImageControls
-              brightness={state.brightness}
-              contrast={state.contrast}
-              onBrightnessChange={handleBrightnessChange}
-              onContrastChange={handleContrastChange}
+              modality={state.modality}
+              displayWindow={state.windows[state.modality]}
+              onWindowChange={handleWindowChange}
             />
           </div>
 
@@ -826,8 +857,7 @@ export function ViewerPage() {
                     overlayOpacity={state.overlayOpacity}
                     regionVisibility={state.regionVisibility}
                     viewMode={state.segmentationViewMode}
-                    brightness={state.brightness}
-                    contrast={state.contrast}
+                    displayWindow={state.windows[state.modality]}
                     crosshair={getPlaneCrosshair(plane, state.slices, state.mriVolume!.shape, orientation)}
                     geometry={orientation.planes[plane]}
                     onCrosshairClick={handleCrosshairClick}
