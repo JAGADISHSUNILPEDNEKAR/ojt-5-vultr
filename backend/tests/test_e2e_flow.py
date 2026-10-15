@@ -73,6 +73,16 @@ def test_complete_e2e_flow(client: TestClient, tmp_path, monkeypatch):
     # Whatever the verdict, it always explains itself.
     assert similarity["detail"]
 
+    # The slot check travels with the result for the same reason, and an
+    # absent one must read as unchecked rather than as a pass.
+    slots = result_data["slot_plausibility"]
+    assert slots["status"] in {"plausible", "implausible", "not_available"}
+    assert slots["detail"]
+    if slots["status"] == "implausible":
+        assert slots["note"], "an implausible assignment must carry its warning"
+    else:
+        assert slots["note"] is None
+
     # 7. Obtain Measurements
     meas_resp = client.get(f"/api/v1/results/{result_id}/measurements")
     assert meas_resp.status_code == 200
@@ -91,6 +101,8 @@ def test_complete_e2e_flow(client: TestClient, tmp_path, monkeypatch):
     assert report_data["provenance"]["inference_source"] == "mock"
     assert "input_similarity" in report_data
     assert report_data["input_similarity"]["status"] == similarity["status"]
+    assert "slot_plausibility" in report_data
+    assert report_data["slot_plausibility"]["status"] == slots["status"]
     
     # 9. Obtain Segmentation Artifact
     artifact_resp = client.get(f"/api/v1/cases/{case_id}/artifacts/segmentation")
