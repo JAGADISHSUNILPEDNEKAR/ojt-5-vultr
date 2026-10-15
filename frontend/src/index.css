@@ -110,6 +110,22 @@ body {
   margin: 0 1px;
 }
 
+/* Cursor readout: the stored voxel value, in arbitrary units. Tabular so the
+   header does not jitter as the number changes under the cursor. */
+.viewer-plane-probe {
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #c4d0da;
+  letter-spacing: 0.04em;
+}
+.viewer-plane-probe-unit {
+  margin-left: 3px;
+  font-size: 9px;
+  color: #71808b;
+  letter-spacing: 0.08em;
+}
+
 /* Canvas area */
 .viewer-plane-canvas-area {
   position: relative;
