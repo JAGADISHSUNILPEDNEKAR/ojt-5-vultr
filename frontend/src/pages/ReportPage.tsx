@@ -5,7 +5,7 @@ import { Link, useParams } from "react-router-dom";
 import { fetchReport } from "../lib/api";
 import { ApiError, type ReportResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
-import { GROUND_TRUTH_2023_NOTE } from "../lib/labelConvention";
+import { GroundTruthConventionNote } from "../components/results/GroundTruthConventionNote";
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
 import { WhoGradePanel } from "../components/results/WhoGradePanel";
 import { TumorBurdenPanel } from "../components/results/TumorBurdenPanel";
@@ -283,11 +283,10 @@ export function ReportPage() {
         {report.evaluation?.available && report.evaluation.per_class ? (
            <section aria-labelledby="evaluation-heading" className="mb-10 space-y-4">
               <h2 id="evaluation-heading" className="text-lg font-semibold text-ink-900 border-b border-slate-100 pb-2">8. Evaluation Metrics</h2>
-              {report.evaluation.ground_truth_label_convention === "brats2023" && (
-                <p className="text-sm text-ink-700" data-testid="ground-truth-label-convention">
-                  {GROUND_TRUTH_2023_NOTE}
-                </p>
-              )}
+              <GroundTruthConventionNote
+                evaluation={report.evaluation}
+                className="text-sm text-ink-700"
+              />
               {report.evaluation.per_composite && (
                 <div className="overflow-hidden rounded-lg border border-slate-200">
                    <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
