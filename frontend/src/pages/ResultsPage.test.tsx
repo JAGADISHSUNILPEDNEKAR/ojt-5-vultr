@@ -350,6 +350,24 @@ describe("ResultsPage", () => {
     expect(note).toHaveTextContent(/reported below as label 4/i);
   });
 
+  it("states when the ground truth arrived in the BraTS 2024 numbering", async () => {
+    const payload = result();
+    payload.evaluation.ground_truth_label_convention = "brats2024";
+    payload.evaluation.ground_truth_resection_cavity_voxels = 4290;
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue(payload);
+    renderResults();
+
+    // The post-treatment release puts a resection cavity at 4 — the number
+    // 2021 uses for enhancing tumour. A reader checking this table against
+    // their file must see which of the two was scored, and that the cavity
+    // was not.
+    const note = await screen.findByTestId("ground-truth-label-convention");
+    expect(note).toHaveTextContent(/BraTS 2024 post-treatment label convention/i);
+    expect(note).toHaveTextContent(/resection cavity/i);
+    expect(note).toHaveTextContent(/4,290 ground-truth voxels/);
+  });
+
   it("says nothing about label conventions for a canonical ground truth", async () => {
     vi.mocked(fetchJob).mockResolvedValue(job());
     vi.mocked(fetchResult).mockResolvedValue(result());
