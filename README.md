@@ -232,6 +232,15 @@ Note that BraTS-Africa is the measured degradation domain for both the
 tumour-type classifier and the WHO-grade model — see
 `docs/input_domain_check.md` and the reliability notes on each panel.
 
+A second, separate check asks whether the four uploaded volumes are in the
+slots they were declared in, because a T1ce uploaded into the T2 slot produces
+a confident and completely invalid segmentation. It compares five intensity
+relationships between the co-registered volumes and warns when one inverts; it
+never reassigns a slot and never blocks a job. Measured on the 15 studies
+available locally it flagged no correct assignment and caught every T1ce/T2,
+T1/T2 and T2/FLAIR swap, but a T1/T1ce swap is invisible to it by
+construction — see `docs/slot_plausibility_check.md`.
+
 The segmentation model was trained on BraTS 2021 geometry (240×240×155 @ 1.0 mm,
 orientation L/P/S) and this service never resamples or reorients an upload, so a
 study distributed on a different grid — the 2024 post-treatment release on
