@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback, useMemo } from "react";
+import { useEffect, useRef, useCallback, useMemo, useState } from "react";
 import { Loader2, AlertTriangle, Maximize } from "lucide-react";
 
 import type {
@@ -6,6 +6,7 @@ import type {
   PlaneId,
   RegionVisibility,
   SegmentationViewMode,
+  SequenceWindow,
 } from "../../types/viewer";
 import { REGION_CONFIG } from "../../types/viewer";
 import {
@@ -14,6 +15,7 @@ import {
   getVolumeAlignmentIssue,
   normalizeToGrayscale,
   compositeSlice,
+  sampleSliceValue,
   type PlaneCrosshair,
   type PlaneGeometry,
 } from "../../lib/sliceExtraction";
@@ -45,9 +47,11 @@ interface PlaneViewProps {
   regionVisibility: RegionVisibility;
   /** Whether to show fill + contours, contours only, or the label mask. */
   viewMode: SegmentationViewMode;
-  /** Display-only image window controls. */
-  brightness: number;
-  contrast: number;
+  /**
+   * Display-only window for the sequence this plane is showing. Percentile
+   * pair plus brightness/contrast; see `SequenceWindow`.
+   */
+  displayWindow: SequenceWindow;
   /** Voxel-space intersection with the other two selected planes. */
   crosshair: PlaneCrosshair;
   /**
@@ -80,6 +84,23 @@ const PLANE_LABELS: Record<PlaneId, string> = {
   sagittal: "SAGITTAL",
 };
 
+/**
+ * A stored voxel value, at a readable width.
+ *
+ * Magnitudes vary by orders of magnitude between sources — a raw scanner
+ * export against a z-scored research volume — so the format follows the number
+ * rather than fixing a decimal count. Small values keep their precision;
+ * large ones do not grow the header.
+ */
+function formatStoredValue(value: number): string {
+  const magnitude = Math.abs(value);
+  if (magnitude === 0) return "0";
+  if (magnitude >= 10000 || magnitude < 0.001) return value.toExponential(1);
+  if (magnitude >= 100) return value.toFixed(0);
+  if (magnitude >= 1) return value.toFixed(1);
+  return value.toFixed(3);
+}
+
 /** Accent color per plane for visual differentiation */
 const PLANE_ACCENT: Record<PlaneId, string> = {
   axial: "#4fc3f7",
@@ -99,8 +120,7 @@ export function PlaneView({
   overlayOpacity,
   regionVisibility,
   viewMode,
-  brightness,
-  contrast,
+  displayWindow,
   crosshair,
   geometry,
   onCrosshairClick,
@@ -115,6 +135,14 @@ export function PlaneView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasAreaRef = useRef<HTMLDivElement>(null);
   const accumulatedDeltaYRef = useRef(0);
+  /**
+   * The stored voxel value under the cursor, or null when it is off the image.
+   *
+   * Local to this plane on purpose. Lifting it to the page would re-render the
+   * whole viewer on every pointer move, and nothing outside this plane needs
+   * it — the readout is where the cursor is.
+   */
+  const [probedValue, setProbedValue] = useState<number | null>(null);
 
   const {
     scale,
@@ -225,7 +253,6 @@ export function PlaneView({
 
     return {
       mriSlice,
-      grayPixels: normalizeToGrayscale(mriSlice.values),
       segValues: segSlice?.values ?? null,
       contours: segSlice
         ? extractSegmentationContours(segSlice.values, segSlice.width, segSlice.height)
@@ -234,11 +261,25 @@ export function PlaneView({
     };
   }, [mriVolume, segVolume, geometry, sliceIndex]);
 
-  const displayPixels = useMemo(
+  // The percentile window is its own memo, deliberately: it re-maps voxel
+  // values to grey, which must not drag the marching-squares contour
+  // extraction above along with it every time a preset is clicked.
+  const grayPixels = useMemo(
     () => sourceSlice
-      ? adjustDisplayWindow(sourceSlice.grayPixels, brightness, contrast)
+      ? normalizeToGrayscale(
+          sourceSlice.mriSlice.values,
+          displayWindow.pLow,
+          displayWindow.pHigh,
+        )
       : null,
-    [sourceSlice, brightness, contrast],
+    [sourceSlice, displayWindow.pLow, displayWindow.pHigh],
+  );
+
+  const displayPixels = useMemo(
+    () => grayPixels
+      ? adjustDisplayWindow(grayPixels, displayWindow.brightness, displayWindow.contrast)
+      : null,
+    [grayPixels, displayWindow.brightness, displayWindow.contrast],
   );
 
   const renderSlice = useCallback(() => {
@@ -317,6 +358,14 @@ export function PlaneView({
     renderSlice();
   }, [renderSlice]);
 
+  // Reads the same array the grey pixels were built from, so the number
+  // reported is the value of the pixel drawn under the cursor.
+  const handleProbe = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!sourceSlice) return;
+    const { xFrac, yFrac } = getFractionsFromClick(e);
+    setProbedValue(sampleSliceValue(sourceSlice.mriSlice, xFrac, yFrac));
+  };
+
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     onActivate?.(plane);
 
@@ -369,6 +418,23 @@ export function PlaneView({
               <span>Reset</span>
             </button>
           )}
+          {/*
+            The cursor readout. Labelled "a.u." because that is all it can be:
+            `lib/nifti.ts` applies no `scl_slope`/`scl_inter`, MRI has no
+            absolute intensity units to be rescaled into, and these volumes are
+            per-case normalised besides. A calibrated readout was struck from
+            scope rather than approximated — see target.md §3.2.
+          */}
+          {probedValue !== null && (
+            <span
+              className="viewer-plane-probe"
+              data-testid={`${plane}-intensity-readout`}
+              title="Stored voxel value under the cursor, in arbitrary units"
+            >
+              {formatStoredValue(probedValue)}
+              <span className="viewer-plane-probe-unit">a.u.</span>
+            </span>
+          )}
           <span className="viewer-plane-slice-counter">
             {sliceIndex + 1}<span className="viewer-plane-slice-sep">/</span>{totalSlices}
           </span>
@@ -383,6 +449,11 @@ export function PlaneView({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
+        // The readout tracks a hovering cursor, which is a mouse concern, and
+        // is kept off the pointer handlers so panning and probing stay
+        // independent of each other.
+        onMouseMove={handleProbe}
+        onMouseLeave={() => setProbedValue(null)}
         onClick={handleContainerClick}
         title="Scroll to navigate slices · Ctrl/Cmd+Scroll to zoom · Shift+Drag to pan"
       >
