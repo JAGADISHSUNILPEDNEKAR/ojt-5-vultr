@@ -29,6 +29,9 @@ function AxialThumbnail({ volume, index }: { volume: NiftiVolume; index: number 
     const depth = volume.shape[geometry.sliceAxis];
     const k = index ?? Math.floor(depth / 2);
     const { values, width, height } = extractDisplaySlice(volume, geometry, k);
+    // The viewer's default window, not the reader's: these identify a
+    // sequence rather than being read from. Panes that are read from carry
+    // their own per-sequence window (`SequenceWindow`).
     return { pixels: normalizeToGrayscale(values), width, height, k, depth };
   }, [volume, index]);
 

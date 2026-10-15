@@ -7,7 +7,10 @@
  * independently of the volume — it is re-rendered from it.
  *
  * Restoring one puts back the whole view, including the display window, because
- * brightness and contrast are part of what the reader was looking at.
+ * the window is part of what the reader was looking at — and the percentile
+ * pair most of all: the same slice at 1-99% and at 5-95% are two different
+ * pictures. The window is restored onto the key image's own sequence, so a
+ * saved T1ce view does not re-window FLAIR on its way back.
  */
 
 import { Bookmark, BookmarkPlus, Loader2, Trash2 } from "lucide-react";
