@@ -3,8 +3,12 @@ import { render, screen, within } from "@testing-library/react";
 
 import { WhoGradePanel, normalizeWhoGrade } from "./WhoGradePanel";
 import {
+  CALIBRATION_SUPPORT_NOTE,
+  EMPTY_BIN,
   GRADE_DISCLAIMER,
+  THIN_BIN,
   contradictedPremise,
+  decisiveReliability,
   derivedMalignancy,
   grade23,
   grade4,
@@ -666,11 +670,11 @@ describe("WhoGradePanel — a split ensemble", () => {
   it("says plainly when the probability lands in an unmeasured bin", () => {
     render(<WhoGradePanel whoGrade={unresolvedGrade4()} />);
 
-    expect(screen.getByTestId("who-grade-reliability")).toHaveTextContent(
-      /none.*received a probability between 50% and 60%/i,
+    expect(screen.getByTestId("who-grade-support-statement")).toHaveTextContent(
+      /no evaluation patients in this probability band/i,
     );
     expect(screen.getByTestId("who-grade-reliability")).toHaveTextContent(
-      /never been measured/i,
+      /has not been measured/i,
     );
   });
 
@@ -686,8 +690,8 @@ describe("WhoGradePanel — how far the probability goes", () => {
   it("reports the observed rate for this probability's bin", () => {
     render(<WhoGradePanel whoGrade={grade4()} />);
 
-    expect(screen.getByTestId("who-grade-reliability")).toHaveTextContent(
-      /49 calibration patients.*between 90% and 100%.*96% were actually grade 4/i,
+    expect(screen.getByTestId("who-grade-support-statement")).toHaveTextContent(
+      /47 of 49 evaluation patients in the 90-100% band were grade 4 \(96%\)/i,
     );
   });
 
@@ -713,5 +717,143 @@ describe("WhoGradePanel — how far the probability goes", () => {
 
     expect(screen.queryByTestId("who-grade-reliability")).not.toBeInTheDocument();
     expect(screen.getByTestId("who-grade-label")).toHaveTextContent("WHO CNS Grade 4");
+  });
+});
+
+/**
+ * target.md item 1 — the evidential support for this probability.
+ *
+ * The honest inverse of the banned confidence badge (§6.2): instead of
+ * dressing the number up, report how much evaluation data stands behind a
+ * number of that size. The failure these pin is specific and measured — p(4)
+ * in the 0.5–0.6 band has ZERO evaluation patients, and the 0.5 threshold
+ * renders such a case in the same type as p = 0.99.
+ */
+describe("WhoGradePanel — evaluation support for the probability", () => {
+  it("shows the count of evaluation patients behind this band", () => {
+    render(<WhoGradePanel whoGrade={grade4()} />);
+
+    expect(screen.getByTestId("who-grade-support-count")).toHaveTextContent(
+      "49 of 75 patients",
+    );
+  });
+
+  it("draws an empty bar and a zero count for a band with no patients", () => {
+    render(<WhoGradePanel whoGrade={unresolvedGrade4()} />);
+    const support = screen.getByTestId("who-grade-calibration-support");
+
+    expect(support.dataset.support).toBe("none");
+    expect(support.dataset.supportBar).toBe("0");
+    expect(screen.getByTestId("who-grade-support-count")).toHaveTextContent(
+      "0 of 75 patients",
+    );
+  });
+
+  it("never renders an empty band as a percentage of anything", () => {
+    render(<WhoGradePanel whoGrade={unresolvedGrade4()} />);
+    const statement = screen.getByTestId("who-grade-support-statement");
+
+    expect(statement).toHaveTextContent(
+      /no evaluation patients in this probability band/i,
+    );
+    // The band's own bounds are percentages of probability. A RATE is what
+    // must not appear: zero patients support no "x% were grade 4".
+    expect(statement.textContent).not.toMatch(/grade 4/i);
+    expect(statement.textContent).not.toMatch(/\d+% (were|of them)/i);
+  });
+
+  it("says in words that a thinly populated band is thin", () => {
+    render(
+      <WhoGradePanel
+        whoGrade={grade4({
+          probability_grade_4: 0.757,
+          reliability: decisiveReliability({ calibration_bin: THIN_BIN }),
+        })}
+      />,
+    );
+    const support = screen.getByTestId("who-grade-calibration-support");
+
+    expect(support.dataset.support).toBe("thin");
+    expect(screen.getByTestId("who-grade-support-statement")).toHaveTextContent(
+      /3 of 6 evaluation patients.*not an accuracy for this band/i,
+    );
+  });
+
+  it("renders the server's note, not its own wording, in the same view", () => {
+    render(<WhoGradePanel whoGrade={grade4()} />);
+
+    expect(screen.getByTestId("who-grade-calibration-note")).toHaveTextContent(
+      CALIBRATION_SUPPORT_NOTE,
+    );
+  });
+
+  it("raises an unevaluated band above the grade, even when the ensemble agrees", () => {
+    // The dangerous case the status flag alone misses: three seeds unanimous
+    // at p = 0.55, so nothing is "unresolved", in a band the model was never
+    // evaluated in. §7.1: that is not a borderline case, it is a case this
+    // model was not evaluated on.
+    render(
+      <WhoGradePanel
+        whoGrade={grade4({
+          probability_grade_4: 0.55,
+          probability_grade_2_3: 0.45,
+          reliability: decisiveReliability({
+            probability: 0.55,
+            calibration_bin: EMPTY_BIN,
+          }),
+        })}
+      />,
+    );
+
+    expect(screen.queryByTestId("who-grade-unresolved")).not.toBeInTheDocument();
+    expect(screen.getByTestId("who-grade-unverified-band")).toHaveTextContent(
+      /never evaluated at this probability/i,
+    );
+    expect(screen.getByTestId("who-grade-unverified-band")).toHaveTextContent(
+      /no evaluation patients in this probability band/i,
+    );
+  });
+
+  it("does not raise the caution for a band that does have patients", () => {
+    render(<WhoGradePanel whoGrade={grade4()} />);
+
+    expect(
+      screen.queryByTestId("who-grade-unverified-band"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("leaves the locked output untouched beside every caution", () => {
+    render(
+      <WhoGradePanel
+        whoGrade={grade4({
+          probability_grade_4: 0.55,
+          reliability: decisiveReliability({ calibration_bin: EMPTY_BIN }),
+        })}
+      />,
+    );
+
+    expect(screen.getByTestId("who-grade-label")).toHaveTextContent("WHO CNS Grade 4");
+    expect(screen.getByTestId("who-grade-probability")).toHaveTextContent("55.0");
+  });
+
+  it("never labels the support readout a confidence", () => {
+    const panel = renderPanel(grade4());
+
+    expect(
+      within(panel).getByTestId("who-grade-reliability").textContent,
+    ).not.toMatch(/confiden/i);
+  });
+
+  it("renders no support block when the server sent no bin", () => {
+    render(
+      <WhoGradePanel
+        whoGrade={grade4({ reliability: decisiveReliability({ calibration_bin: null }) })}
+      />,
+    );
+
+    expect(
+      screen.queryByTestId("who-grade-calibration-support"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("who-grade-operating-point")).toBeInTheDocument();
   });
 });
