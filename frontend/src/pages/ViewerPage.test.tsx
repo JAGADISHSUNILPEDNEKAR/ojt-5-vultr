@@ -64,6 +64,12 @@ const mockVolume: NiftiVolume = {
   spacing: [1, 1, 1],
 };
 
+/** Same geometry, but every voxel carries a value the readout can report. */
+const valuedVolume: NiftiVolume = {
+  ...mockVolume,
+  data: Float32Array.from({ length: 8 * 8 * 8 }, (_, i) => i + 1),
+};
+
 function renderViewer(caseId = "test-case-123", search = "") {
   return render(
     <MemoryRouter initialEntries={[`/cases/${caseId}/viewer${search}`]}>
@@ -567,3 +573,192 @@ describe("ViewerPage back navigation to results", () => {
 });
 
 
+
+/**
+ * Per-sequence window, presets and readout — target.md item 3.
+ *
+ * The behaviour that matters is that the window belongs to the sequence. A
+ * reader windows FLAIR for oedema, switches to T1ce to judge enhancement, and
+ * comes back: FLAIR must still be where they left it. This is also what item 4
+ * depends on — four panes each want their own window, and if the state were
+ * global the grid would have to rebuild it.
+ */
+describe("ViewerPage — per-sequence display window", () => {
+  beforeEach(() => {
+    vi.mocked(loadNiftiFromUrl).mockResolvedValue(mockVolume);
+  });
+
+  it("names the window panel after the sequence on screen", async () => {
+    renderViewer();
+    await screen.findByText("AXIAL");
+
+    expect(screen.getByTestId("image-controls")).toHaveAttribute("data-modality", "flair");
+    expect(screen.getByRole("heading", { name: /FLAIR window/i })).toBeInTheDocument();
+  });
+
+  it("keeps each sequence's window when the reader switches between them", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    await screen.findByText("AXIAL");
+
+    // Window FLAIR at 2-98%.
+    await user.click(screen.getByRole("button", { name: "FLAIR, 2–98%" }));
+    expect(screen.getByRole("button", { name: "FLAIR, 2–98%" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // T1ce arrives at its OWN default, not wearing FLAIR's window.
+    await user.selectOptions(await screen.findByLabelText(/modality/i), "t1ce");
+    expect(await screen.findByRole("heading", { name: /T1ce window/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "T1ce, 1–99%" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "T1ce, 2–98%" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    // Window T1ce differently again.
+    await user.click(screen.getByRole("button", { name: "T1ce, 5–95%" }));
+
+    // Back to FLAIR: still 2-98%, exactly where it was left.
+    await user.selectOptions(screen.getByLabelText(/modality/i), "flair");
+    expect(await screen.findByRole("button", { name: "FLAIR, 2–98%" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // And T1ce kept its own.
+    await user.selectOptions(screen.getByLabelText(/modality/i), "t1ce");
+    expect(await screen.findByRole("button", { name: "T1ce, 5–95%" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("keeps brightness per sequence too, not just the percentile pair", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    await screen.findByText("AXIAL");
+
+    fireEvent.change(screen.getByLabelText("FLAIR brightness"), { target: { value: "40" } });
+    expect(screen.getByLabelText("FLAIR brightness")).toHaveValue("40");
+
+    await user.selectOptions(await screen.findByLabelText(/modality/i), "t2");
+    expect(await screen.findByLabelText("T2 brightness")).toHaveValue("0");
+
+    await user.selectOptions(screen.getByLabelText(/modality/i), "flair");
+    expect(await screen.findByLabelText("FLAIR brightness")).toHaveValue("40");
+  });
+
+  it("resets one sequence without touching another", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    await screen.findByText("AXIAL");
+
+    await user.click(screen.getByRole("button", { name: "FLAIR, 5–95%" }));
+    await user.selectOptions(await screen.findByLabelText(/modality/i), "t1");
+    await user.click(await screen.findByRole("button", { name: "T1, 2–98%" }));
+    await user.click(screen.getByRole("button", { name: /reset T1/i }));
+
+    expect(screen.getByRole("button", { name: "T1, 1–99%" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.selectOptions(screen.getByLabelText(/modality/i), "flair");
+    expect(await screen.findByRole("button", { name: "FLAIR, 5–95%" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("ships the window disclaimer in the viewer, not in a footer", async () => {
+    renderViewer();
+    await screen.findByText("AXIAL");
+
+    const disclaimer = screen.getByTestId("window-disclaimer");
+    expect(disclaimer).toHaveTextContent(/percentile ranges of this volume/i);
+    expect(disclaimer).toHaveTextContent(/arbitrary units/i);
+  });
+});
+
+describe("ViewerPage — cursor intensity readout", () => {
+  it("reports the stored voxel value under the cursor, in arbitrary units", async () => {
+    vi.mocked(loadNiftiFromUrl).mockResolvedValue(valuedVolume);
+
+    renderViewer();
+    await screen.findByText("AXIAL");
+
+    const axialPlane = screen.getByText("AXIAL").closest(".viewer-plane-card")!;
+    const canvasArea = axialPlane.querySelector(".viewer-plane-canvas-area")!;
+    vi.spyOn(canvasArea, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200,
+      x: 0, y: 0, toJSON: () => {},
+    } as DOMRect);
+
+    // Nothing before the cursor is over the image.
+    expect(screen.queryByTestId("axial-intensity-readout")).not.toBeInTheDocument();
+
+    fireEvent.mouseMove(canvasArea, { clientX: 100, clientY: 100 });
+
+    const readout = screen.getByTestId("axial-intensity-readout");
+    expect(readout).toHaveTextContent("a.u.");
+    expect(readout).toHaveAttribute(
+      "title",
+      expect.stringMatching(/stored voxel value/i),
+    );
+    // A real number from the volume, not a placeholder.
+    expect(readout.textContent).toMatch(/\d/);
+  });
+
+  it("drops the readout when the cursor leaves the image", async () => {
+    vi.mocked(loadNiftiFromUrl).mockResolvedValue(valuedVolume);
+
+    renderViewer();
+    await screen.findByText("AXIAL");
+
+    const axialPlane = screen.getByText("AXIAL").closest(".viewer-plane-card")!;
+    const canvasArea = axialPlane.querySelector(".viewer-plane-canvas-area")!;
+    vi.spyOn(canvasArea, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200,
+      x: 0, y: 0, toJSON: () => {},
+    } as DOMRect);
+
+    fireEvent.mouseMove(canvasArea, { clientX: 100, clientY: 100 });
+    expect(screen.getByTestId("axial-intensity-readout")).toBeInTheDocument();
+
+    fireEvent.mouseLeave(canvasArea);
+    expect(screen.queryByTestId("axial-intensity-readout")).not.toBeInTheDocument();
+  });
+
+  it("never labels the readout as a calibrated or physical quantity", async () => {
+    // §3.2: the handoff's "calibrated cursor intensity readout" was struck
+    // from scope, not deferred. The viewer may DENY calibration — the
+    // disclaimer does, in those words — but nothing may assert one.
+    vi.mocked(loadNiftiFromUrl).mockResolvedValue(valuedVolume);
+
+    const { container } = renderViewer();
+    await screen.findByText("AXIAL");
+
+    const axialPlane = screen.getByText("AXIAL").closest(".viewer-plane-card")!;
+    const canvasArea = axialPlane.querySelector(".viewer-plane-canvas-area")!;
+    vi.spyOn(canvasArea, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200,
+      x: 0, y: 0, toJSON: () => {},
+    } as DOMRect);
+    fireEvent.mouseMove(canvasArea, { clientX: 100, clientY: 100 });
+
+    // No absolute-unit vocabulary anywhere on the page.
+    for (const banned of [/hounsfield/i, /\bHU\b/, /signal intensity unit/i]) {
+      expect(container.textContent).not.toMatch(banned);
+    }
+    // The only mention of calibration is the denial of it.
+    expect(container.textContent).toMatch(/not calibrated tissue windows/i);
+    expect(container.textContent?.match(/calibrated/gi)).toHaveLength(1);
+    // And the readout itself is labelled in arbitrary units.
+    expect(screen.getByTestId("axial-intensity-readout")).toHaveTextContent("a.u.");
+  });
+});
