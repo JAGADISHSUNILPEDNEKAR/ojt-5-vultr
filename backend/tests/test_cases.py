@@ -131,16 +131,14 @@ def test_spacing_mismatch(client, tmp_path: Path) -> None:
     assert response.json()["error"] == "SPACING_MISMATCH"
 
 
-def test_invalid_segmentation_labels(client, tmp_path: Path) -> None:
-    """A mask numbered in both conventions at once is ambiguous, not remapped."""
+def test_a_brats2024_segmentation_is_accepted(client, tmp_path: Path) -> None:
+    """A mask carrying 3 and 4 is the post-treatment release, not a bad file."""
     case_id = _create(client)
     for name in REQUIRED:
         _upload(client, case_id, name, write_nifti(tmp_path / f"{name}.nii.gz"))
-    bad = write_nifti(tmp_path / "seg.nii.gz", segmentation=True, extra_label=3)
-    response = _upload(client, case_id, "seg", bad)
-    assert response.status_code == 422
-    assert response.json()["error"] == "INVALID_SEGMENTATION_LABEL"
-    assert "3" in response.json()["detail"]
+    seg = write_nifti(tmp_path / "seg.nii.gz", segmentation=True, extra_label=3)
+    response = _upload(client, case_id, "seg", seg)
+    assert response.status_code == 200, response.json()
 
 
 def test_a_label_in_neither_brats_convention_is_refused(client, tmp_path: Path) -> None:
