@@ -254,6 +254,11 @@ function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
   );
   const limitations = Array.isArray(grade.limitations) ? grade.limitations : [];
   const isUnresolved = grade.reliability?.status === "unresolved";
+  // A band with no evaluation patients is raised above the grade on its own
+  // trigger: a unanimous ensemble at p = 0.55 is "decisive" and still a
+  // probability this model was never evaluated at.
+  const calibrationBin = grade.reliability?.calibration_bin ?? null;
+  const unverifiedBin = calibrationBin?.support === "none" ? calibrationBin : null;
 
   return (
     <div className="space-y-5">
@@ -262,6 +267,8 @@ function CompletedGrade({ grade }: { grade: WhoGradeInfo }) {
       )}
 
       {isUnresolved && <UnresolvedCall reliability={grade.reliability!} />}
+
+      {unverifiedBin && <UnverifiedBand bin={unverifiedBin} />}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div
@@ -484,28 +491,7 @@ function GradeReliability({
       </h3>
 
       {bin && (
-        <p className="text-sm leading-relaxed text-ink-700">
-          {bin.n === 0 ? (
-            <>
-              Among the patients this model was calibrated on,{" "}
-              <strong>none</strong> received a probability between{" "}
-              {(bin.lower * 100).toFixed(0)}% and {(bin.upper * 100).toFixed(0)}%.
-              Its accuracy in this range has never been measured.
-            </>
-          ) : (
-            <>
-              Of the {bin.n} calibration patient{bin.n === 1 ? "" : "s"} given a
-              probability between {(bin.lower * 100).toFixed(0)}% and{" "}
-              {(bin.upper * 100).toFixed(0)}%,{" "}
-              <strong>
-                {bin.observed != null
-                  ? `${(bin.observed * 100).toFixed(0)}% were actually grade 4`
-                  : "the outcome was not recorded"}
-              </strong>
-              .
-            </>
-          )}
-        </p>
+        <CalibrationSupport bin={bin} total={reliability.calibration_patients} />
       )}
 
       {op?.summary && (
@@ -519,6 +505,138 @@ function GradeReliability({
           {reliability.calibration_source}
         </p>
       )}
+
+      {/*
+        §7.1, in the same view as the readout and not in a footer. The copy is
+        the server's (`inference/grade/reliability.py`), rendered rather than
+        restated here for the same reason `CORRECTION_NOTE` is: two copies of
+        a medical caution drift, and the drift is invisible.
+      */}
+      {reliability.calibration_note && (
+        <p
+          className="border-t border-slate-200 pt-3 text-xs leading-relaxed text-ink-600"
+          data-testid="who-grade-calibration-note"
+        >
+          {reliability.calibration_note}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * How much evaluation data stands behind a probability of this size.
+ *
+ * The bar is the point. A probability of 0.52 and one of 0.99 render as the
+ * same string at a 0.5 threshold, and the thing that separates them is not
+ * the number — it is that the model was evaluated on 49 patients in one band
+ * and on none at all in the other. The bar makes an empty band visibly empty.
+ *
+ * The sentence underneath is the server's, never composed here: an empty bin
+ * phrased client-side is an empty bin at risk of being phrased as "0%".
+ */
+function CalibrationSupport({
+  bin,
+  total,
+}: {
+  bin: NonNullable<NonNullable<WhoGradeInfo["reliability"]>["calibration_bin"]>;
+  total?: number | null;
+}) {
+  const lower = Math.round(bin.lower * 100);
+  const upper = Math.round(bin.upper * 100);
+  const width = Math.max(0, Math.min(1, bin.support_bar ?? 0)) * 100;
+  const cohort = typeof total === "number" && total > 0 ? total : null;
+  const empty = bin.support === "none";
+  // The fill carries the tier, so a band of six patients does not look like a
+  // band of forty-nine at a glance. An empty band has no fill at all: there is
+  // nothing to draw.
+  const fill = bin.support === "measured" ? "bg-accent-700" : "bg-amber-500";
+
+  return (
+    <div
+      className="space-y-2"
+      data-testid="who-grade-calibration-support"
+      data-support={bin.support}
+      data-support-bar={bin.support_bar}
+    >
+      <div className="flex items-baseline justify-between gap-4 text-sm">
+        <span className="text-ink-700">
+          Evaluation support, {lower}–{upper}% band
+        </span>
+        <span className="tabular-nums text-ink-700" data-testid="who-grade-support-count">
+          {bin.n}
+          {cohort ? ` of ${cohort}` : ""} patient{bin.n === 1 ? "" : "s"}
+        </span>
+      </div>
+      {/*
+        A graphic, not a progressbar: it reports how much evidence exists, not
+        how far something has got, and the two probability bars above are the
+        panel's only progressbars — a test enumerates them to prove the grade
+        is reported as one group. The count and the sentence beside it carry
+        the same information in text, so nothing here is bar-only.
+      */}
+      <div
+        className="h-1.5 overflow-hidden rounded-full bg-slate-200"
+        role="img"
+        aria-label={
+          `Evaluation support: ${bin.n}` +
+          (cohort ? ` of ${cohort}` : "") +
+          ` patients in the ${lower} to ${upper} percent probability band`
+        }
+      >
+        <div
+          className={`h-full rounded-full ${empty ? "" : fill}`}
+          style={{ width: `${width}%` }}
+        />
+      </div>
+      <p
+        className={
+          empty
+            ? "text-sm font-medium leading-relaxed text-caution-800"
+            : "text-sm leading-relaxed text-ink-700"
+        }
+        data-testid="who-grade-support-statement"
+      >
+        {bin.support_statement}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Shown above the grade when no evaluation patient ever received a
+ * probability like this one.
+ *
+ * It renders on its own trigger, independent of seed agreement, and that is
+ * the case it exists for: an ensemble can be unanimous at p = 0.55 and the
+ * panel would then have called it decisive, in a band the model was never
+ * evaluated in. §7.1's closing sentence is exactly this — such a case is not
+ * a borderline case, it is a case this model was not evaluated on — and a
+ * reader who takes only the headline is the reader who needs it.
+ *
+ * Thin bands are not raised here on purpose. Every band below 0.8 is thin, so
+ * a caution for all of them would fire on most studies and stop being read;
+ * they are stated plainly in the readout instead.
+ */
+function UnverifiedBand({
+  bin,
+}: {
+  bin: NonNullable<NonNullable<WhoGradeInfo["reliability"]>["calibration_bin"]>;
+}) {
+  return (
+    <div
+      className="flex items-start gap-3 rounded-lg border border-amber-400/40 bg-caution-50 p-4"
+      data-testid="who-grade-unverified-band"
+    >
+      <ShieldAlert className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-700" aria-hidden />
+      <div className="space-y-1">
+        <p className="text-sm font-semibold text-caution-800">
+          This model was never evaluated at this probability
+        </p>
+        <p className="text-sm leading-relaxed text-caution-800">
+          {bin.support_statement}
+        </p>
+      </div>
     </div>
   );
 }
