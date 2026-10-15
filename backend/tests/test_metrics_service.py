@@ -187,6 +187,63 @@ def test_a_brats2023_ground_truth_is_scored_on_canonical_labels():
     assert composites["TC"] == 1.0
 
 
+def test_a_brats2024_ground_truth_scores_et_from_3_and_excludes_the_cavity():
+    """The post-treatment release puts ET at 3 and a resection cavity at 4.
+
+    Read as 2021 the cavity would be scored as enhancing tumour, which is the
+    one mistake this convention makes easy. ET must come from label 3, and the
+    cavity must leave the scored labels entirely.
+    """
+    svc = MetricsService()
+    pred = np.zeros((10, 10, 10), dtype=np.int16)
+    pred[2:5, 2:5, 2:5] = 1
+    pred[5:8, 2:5, 2:5] = 4
+
+    gt = np.zeros((10, 10, 10), dtype=np.int16)
+    gt[2:5, 2:5, 2:5] = 1
+    gt[5:8, 2:5, 2:5] = 3
+    gt[2:5, 5:8, 2:5] = 4  # resection cavity, nowhere near the prediction
+
+    res = svc.compute_evaluation(pred, gt, (1.0, 1.0, 1.0))
+
+    assert res.ground_truth_label_convention == "brats2024"
+    assert res.ground_truth_resection_cavity_voxels == 27
+    et = next(c for c in res.per_class if c.label == 4)
+    assert et.dice.value == 1.0, "ET came from label 3, not from the cavity"
+    composites = {c.key: c.dice.value for c in res.per_composite}
+    assert composites["ET"] == 1.0
+    assert composites["WT"] == 1.0, "the cavity is not part of the whole tumour"
+    assert gt[2, 5, 2] == 4, "the caller's array must not be touched"
+
+
+def test_a_cavity_the_model_fills_is_counted_against_it():
+    """Dropping the cavity to background is not the same as ignoring it."""
+    svc = MetricsService()
+    gt = np.zeros((10, 10, 10), dtype=np.int16)
+    gt[2:5, 2:5, 2:5] = 3
+    gt[5:8, 2:5, 2:5] = 4
+
+    pred = np.zeros((10, 10, 10), dtype=np.int16)
+    pred[2:5, 2:5, 2:5] = 4
+    pred[5:8, 2:5, 2:5] = 4  # calls the cavity enhancing tumour
+
+    res = svc.compute_evaluation(pred, gt, (1.0, 1.0, 1.0))
+
+    et = next(c for c in res.per_class if c.label == 4)
+    assert et.dice.value < 1.0, "cavity voxels predicted as tumour are false positives"
+
+
+def test_a_ground_truth_without_a_cavity_reports_no_cavity_count():
+    svc = MetricsService()
+    pred = np.zeros((8, 8, 8), dtype=np.int16)
+    pred[2:5, 2:5, 2:5] = 4
+    gt = pred.copy()
+
+    res = svc.compute_evaluation(pred, gt, (1.0, 1.0, 1.0))
+
+    assert res.ground_truth_resection_cavity_voxels is None
+
+
 def test_a_canonical_ground_truth_reports_its_own_convention():
     svc = MetricsService()
     pred = np.zeros((8, 8, 8), dtype=np.int16)
