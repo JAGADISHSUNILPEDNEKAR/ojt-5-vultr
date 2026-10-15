@@ -636,6 +636,35 @@ export interface WhoGradeSeedAgreement {
 }
 
 /**
+ * The model's own observed grade-4 rate among probabilities like this one.
+ *
+ * `n` is how many evaluation patients populate the bin, and it is the field
+ * that makes the rest readable — "50% were grade 4" out of six patients is
+ * three patients. `support` says which of the three cases this is and
+ * `support_statement` is the server's wording for it.
+ *
+ * Render `support_statement`, do not compose one. An empty bin must reach the
+ * reader as "no evaluation patients in this probability band" and never as a
+ * percentage, and that is a sentence the server owns.
+ */
+export interface WhoGradeCalibrationBin {
+  lower: number;
+  upper: number;
+  /** Evaluation patients in this band. Zero is a real and important value. */
+  n: number;
+  predicted?: number | null;
+  observed?: number | null;
+  /** The count behind `observed`. At small n the count is the measurement. */
+  observed_patients?: number | null;
+  /** `"none"` = empty · `"thin"` = under ten patients · `"measured"`. */
+  support: "none" | "thin" | "measured";
+  /** The server's sentence for this bin. Rendered verbatim. */
+  support_statement: string;
+  /** Bar width in [0, 1], relative to the best-populated bin. To draw, not to quote. */
+  support_bar: number;
+}
+
+/**
  * How much weight the grade probability can carry.
  *
  * Qualifies the grade and never changes it. Render `status === "unresolved"`
@@ -649,14 +678,16 @@ export interface WhoGradeReliability {
   threshold?: number | null;
   distance_from_threshold?: number | null;
   seed_agreement?: WhoGradeSeedAgreement | null;
-  calibration_bin?: {
-    lower: number;
-    upper: number;
-    n: number;
-    predicted?: number | null;
-    observed?: number | null;
-  } | null;
+  calibration_bin?: WhoGradeCalibrationBin | null;
   calibration_source?: string | null;
+  /** Evaluation patients across all bins — what `calibration_bin.n` is a
+   * fraction of. */
+  calibration_patients?: number | null;
+  /**
+   * The note that must render in the same view as the readout. Server copy:
+   * render it, never a local paraphrase, so the two cannot drift.
+   */
+  calibration_note?: string | null;
   operating_point?: {
     test_patients?: number;
     sensitivity_grade_4?: number;
