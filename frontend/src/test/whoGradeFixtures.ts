@@ -222,6 +222,64 @@ export const CALIBRATION_SOURCE =
   "small, so these are indicative of where the model is trustworthy, not a " +
   "measured error rate for this study.";
 
+/** The backend's verbatim §7.1 copy, from `inference/grade/reliability.py`. */
+export const CALIBRATION_SUPPORT_NOTE =
+  "The probability above is the ensemble's output. The bar beside it is how " +
+  "much evaluation data supports a probability in that band. Where the count " +
+  "is zero, this model's accuracy at this probability has not been measured \u2014 " +
+  "the number is not wrong, it is unverified. A probability near the decision " +
+  "threshold with no evaluation support behind it should not be read as a " +
+  "borderline case; it should be read as a case this model was not evaluated " +
+  "on.";
+
+/** The trustworthy top bin: 47 of 49 evaluation patients were grade 4. */
+export const MEASURED_BIN = {
+  lower: 0.9,
+  upper: 1.0,
+  n: 49,
+  predicted: 0.97,
+  observed: 0.959,
+  observed_patients: 47,
+  support: "measured" as const,
+  support_statement:
+    "47 of 49 evaluation patients in the 90-100% band were grade 4 (96%).",
+  support_bar: 1.0,
+};
+
+/**
+ * The 0.5-0.6 band: zero evaluation patients, which is where the real
+ * BraTS-SSA studies land and where the 0.5 threshold hides the problem.
+ */
+export const EMPTY_BIN = {
+  lower: 0.5,
+  upper: 0.6,
+  n: 0,
+  predicted: null,
+  observed: null,
+  observed_patients: null,
+  support: "none" as const,
+  support_statement:
+    "No evaluation patients in this probability band. This model's accuracy " +
+    "between 50% and 60% has not been measured.",
+  support_bar: 0.0,
+};
+
+/** n = 6, observed 0.5 — three patients wearing a percentage sign. */
+export const THIN_BIN = {
+  lower: 0.7,
+  upper: 0.8,
+  n: 6,
+  predicted: 0.757,
+  observed: 0.5,
+  observed_patients: 3,
+  support: "thin" as const,
+  support_statement:
+    "3 of 6 evaluation patients in the 70-80% band were grade 4. One patient " +
+    "moves that fraction by 17 points, so it describes those 6 patients and " +
+    "is not an accuracy for this band.",
+  support_bar: 0.1224,
+};
+
 export const OPERATING_POINT = {
   test_patients: 98,
   sensitivity_grade_4: 0.9747,
@@ -259,8 +317,10 @@ export function decisiveReliability(
       ],
       spread: 0.03,
     },
-    calibration_bin: { lower: 0.9, upper: 1.0, n: 49, predicted: 0.97, observed: 0.959 },
+    calibration_bin: MEASURED_BIN,
     calibration_source: CALIBRATION_SOURCE,
+    calibration_patients: 75,
+    calibration_note: CALIBRATION_SUPPORT_NOTE,
     operating_point: OPERATING_POINT,
     message: "All 3 models in the ensemble place this study on the same side of the decision threshold.",
     ...overrides,
@@ -291,8 +351,10 @@ export function unresolvedReliability(
       ],
       spread: 0.4102,
     },
-    calibration_bin: { lower: 0.5, upper: 0.6, n: 0, predicted: null, observed: null },
+    calibration_bin: EMPTY_BIN,
     calibration_source: CALIBRATION_SOURCE,
+    calibration_patients: 75,
+    calibration_note: CALIBRATION_SUPPORT_NOTE,
     operating_point: OPERATING_POINT,
     message:
       "The three models in this ensemble do not agree on which side of the " +
