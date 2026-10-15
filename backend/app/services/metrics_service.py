@@ -5,8 +5,10 @@ import numpy as np
 from scipy.ndimage import binary_erosion
 
 from app.core.constants import (
+    BRATS2024_RC,
     COMPOSITE_REGION_NAMES,
     COMPOSITE_REGIONS,
+    LABEL_CONVENTION_2024,
     REGION_NAMES,
     canonical_brats_mask,
 )
@@ -39,8 +41,21 @@ class MetricsService:
         enhancing tumour 3, and scored as-is every ET and TC number would come
         out 0 against a correct prediction. The convention it arrived in is
         reported beside the metrics rather than being silently absorbed.
+
+        A BraTS 2024 post-treatment mask also carries a resection cavity at 4,
+        which `canonical_brats_mask` drops to background because no class here
+        names it. How many voxels that removed is counted *before* the rewrite
+        and reported, so a reader can see the cavity was excluded instead of
+        inferring it from a Dice score that moved.
         """
-        ground_truth, gt_convention = canonical_brats_mask(ground_truth)
+        uploaded_ground_truth = ground_truth
+        ground_truth, gt_convention = canonical_brats_mask(uploaded_ground_truth)
+
+        resection_cavity_voxels: int | None = None
+        if gt_convention == LABEL_CONVENTION_2024:
+            resection_cavity_voxels = int(
+                np.count_nonzero(uploaded_ground_truth == BRATS2024_RC)
+            )
 
         # BraTS labels: 1=NCR, 2=ED, 4=ET
         labels_of_interest = [1, 2, 4]
@@ -133,6 +148,7 @@ class MetricsService:
             mean_composite_dice=mean_composite_dice,
             mean_composite_hd95=mean_composite_hd95,
             ground_truth_label_convention=gt_convention,
+            ground_truth_resection_cavity_voxels=resection_cavity_voxels,
         )
 
     def _compute_dice(self, pred: np.ndarray, gt: np.ndarray) -> DiceMetric:
