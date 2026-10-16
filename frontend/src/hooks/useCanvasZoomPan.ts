@@ -19,11 +19,31 @@ export const MIN_SCALE = 0.5;
 export const MAX_SCALE = 10;
 export const ZOOM_SENSITIVITY = 0.005;
 
-export function useCanvasZoomPan(initialScale = 1) {
-  const [transform, setTransform] = useState<TransformState>({
+/**
+ * A transform owned outside the hook, so several canvases share one.
+ *
+ * Passing a link makes the hook *controlled*: it reads and writes the caller's
+ * state instead of its own, which is how the four panes of the multi-sequence
+ * grid stay locked together through a zoom or a pan. Without a link the hook
+ * keeps its own state and behaves exactly as it always has, which is what the
+ * three-plane layout and the comparison view want — those planes show
+ * different geometry and must pan independently.
+ *
+ * `setTransform` takes an updater rather than a value so a shared transform
+ * cannot be clobbered by two panes reacting to the same gesture.
+ */
+export interface ZoomPanLink {
+  transform: TransformState;
+  setTransform: (update: (previous: TransformState) => TransformState) => void;
+}
+
+export function useCanvasZoomPan(initialScale = 1, link?: ZoomPanLink) {
+  const [ownTransform, setOwnTransform] = useState<TransformState>({
     scale: initialScale,
     offset: { x: 0, y: 0 },
   });
+  const transform = link ? link.transform : ownTransform;
+  const setTransform = link ? link.setTransform : setOwnTransform;
 
   const isDragging = useRef(false);
   const lastMousePos = useRef<Point>({ x: 0, y: 0 });
@@ -62,7 +82,7 @@ export function useCanvasZoomPan(initialScale = 1) {
         };
       });
     },
-    [],
+    [setTransform],
   );
 
   /**
@@ -103,7 +123,7 @@ export function useCanvasZoomPan(initialScale = 1) {
       ...prev,
       offset: { x: prev.offset.x + dx, y: prev.offset.y + dy },
     }));
-  }, []);
+  }, [setTransform]);
 
   const handlePointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (isDragging.current) {
@@ -113,11 +133,11 @@ export function useCanvasZoomPan(initialScale = 1) {
   }, []);
 
   const reset = useCallback(() => {
-    setTransform({
+    setTransform(() => ({
       scale: initialScale,
       offset: { x: 0, y: 0 },
-    });
-  }, [initialScale]);
+    }));
+  }, [initialScale, setTransform]);
 
   // Convert a client click back to the unscaled, unpanned fraction coordinates
   const getFractionsFromClick = useCallback(
