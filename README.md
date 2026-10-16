@@ -256,6 +256,7 @@ but the segmentation quality is not comparable to a 2021-geometry case.
 | `I` / `K` | Cycle which plane the keyboard steps |
 | Click a plane | Sync the crosshair across the other two, and make that plane active |
 | Drag / scroll / right-drag in 3D | Rotate / zoom / pan the tumor mesh |
+| `Capture` on a pane | Store that slice as a PNG together with the view it was rendered at — sequence, plane, slice, window, overlay state and the provenance verdict that was on screen |
 
 ## Docker
 
