@@ -22,7 +22,7 @@ import {
 import { extractSegmentationContours } from "../../lib/segmentationContours";
 import { MeasurementOverlay, type MeasurementState } from "./MeasurementOverlay";
 import type { DistanceMeasurement, RegionStatistics } from "../../lib/measurement";
-import { useCanvasZoomPan } from "../../hooks/useCanvasZoomPan";
+import { useCanvasZoomPan, type ZoomPanLink } from "../../hooks/useCanvasZoomPan";
 
 interface PlaneViewProps {
   /** Which anatomical plane this viewport shows. */
@@ -76,6 +76,27 @@ interface PlaneViewProps {
   measurementDistance?: DistanceMeasurement | null;
   measurementRegion?: RegionStatistics | null;
   onMeasurementPoint?: (plane: PlaneId, xFraction: number, yFraction: number) => void;
+  /**
+   * Replaces the plane name in the header. The multi-sequence grid shows four
+   * panes of the SAME plane, so the plane name would identify none of them —
+   * the sequence does.
+   */
+  label?: string;
+  /**
+   * A shared zoom/pan transform. Given one, this pane zooms and pans in lock
+   * step with every other pane holding the same link, which is what makes the
+   * grid a single view rather than four. Omitted, the pane owns its own.
+   */
+  zoomPanLink?: ZoomPanLink;
+  /** Rendered in the header's right-hand group, e.g. a per-pane overlay toggle. */
+  headerAction?: React.ReactNode;
+  /**
+   * Why this pane has no image, when that is a known and statable fact rather
+   * than a load in progress. Rendered instead of an empty canvas: a pane that
+   * is simply blank reads as "nothing here to see", which is the one thing it
+   * must never mean.
+   */
+  emptyMessage?: string | null;
 }
 
 const PLANE_LABELS: Record<PlaneId, string> = {
@@ -131,6 +152,10 @@ export function PlaneView({
   measurementDistance = null,
   measurementRegion = null,
   onMeasurementPoint,
+  label,
+  zoomPanLink,
+  headerAction,
+  emptyMessage = null,
 }: PlaneViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasAreaRef = useRef<HTMLDivElement>(null);
@@ -153,7 +178,7 @@ export function PlaneView({
     reset,
     transformStyle,
     getFractionsFromClick,
-  } = useCanvasZoomPan();
+  } = useCanvasZoomPan(1, zoomPanLink);
   const accent = PLANE_ACCENT[plane];
   // Edge letters come from the same affine-derived geometry that lays out the
   // pixels, so they always describe the image actually drawn.
@@ -392,6 +417,10 @@ export function PlaneView({
     <div
       className="viewer-plane-card"
       data-plane={plane}
+      // The percentile pair this pane is windowed at. Exposed because in a
+      // grid of four, "which window is this pane on" is otherwise only
+      // answerable by eye.
+      data-window={`${displayWindow.pLow}-${displayWindow.pHigh}`}
       style={{
         "--plane-accent": accent,
         borderColor: active ? `${accent}44` : "rgba(148, 163, 184, 0.24)",
@@ -402,11 +431,12 @@ export function PlaneView({
         <div className="viewer-plane-title-group">
           <span className="viewer-plane-dot" style={{ backgroundColor: accent }} />
           <span className="viewer-plane-label" style={{ color: accent }}>
-            {PLANE_LABELS[plane]}
+            {label ?? PLANE_LABELS[plane]}
             {active && <span className="sr-only"> (active for keyboard navigation)</span>}
           </span>
         </div>
         <div className="viewer-plane-meta">
+          {headerAction}
           {scale !== 1 && (
             <button
               onClick={reset}
@@ -479,10 +509,23 @@ export function PlaneView({
           </div>
         )}
 
+        {/*
+          An empty pane says why it is empty. In a grid of four, a pane that is
+          merely black is indistinguishable from a sequence with no finding in
+          it, and the reader has no way to tell that they are looking at an
+          absence of data rather than an absence of disease.
+        */}
+        {!loading && !error && emptyMessage && (
+          <div className="viewer-plane-empty" data-testid={`${plane}-empty-pane`}>
+            <AlertTriangle className="h-5 w-5 text-amber-400/80" aria-hidden="true" />
+            <p className="viewer-plane-empty-text">{emptyMessage}</p>
+          </div>
+        )}
+
         {/* Transformed inner container */}
         <div 
           className="h-full w-full flex items-center justify-center origin-top-left"
-          style={transformStyle}
+          style={{ ...transformStyle, visibility: emptyMessage ? "hidden" : "visible" }}
         >
           <canvas
             ref={canvasRef}
