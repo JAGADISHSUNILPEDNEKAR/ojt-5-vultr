@@ -14,6 +14,10 @@ from app.core.errors import AppError
 # the same case overwrote.
 LEGACY_SEGMENTATION_FILENAME = "segmentation.nii.gz"
 
+# Captured slice images live in their own subdirectory of the job directory,
+# so a listing of a job's artifacts is not a listing of reader screenshots.
+CAPTURES_DIRNAME = "captures"
+
 
 @dataclass
 class CasePaths:
@@ -80,6 +84,61 @@ class CaseStorage:
         destination = (directory / filename).resolve()
         self._assert_inside(destination)
         return destination
+
+    def capture_path(self, case_id: str, job_id: str, filename: str) -> Path:
+        """Where a captured slice image for this job is written.
+
+        In a `captures/` subdirectory of the job's own directory, so a capture
+        sits with the exact segmentation it was drawn over and is removed with
+        it when the case goes. The filename is built from a server-generated
+        identifier; nothing a client sent ever reaches a path here.
+        """
+        if filename != Path(filename).name or ".." in filename:
+            raise AppError(
+                ErrorCode.STORAGE_ERROR,
+                "Refusing to write an unsafe capture filename.",
+                status_code=500,
+                case_id=case_id,
+            )
+        directory = (self.job_output_dir(case_id, job_id) / CAPTURES_DIRNAME).resolve()
+        self._assert_inside(directory)
+        destination = (directory / filename).resolve()
+        self._assert_inside(destination)
+        return destination
+
+    def capture_relpath(self, case_id: str, job_id: str, filename: str) -> str:
+        """Path of a capture relative to the case root (what the DB stores)."""
+        # Validates the job id and the filename exactly as a job artifact's
+        # does; the subdirectory is this application's own constant.
+        self.job_relpath(case_id, job_id, filename)
+        return f"jobs/{job_id}/{CAPTURES_DIRNAME}/{filename}"
+
+    def resolve_capture(self, case_id: str, recorded_path: str) -> Path:
+        """Resolve a stored capture's file, which must still be inside the case."""
+        if not recorded_path:
+            raise AppError(
+                ErrorCode.CAPTURE_NOT_FOUND,
+                "This capture has no stored image.",
+                status_code=404,
+                case_id=case_id,
+            )
+        paths = self.paths_for(case_id)
+        candidate = (paths.root / recorded_path).resolve()
+        if paths.root not in candidate.parents:
+            raise AppError(
+                ErrorCode.STORAGE_ERROR,
+                "Storage path escaped the case directory.",
+                status_code=500,
+                case_id=case_id,
+            )
+        if not candidate.is_file():
+            raise AppError(
+                ErrorCode.CAPTURE_NOT_FOUND,
+                "The image for this capture is missing.",
+                status_code=404,
+                case_id=case_id,
+            )
+        return candidate
 
     def resolve_result_segmentation(self, case_id: str, recorded_path: str | None) -> Path:
         """Resolve the segmentation file a result record points to.
