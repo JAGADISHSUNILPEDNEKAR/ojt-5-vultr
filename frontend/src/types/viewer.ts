@@ -296,6 +296,38 @@ export const WINDOW_DISCLAIMER =
   "stored voxel value in arbitrary units. Window and level are display-only; " +
   "the source image is never modified.";
 
+// ─── Reading layout ──────────────────────────────────────────────────────────
+
+/**
+ * Which reading pattern the viewer is in. Both are real, and neither replaces
+ * the other:
+ *
+ *  - `"planes"`    — one sequence, three orthogonal planes. For following a
+ *                    structure through the volume.
+ *  - `"sequences"` — four sequences, one plane. For comparing contrast at a
+ *                    fixed location, which is what the diagnostic questions
+ *                    actually need: true enhancement cannot be separated from
+ *                    intrinsic T1 hyperintensity (subacute blood,
+ *                    proteinaceous fluid, melanin) without T1 and T1ce side by
+ *                    side, and non-enhancing tumour cannot be separated from
+ *                    vasogenic oedema without T2 and FLAIR alongside.
+ */
+export type ViewerLayout = "planes" | "sequences";
+
+/**
+ * Pane order of the multi-sequence grid, and it is not arbitrary.
+ *
+ * T1 beside T1ce, then T2 beside FLAIR: each pair is the comparison a reader
+ * actually makes, so the two halves of each question sit next to each other
+ * rather than diagonally across the grid.
+ */
+export const GRID_SEQUENCES: readonly Modality[] = ["t1", "t1ce", "t2", "flair"] as const;
+
+/** Overlay visibility per pane. All on, matching the single-pane default. */
+export function defaultPaneOverlay(): Record<Modality, boolean> {
+  return { t1: true, t1ce: true, t2: true, flair: true };
+}
+
 /** Overall viewer loading status. */
 export type ViewerStatus = "loading" | "loaded" | "error";
 
@@ -316,8 +348,22 @@ export interface ViewerState {
   /** Per-plane slice indices. */
   slices: Record<PlaneId, SliceState>;
 
-  /** Whether the segmentation overlay is ON. */
+  /** Which reading layout is on screen. */
+  layout: ViewerLayout;
+
+  /** Whether the segmentation overlay is ON. The master switch for both layouts. */
   overlayVisible: boolean;
+
+  /**
+   * Per-pane overlay in the multi-sequence grid, under `overlayVisible`.
+   *
+   * Two switches rather than one because they answer different questions: the
+   * master turns the model's output off entirely, and these let a reader keep
+   * it on T1ce while reading T2 clean — the overlay is drawn from the
+   * segmentation of one study, so hiding it on one pane hides a drawing, not
+   * data.
+   */
+  paneOverlay: Record<Modality, boolean>;
 
   /** Overlay opacity 0–1. */
   overlayOpacity: number;
