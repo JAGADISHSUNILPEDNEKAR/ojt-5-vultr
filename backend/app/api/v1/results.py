@@ -1,17 +1,37 @@
-from fastapi import APIRouter, Depends, Query, UploadFile
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from app.api.deps import (
     get_activity_service,
     get_correction_service,
     get_result_service,
+    get_slice_capture_store,
 )
 from app.auth.dependencies import get_current_user
+from app.core.constants import ErrorCode
+from app.core.errors import AppError
 from app.schemas.results import ResultResponse
+from app.schemas.slice_captures import SliceCaptureView
 from app.services.export_service import FILENAME_TEMPLATE, measurements_csv
 from app.services.activity import ActivityService
 from app.services.correction_service import CorrectionService
 from app.services.result_service import ResultService
+from app.services.slice_capture_store import MAX_CAPTURE_BYTES, SliceCaptureStore
+
+
+class SliceCaptureSubmission(SliceCaptureView):
+    """The multipart body of a capture upload: the image and its stated view.
+
+    One model rather than a file plus loose form fields, so FastAPI's own
+    validation is what enforces the rule that a PNG never arrives without its
+    full view reference — a missing field is a 422 naming the field, and no
+    file is read.
+    """
+
+    file: UploadFile
+
 
 router = APIRouter(prefix="/results", tags=["results"], dependencies=[Depends(get_current_user)])
 
@@ -238,3 +258,134 @@ def get_corrected_segmentation(
         content_disposition_type="attachment" if download else "inline",
         headers={"X-Content-Type-Options": "nosniff", "X-Result-Id": result_id},
     )
+
+
+# ── Captured slice images ────────────────────────────────────────────────────
+#
+# The browser is the renderer (§3.3 of target.md): the client draws the slice
+# on a 2D canvas, so `toBlob()` yields exactly what the reader saw and the
+# server never re-implements the affine-derived orientation, the percentile
+# normalisation or the overlay compositing. This endpoint stores what it is
+# given, stamps provenance onto it, and serves it back.
+
+
+@router.post("/{result_id}/captures", response_model=dict, status_code=201)
+async def create_slice_capture(
+    result_id: str,
+    submission: Annotated[SliceCaptureSubmission, Form()],
+    service: ResultService = Depends(get_result_service),
+    captures: SliceCaptureStore = Depends(get_slice_capture_store),
+    activity: ActivityService = Depends(get_activity_service),
+) -> dict:
+    """Store a PNG of one rendered slice, beside the view reference it came from.
+
+    The view reference is **mandatory and complete**: sequence, plane, slice
+    index, the percentile window, brightness, contrast and the overlay state.
+    A submission missing any of it is refused before the image is read.
+
+    The provenance verdict, model version, checkpoint and the SHA-256 of the
+    mask that was drawn are stamped from this result's own metadata, so a
+    stored image cannot be separated from whether its segmentation was
+    verified. The client declares the verdict it had on screen and a
+    disagreement is refused as stale rather than reconciled.
+    """
+    result = service.get_result(result_id)
+    png = await submission.file.read(MAX_CAPTURE_BYTES + 1)
+    if len(png) > MAX_CAPTURE_BYTES:
+        raise AppError(
+            ErrorCode.CAPTURE_TOO_LARGE,
+            f"A capture may not exceed {MAX_CAPTURE_BYTES // (1024 * 1024)} MB.",
+            status_code=413,
+            case_id=result.case_id,
+        )
+    record = captures.add(
+        result=result,
+        view=SliceCaptureView.model_validate(
+            submission.model_dump(exclude={"file"})
+        ),
+        # The single authority on what this result's provenance is; the route
+        # does not assemble a verdict of its own.
+        provenance=service.to_response(result).provenance,
+        png=png,
+    )
+    activity.record(
+        "capture.created",
+        entity_type="result",
+        entity_id=result_id,
+        detail=(
+            f"{record.modality} {record.plane} slice {record.slice_index} "
+            f"at {record.window_p_low:g}-{record.window_p_high:g}% "
+            f"({record.provenance_verdict})"
+        ),
+    )
+    return captures.to_response(record).model_dump(mode="json")
+
+
+@router.get("/{result_id}/captures", response_model=dict)
+def list_slice_captures(
+    result_id: str,
+    service: ResultService = Depends(get_result_service),
+    captures: SliceCaptureStore = Depends(get_slice_capture_store),
+) -> dict:
+    """This result's captures, newest first, with what a capture is.
+
+    Both notes are returned even when there are none: the client renders them
+    from here rather than from its own copy, so the two cannot drift.
+    """
+    result = service.get_result(result_id)
+    return captures.list_for_result(result).model_dump(mode="json")
+
+
+@router.get("/{result_id}/captures/{capture_id}")
+def get_slice_capture_image(
+    result_id: str,
+    capture_id: str,
+    download: bool = Query(
+        default=False,
+        description="Serve as an attachment instead of inline. The captures "
+        "panel shows this image inline; a download button asks for the "
+        "attachment form.",
+    ),
+    service: ResultService = Depends(get_result_service),
+    captures: SliceCaptureStore = Depends(get_slice_capture_store),
+    activity: ActivityService = Depends(get_activity_service),
+) -> FileResponse:
+    """Serve one stored capture, checked against the hash taken when it was stored."""
+    result = service.get_result(result_id)
+    record = captures.get(result, capture_id)
+    path = captures.file_for(record)
+    if download:
+        activity.record("export.capture", entity_type="result", entity_id=result_id)
+    return FileResponse(
+        path=path,
+        media_type="image/png",
+        # Named by the result and the view, so two captures from different
+        # results cannot land on disk as the same name.
+        filename=(
+            f"capture_{result_id}_{record.modality}_{record.plane}_"
+            f"{record.slice_index}.png"
+        ),
+        content_disposition_type="attachment" if download else "inline",
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "X-Result-Id": result_id,
+            # The verdict travels with the bytes, so a client that renders the
+            # image without reading the list response still has it.
+            "X-Provenance-Verdict": record.provenance_verdict,
+        },
+    )
+
+
+@router.delete("/{result_id}/captures/{capture_id}", status_code=204)
+def delete_slice_capture(
+    result_id: str,
+    capture_id: str,
+    service: ResultService = Depends(get_result_service),
+    captures: SliceCaptureStore = Depends(get_slice_capture_store),
+    activity: ActivityService = Depends(get_activity_service),
+) -> Response:
+    """Remove a capture and its file. The result and its segmentation are untouched."""
+    result = service.get_result(result_id)
+    captures.delete(result, capture_id)
+    activity.record("capture.deleted", entity_type="result", entity_id=result_id)
+    return Response(status_code=204)
