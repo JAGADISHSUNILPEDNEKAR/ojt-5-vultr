@@ -88,6 +88,12 @@ Key images:
 - `GET/POST /api/v1/cases/{case_id}/key-images` — views worth returning to
 - `DELETE /api/v1/cases/key-images/{key_image_id}` — remove one
 
+Captured slice images:
+
+- `GET/POST /api/v1/results/{result_id}/captures` — a PNG of a rendered slice, with the view it is a rendering of
+- `GET      /api/v1/results/{result_id}/captures/{capture_id}` — the stored image, hash-checked
+- `DELETE   /api/v1/results/{result_id}/captures/{capture_id}` — remove one
+
 Reader measurements:
 
 - `GET/POST /api/v1/cases/{case_id}/measurements` — a reader's own measurements
@@ -1017,5 +1023,59 @@ cannot show.
 
 Like `activity_events` and `reader_measurements`, the table has a monotonic
 `sequence`: rows created in the same second tie on `created_at`.
+
+## A captured slice image is the narrow exception, and carries its own view
+
+`slice_captures` stores PNGs, which the section above rejects. It does not
+reverse that judgement: it is the one case the reasoning does not cover. A PDF
+report and a tumour-board packet are read on paper, where no volume and no
+renderer exist, so there the choice is not "pixels or a reference" but "pixels
+or nothing".
+
+**The browser is the renderer.** `PlaneView` draws the slice, the overlay and
+the crosshair onto a 2D canvas, so `toBlob()` yields exactly what the reader
+saw. Rendering slices server-side instead would mean re-implementing the
+affine-derived orientation, the percentile normalisation and the overlay
+compositing in Python — a second renderer that can drift from the screen, which
+the rule that an export never disagrees with the screen forbids. The shape is
+therefore: client renders → server validates, stamps and stores → server
+serves.
+
+What keeps a stored PNG from becoming a second copy of imaging data with no
+provenance is that **the view reference is mandatory and complete**. Sequence,
+plane, slice index, the percentile window, brightness, contrast and the overlay
+state are recorded with every image, and a submission missing any of them is a
+422 that names the field — before the file is read. The percentile pair is *not*
+nullable here, unlike on a key image: a key image without one restores at the
+viewer's default, which is honest because nothing was rendered, but a PNG was
+rendered at one window and claiming otherwise would describe a picture that does
+not exist.
+
+The provenance block is **stamped by the server** from the result's own
+metadata: the verdict, the model version, the checkpoint, and the SHA-256 of the
+mask whose contours are in the image. The client declares the verdict it had on
+screen and a disagreement is refused as stale (409) rather than reconciled —
+stamping the server's verdict over a different one would label the image with
+something the reader never saw, and keeping the client's would label it with
+something no longer true. An overlay claimed on a result whose provenance is
+invalid is refused outright: the viewer withholds that segmentation, so no
+overlay could have been drawn. Together these mean an image cannot be separated
+from whether its segmentation was verified.
+
+The bytes are checked too, with the standard library and no imaging
+dependency: the PNG signature and the IHDR header are parsed, the recorded
+width and height are the file's own rather than a client's claim, and an
+interlaced file is refused because the canvas never produces one and it could
+not be embedded in a PDF without being decoded and re-encoded.
+
+Two things are deliberately **not** in the picture. Zoom and pan are CSS
+transforms on the canvas's container, so a capture is the whole slice at its own
+voxel resolution rather than the magnified crop — cropping to the viewport would
+need resampling, and a zoomed PNG invites measuring off a picture at an unstated
+scale. Reader measurements are drawn in a React overlay above the canvas, not on
+it. The note that ships with the feature says both, and says the one thing that
+matters most: this is a picture of the data at one display setting, not the
+data. Without that note from the server the capture button is not offered at
+all.
 
 The roadmap for the remaining clinical gaps is [roadmap.md](roadmap.md).
