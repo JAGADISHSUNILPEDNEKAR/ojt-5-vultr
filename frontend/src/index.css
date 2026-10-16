@@ -81,6 +81,13 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  /* A grid pane's header carries its overlay toggle, its capture button, the
+     cursor readout and the slice counter in a quarter of the width a single
+     plane had. Wrapping keeps the slice counter visible instead of pushing it
+     out of the card. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 2px;
 }
 
 .viewer-plane-reset {
