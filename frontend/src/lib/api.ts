@@ -14,6 +14,9 @@ import {
   type KeyImageInput,
   type KeyImageListResponse,
   type KeyImageResponse,
+  type SliceCaptureListResponse,
+  type SliceCaptureResponse,
+  type SliceCaptureView,
   type ReaderMeasurementInput,
   type ReaderMeasurementListResponse,
   type ReaderMeasurementResponse,
@@ -723,6 +726,105 @@ export function saveKeyImage(
 export async function deleteKeyImage(keyImageId: string): Promise<void> {
   const response = await apiFetch(
     `/api/v1/cases/key-images/${encodeURIComponent(keyImageId)}`,
+    { method: "DELETE" },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+}
+
+// ─── Captured slice images ──────────────────────────────────────────────────
+//
+// A capture is multipart on purpose: the PNG and its view reference travel in
+// one request, so there is no window in which a stored image exists without the
+// view it is a rendering of.
+
+function captureFormData(blob: Blob, view: SliceCaptureView): FormData {
+  const body = new FormData();
+  body.append("file", blob, "slice.png");
+  body.append("modality", view.modality);
+  body.append("plane", view.plane);
+  body.append("slice_index", String(view.slice_index));
+  body.append("window_p_low", String(view.window_p_low));
+  body.append("window_p_high", String(view.window_p_high));
+  body.append("brightness", String(view.brightness));
+  body.append("contrast", String(view.contrast));
+  body.append("overlay_visible", String(view.overlay_visible));
+  body.append("displayed_provenance_verdict", view.displayed_provenance_verdict);
+  // Omitted rather than sent empty when no overlay was drawn: the server
+  // refuses settings that describe an overlay which is not in the image.
+  if (view.overlay_visible) {
+    body.append("overlay_opacity", String(view.overlay_opacity ?? ""));
+    body.append("view_mode", view.view_mode ?? "");
+    for (const label of view.regions_visible) {
+      body.append("regions_visible", String(label));
+    }
+  }
+  if (view.caption) {
+    body.append("caption", view.caption);
+  }
+  return body;
+}
+
+/** Store a captured slice PNG with the view it is a rendering of. */
+export async function uploadSliceCapture(
+  resultId: string,
+  blob: Blob,
+  view: SliceCaptureView,
+): Promise<SliceCaptureResponse> {
+  const response = await apiFetch(
+    `/api/v1/results/${encodeURIComponent(resultId)}/captures`,
+    { method: "POST", body: captureFormData(blob, view) },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+  return (await response.json()) as SliceCaptureResponse;
+}
+
+export function fetchSliceCaptures(resultId: string): Promise<SliceCaptureListResponse> {
+  return getJson<SliceCaptureListResponse>(
+    `/api/v1/results/${encodeURIComponent(resultId)}/captures`,
+  );
+}
+
+/**
+ * One capture's PNG bytes.
+ *
+ * Fetched through `apiFetch` rather than pointed at from an `<img src>`: the
+ * endpoint is session-authenticated, and an image element would bypass the
+ * cookie, CSRF and 401-refresh handling that every other request gets.
+ */
+export async function fetchSliceCaptureImage(
+  resultId: string,
+  captureId: string,
+): Promise<Blob> {
+  const response = await apiFetch(
+    `/api/v1/results/${encodeURIComponent(resultId)}/captures/${encodeURIComponent(captureId)}`,
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+  return await response.blob();
+}
+
+/** Download one capture as a file, named by the result and the view. */
+export async function downloadSliceCapture(
+  resultId: string,
+  captureId: string,
+): Promise<void> {
+  const path =
+    `/api/v1/results/${encodeURIComponent(resultId)}/captures/` +
+    `${encodeURIComponent(captureId)}?download=true`;
+  await downloadToDisk(path, `capture_${captureId}.png`);
+}
+
+export async function deleteSliceCapture(
+  resultId: string,
+  captureId: string,
+): Promise<void> {
+  const response = await apiFetch(
+    `/api/v1/results/${encodeURIComponent(resultId)}/captures/${encodeURIComponent(captureId)}`,
     { method: "DELETE" },
   );
   if (!response.ok) {
