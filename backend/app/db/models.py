@@ -218,6 +218,12 @@ class KeyImageRecord(Base):
     of it: it is the mapping from this volume's own values to black and white,
     so the same slice at 1-99% and at 5-95% are two different pictures. Without
     it a restored key image would be a different view of the right slice.
+
+    `SliceCaptureRecord` does store PNGs and does not contradict this. It is the
+    narrow exception for documents that leave the application, where there is no
+    volume to re-render from, and it is admissible only because the whole view
+    reference is stored with every image. Nothing there replaces a key image:
+    the reference remains the source of truth, and a capture sits beside one.
     """
 
     __tablename__ = "key_images"
@@ -514,3 +520,97 @@ class ResultRecord(Base):
     correction: Mapped[SegmentationCorrectionRecord | None] = relationship(
         back_populates="result", uselist=False, cascade="all, delete-orphan"
     )
+    captures: Mapped[list[SliceCaptureRecord]] = relationship(
+        back_populates="result", cascade="all, delete-orphan"
+    )
+
+
+class SliceCaptureRecord(Base):
+    """A PNG of one rendered slice, stored **beside** the view reference it came from.
+
+    `KeyImageRecord` above refuses to store pixels, for reasons that still hold:
+    a picture is a second copy of imaging data, and it bakes in a display window
+    that this application treats as presentation rather than data. This table
+    does not reverse that judgement — it is the narrow exception that two
+    deliverables cannot fake, a PDF report and a tumour-board packet, each of
+    which must show what the reader was looking at on paper where no volume and
+    no renderer exist.
+
+    The exception is admissible only because the full view reference travels
+    with every row. Sequence, plane, slice index, the percentile window,
+    brightness and contrast, and the overlay state are all recorded, so the
+    picture can always be traced back to the volume and the window that produced
+    it — and a reader can re-open that view in the viewer and see the same thing.
+    A row that could not do that is refused rather than stored
+    (`schemas/slice_captures.py`), which is the one rule that keeps a stored PNG
+    from becoming imaging data with no provenance.
+
+    `provenance_verdict`, `model_version`, `checkpoint_id` and
+    `segmentation_sha256` are stamped **by the server** from the result's own
+    metadata, never taken from the client. They are what makes the image
+    inseparable from whether its segmentation was verified: a capture of a
+    result whose provenance could not be verified says so on the row, and a
+    capture carrying overlay pixels can only exist where an overlay was
+    displayable.
+
+    The percentile window is **not nullable here**, unlike on a key image. A key
+    image without one restores at the viewer's default, which is honest because
+    nothing was rendered; a PNG was rendered at one specific window and claiming
+    otherwise would describe a picture that does not exist.
+    """
+
+    __tablename__ = "slice_captures"
+
+    # Monotonic, for the same reason the other reader-owned tables have one:
+    # rows created in the same second tie on `created_at`.
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    capture_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, unique=True, index=True, default=lambda: str(uuid4())
+    )
+    # Attached to the result, not the case: the overlay pixels in the image are
+    # one job's output, and the provenance stamped beside them is that job's.
+    result_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("results.result_id"), nullable=False, index=True
+    )
+    case_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("cases.case_id"), nullable=False, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+
+    # ── The stated view: everything needed to find this picture again ────────
+    modality: Mapped[str] = mapped_column(String(16), nullable=False)
+    plane: Mapped[str] = mapped_column(String(16), nullable=False)
+    slice_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    window_p_low: Mapped[float] = mapped_column(Float, nullable=False)
+    window_p_high: Mapped[float] = mapped_column(Float, nullable=False)
+    brightness: Mapped[float] = mapped_column(Float, nullable=False)
+    contrast: Mapped[float] = mapped_column(Float, nullable=False)
+    # Whether overlay pixels are IN the image — not whether a toggle was on.
+    overlay_visible: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # Null when no overlay was drawn: there is no opacity of an absent overlay.
+    overlay_opacity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    view_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Which labels were drawn, as a JSON array. Empty when the overlay was off:
+    # the same slice with oedema hidden is a different picture.
+    regions_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+
+    # ── Stamped by the server from this result ───────────────────────────────
+    provenance_verdict: Mapped[str] = mapped_column(String(16), nullable=False)
+    model_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    checkpoint_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # The exact mask whose contours are in the image, when one was drawn.
+    segmentation_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    # ── The file itself ──────────────────────────────────────────────────────
+    stored_relpath: Mapped[str] = mapped_column(String(512), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    byte_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Read from the PNG's own header, not from what the client claimed.
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    caption: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    result: Mapped[ResultRecord] = relationship(back_populates="captures")
