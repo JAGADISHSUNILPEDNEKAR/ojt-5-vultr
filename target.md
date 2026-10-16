@@ -830,7 +830,7 @@ Maintain alongside `roadmap.md` §9.
 | 2 | Modality slot plausibility warning | 0 | S | §7.2 | **done** |
 | 3 | Per-sequence W/L + presets + readout | 1 | S | §7.3 | **done** |
 | 4 | 2×2 linked multi-sequence grid | 1 | M | — | **done** |
-| 5 | Slice capture substrate | 1 | M | §7.4 | not started |
+| 5 | Slice capture substrate | 1 | M | §7.4 | **done** |
 | 6 | Server-assembled PDF (P0-6) | 2 | M | §7.5 | not started |
 | 7 | Tumor board packet | 2 | M | §7.6 | not started |
 | 8 | Structured findings block | 2 | S | §7.7 | not started |
