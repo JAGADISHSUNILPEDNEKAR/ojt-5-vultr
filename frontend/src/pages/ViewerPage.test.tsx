@@ -762,3 +762,241 @@ describe("ViewerPage — cursor intensity readout", () => {
     expect(screen.getByTestId("axial-intensity-readout")).toHaveTextContent("a.u.");
   });
 });
+
+/**
+ * The 2×2 linked multi-sequence grid — target.md item 4.
+ *
+ * The single largest gap between this viewer and a reading view: a reader
+ * cannot separate true enhancement from intrinsic T1 hyperintensity without T1
+ * and T1ce simultaneously, nor non-enhancing tumour from vasogenic oedema
+ * without T2 and FLAIR alongside. These pin the four acceptance conditions —
+ * panes stay linked through zoom, pan and slice change; a sequence that failed
+ * to load renders an explicit empty pane and never a blank one; each pane
+ * carries its own window; and no measurement is implied across panes.
+ */
+async function openSequenceGrid(user: ReturnType<typeof userEvent.setup>) {
+  renderViewer();
+  await screen.findByText("AXIAL");
+  await user.click(screen.getByRole("button", { name: /4 sequences/i }));
+  return screen.getByTestId("sequence-grid");
+}
+
+describe("ViewerPage — the multi-sequence grid", () => {
+  beforeEach(() => {
+    vi.mocked(fetchCase).mockResolvedValue(mockCase);
+    vi.mocked(loadNiftiFromUrl).mockResolvedValue(mockVolume);
+  });
+
+  it("shows the three-plane layout until the reader asks for the grid", async () => {
+    renderViewer();
+    await screen.findByText("AXIAL");
+
+    expect(screen.getByTestId("plane-grid")).toBeInTheDocument();
+    expect(screen.queryByTestId("sequence-grid")).not.toBeInTheDocument();
+  });
+
+  it("renders one pane per sequence, in reading-pair order", async () => {
+    const user = userEvent.setup();
+    const grid = await openSequenceGrid(user);
+
+    // T1 beside T1ce, T2 beside FLAIR: each pair is the comparison a reader
+    // actually makes, so neither question sits diagonally across the grid.
+    const labels = Array.from(grid.querySelectorAll(".viewer-plane-label")).map(
+      (node) => node.textContent,
+    );
+    expect(labels).toEqual(["T1", "T1ce", "T2", "FLAIR"]);
+    expect(screen.queryByTestId("plane-grid")).not.toBeInTheDocument();
+  });
+
+  it("shows one plane across all four panes", async () => {
+    const user = userEvent.setup();
+    const grid = await openSequenceGrid(user);
+
+    const planes = Array.from(grid.querySelectorAll(".viewer-plane-card")).map(
+      (node) => (node as HTMLElement).dataset.plane,
+    );
+    expect(planes).toEqual(["axial", "axial", "axial", "axial"]);
+
+    await user.selectOptions(screen.getByLabelText(/plane/i), "coronal");
+    const switched = Array.from(
+      screen.getByTestId("sequence-grid").querySelectorAll(".viewer-plane-card"),
+    ).map((node) => (node as HTMLElement).dataset.plane);
+    expect(switched).toEqual(["coronal", "coronal", "coronal", "coronal"]);
+  });
+
+  it("keeps the slice index linked across every pane", async () => {
+    const user = userEvent.setup();
+    const grid = await openSequenceGrid(user);
+
+    const counters = () =>
+      Array.from(
+        screen.getByTestId("sequence-grid").querySelectorAll(".viewer-plane-slice-counter"),
+      ).map((node) => node.textContent);
+
+    expect(counters()).toEqual(["5/8", "5/8", "5/8", "5/8"]);
+
+    // A wheel on one pane moves all four: the four volumes are on one voxel
+    // grid, so the same index is the same anatomy.
+    fireEvent.wheel(grid.querySelectorAll(".viewer-plane-canvas-area")[0]!, { deltaY: 30 });
+
+    expect(counters()).toEqual(["6/8", "6/8", "6/8", "6/8"]);
+  });
+
+  it("keeps zoom and pan linked across every pane", async () => {
+    const user = userEvent.setup();
+    const grid = await openSequenceGrid(user);
+
+    const transforms = () =>
+      Array.from(
+        screen.getByTestId("sequence-grid").querySelectorAll(".origin-top-left"),
+      ).map((node) => (node as HTMLElement).style.transform);
+
+    // Every pane starts at the same identity transform.
+    const before = transforms();
+    expect(new Set(before).size).toBe(1);
+
+    // Ctrl+wheel zooms, and it must zoom all four: four sequences of the same
+    // slice are only comparable while they show the same part of it.
+    fireEvent.wheel(grid.querySelectorAll(".viewer-plane-canvas-area")[1]!, {
+      deltaY: -200,
+      ctrlKey: true,
+    });
+
+    const after = transforms();
+    expect(new Set(after).size).toBe(1);
+    expect(after[0]).not.toBe(before[0]);
+    expect(after[0]).toMatch(/scale\(/);
+  });
+
+  it("does not link zoom across the three independent planes", async () => {
+    // The other half of the same rule: those panes show different geometry,
+    // so locking their pans together would be meaningless.
+    renderViewer();
+    await screen.findByText("AXIAL");
+    const planeGrid = screen.getByTestId("plane-grid");
+
+    fireEvent.wheel(planeGrid.querySelectorAll(".viewer-plane-canvas-area")[0]!, {
+      deltaY: -200,
+      ctrlKey: true,
+    });
+
+    const transforms = Array.from(
+      screen.getByTestId("plane-grid").querySelectorAll(".origin-top-left"),
+    ).map((node) => (node as HTMLElement).style.transform);
+    expect(new Set(transforms).size).toBeGreaterThan(1);
+  });
+
+  it("gives each pane its own window, from item 3's per-sequence state", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    await screen.findByText("AXIAL");
+
+    // Window FLAIR at 2-98% while it is the displayed sequence.
+    await user.click(screen.getByRole("button", { name: "FLAIR, 2–98%" }));
+    await user.click(screen.getByRole("button", { name: /4 sequences/i }));
+
+    const windows = Object.fromEntries(
+      Array.from(
+        screen.getByTestId("sequence-grid").querySelectorAll(".viewer-plane-card"),
+      ).map((node) => [
+        node.querySelector(".viewer-plane-label")?.textContent,
+        (node as HTMLElement).dataset.window,
+      ]),
+    );
+
+    expect(windows).toEqual({
+      T1: "1-99",
+      T1ce: "1-99",
+      T2: "1-99",
+      FLAIR: "2-98",
+    });
+  });
+
+  it("toggles the overlay per pane, under the master switch", async () => {
+    const user = userEvent.setup();
+    await openSequenceGrid(user);
+
+    const t1ce = screen.getByTestId("pane-overlay-t1ce");
+    expect(t1ce).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(t1ce);
+
+    expect(screen.getByTestId("pane-overlay-t1ce")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    // Only that pane: the point is reading one sequence clean while keeping
+    // the model's output on another.
+    expect(screen.getByTestId("pane-overlay-t2")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("offers no measurement in the grid, and says why", async () => {
+    const user = userEvent.setup();
+    await openSequenceGrid(user);
+
+    expect(screen.getByTestId("measurement-unavailable")).toHaveTextContent(
+      /measurement is of one sequence/i,
+    );
+    expect(screen.queryByRole("button", { name: /^distance$/i })).not.toBeInTheDocument();
+  });
+
+  it("returns the measurement tools with the three-plane layout", async () => {
+    const user = userEvent.setup();
+    await openSequenceGrid(user);
+
+    await user.click(screen.getByRole("button", { name: /3 planes/i }));
+
+    expect(screen.getByRole("button", { name: /distance/i })).toBeInTheDocument();
+    expect(screen.queryByTestId("measurement-unavailable")).not.toBeInTheDocument();
+  });
+});
+
+describe("ViewerPage — a pane with no image", () => {
+  it("states that a sequence was never uploaded, rather than showing black", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchCase).mockResolvedValue({
+      ...mockCase,
+      modalities_present: ["flair", "t1", "t1ce"],
+    });
+    vi.mocked(loadNiftiFromUrl).mockResolvedValue(mockVolume);
+
+    const grid = await openSequenceGrid(user);
+
+    expect(getWithin(grid).getByTestId("axial-empty-pane")).toHaveTextContent(
+      /T2 was not uploaded for this case/i,
+    );
+  });
+
+  it("states that a sequence could not be loaded", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchCase).mockResolvedValue(mockCase);
+    vi.mocked(loadNiftiFromUrl).mockImplementation(async (_caseId, modality) => {
+      if (modality === "t2") throw new Error("boom");
+      return mockVolume;
+    });
+
+    const grid = await openSequenceGrid(user);
+
+    expect(await getWithin(grid).findByTestId("axial-empty-pane")).toHaveTextContent(
+      /T2 could not be loaded/i,
+    );
+  });
+
+  it("names the unavailable sequence above the grid too", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchCase).mockResolvedValue({
+      ...mockCase,
+      modalities_present: ["flair", "t1", "t1ce"],
+    });
+    vi.mocked(loadNiftiFromUrl).mockResolvedValue(mockVolume);
+
+    await openSequenceGrid(user);
+
+    expect(screen.getByTestId("layout-unavailable")).toHaveTextContent(
+      /T2 is not available/i,
+    );
+  });
+});
