@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback, useMemo, useState } from "react";
-import { Loader2, AlertTriangle, Maximize } from "lucide-react";
+import { Loader2, AlertTriangle, Camera, Maximize } from "lucide-react";
 
 import type {
   NiftiVolume,
@@ -91,6 +91,18 @@ interface PlaneViewProps {
   /** Rendered in the header's right-hand group, e.g. a per-pane overlay toggle. */
   headerAction?: React.ReactNode;
   /**
+   * Called with this pane's canvas when the reader asks for a capture, which
+   * also puts the capture button in the header. The canvas is handed over
+   * rather than copied: it already holds the slice, the overlay and the
+   * crosshair as drawn, so a PNG of it is what the reader saw.
+   *
+   * Omitted where a capture has nothing to attach to — no result is open — and
+   * the button is then not offered at all.
+   */
+  onCapture?: (canvas: HTMLCanvasElement, plane: PlaneId) => void;
+  /** True while that capture is being stored, to disable a second click. */
+  capturing?: boolean;
+  /**
    * Why this pane has no image, when that is a known and statable fact rather
    * than a load in progress. Rendered instead of an empty canvas: a pane that
    * is simply blank reads as "nothing here to see", which is the one thing it
@@ -155,6 +167,8 @@ export function PlaneView({
   label,
   zoomPanLink,
   headerAction,
+  onCapture,
+  capturing = false,
   emptyMessage = null,
 }: PlaneViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -437,6 +451,26 @@ export function PlaneView({
         </div>
         <div className="viewer-plane-meta">
           {headerAction}
+          {onCapture && !emptyMessage && sourceSlice && (
+            <button
+              type="button"
+              onClick={() => {
+                if (canvasRef.current) onCapture(canvasRef.current, plane);
+              }}
+              disabled={capturing}
+              className="viewer-plane-reset"
+              data-testid={`${plane}-capture-button`}
+              aria-label={`Capture this ${label ?? PLANE_LABELS[plane]} slice as an image`}
+              title="Capture this slice as a PNG, with the view it was rendered at"
+            >
+              {capturing ? (
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+              ) : (
+                <Camera className="h-3 w-3" aria-hidden="true" />
+              )}
+              <span>Capture</span>
+            </button>
+          )}
           {scale !== 1 && (
             <button
               onClick={reset}
