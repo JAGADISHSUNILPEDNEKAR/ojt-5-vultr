@@ -54,17 +54,32 @@ import { PlaneView } from "../components/viewer/PlaneView";
 import { MeasurementControls } from "../components/viewer/MeasurementControls";
 import { SavedMeasurements } from "../components/viewer/SavedMeasurements";
 import { KeyImages } from "../components/viewer/KeyImages";
+import { SliceCaptures } from "../components/viewer/SliceCaptures";
 import type { MeasurementState, MeasurementTool } from "../components/viewer/MeasurementOverlay";
 import { measureDistance, measureRegion } from "../lib/measurement";
 import {
   deleteKeyImage,
   deleteMeasurement,
+  deleteSliceCapture,
+  downloadSliceCapture,
   fetchKeyImages,
   fetchMeasurementsForCase,
+  fetchSliceCaptureImage,
+  fetchSliceCaptures,
   saveKeyImage,
   saveMeasurement,
+  uploadSliceCapture,
 } from "../lib/api";
-import type { KeyImageResponse, ReaderMeasurementResponse } from "../types/api";
+import type {
+  KeyImageResponse,
+  ReaderMeasurementResponse,
+  SliceCaptureResponse,
+} from "../types/api";
+import {
+  capturableVerdict,
+  captureSlice,
+  captureView,
+} from "../lib/sliceCapture";
 import { SliceControls } from "../components/viewer/SliceControls";
 import { OverlayControls } from "../components/viewer/OverlayControls";
 import { ImageControls } from "../components/viewer/ImageControls";
@@ -566,6 +581,179 @@ export function ViewerPage() {
     [loadKeyImages],
   );
 
+  // ── Captured slice images ──────────────────────────────────────────────────
+  //
+  // Attached to the result rather than the case, unlike key images and reader
+  // measurements: the overlay pixels in a capture are one job's output, and
+  // the provenance stamped beside them is that job's.
+
+  const [captures, setCaptures] = useState<SliceCaptureResponse[]>([]);
+  const [captureNote, setCaptureNote] = useState<string | null>(null);
+  const [captureStorageNote, setCaptureStorageNote] = useState<string | null>(null);
+  /** `plane:modality` of the pane being captured, so only its button spins. */
+  const [capturing, setCapturing] = useState<string | null>(null);
+  const [captureError, setCaptureError] = useState<string | null>(null);
+  const [deletingCapture, setDeletingCapture] = useState<string | null>(null);
+
+  const captureResultId = provenance.resultId;
+
+  const loadCaptures = useCallback(async () => {
+    if (!captureResultId) {
+      setCaptures([]);
+      return;
+    }
+    try {
+      const body = await fetchSliceCaptures(captureResultId);
+      setCaptures(body.captures);
+      // Both notes come from the server's own constants, so what the reader is
+      // told a capture is cannot drift from what the server stores.
+      setCaptureNote(body.capture_note);
+      setCaptureStorageNote(body.storage_note);
+    } catch {
+      // A failed load must not take the viewer down with it.
+      setCaptures([]);
+    }
+  }, [captureResultId]);
+
+  useEffect(() => {
+    void loadCaptures();
+  }, [loadCaptures]);
+
+  /**
+   * Store the canvas of one pane as a PNG, with the view it was drawn at.
+   *
+   * `overlayDrawn` comes from the call site because the two layouts answer it
+   * differently — the grid has a per-pane toggle — and because it means
+   * "overlay pixels are in this canvas", not "the overlay toggle is on". A
+   * withheld segmentation leaves the toggle untouched and the canvas without
+   * overlay pixels, and the stored view must describe the canvas.
+   */
+  const handleCapture = useCallback(
+    async (
+      canvas: HTMLCanvasElement,
+      target: {
+        plane: PlaneId;
+        modality: Modality;
+        sliceIndex: number;
+        overlayDrawn: boolean;
+      },
+    ) => {
+      const verdict = capturableVerdict(provenance.kind);
+      if (!captureResultId || !verdict) {
+        setCaptureError(
+          "A capture attaches to an inference result, because the provenance of " +
+            "what is on screen is stored with it. Open the viewer from a result " +
+            "to capture a slice.",
+        );
+        return;
+      }
+      const key = `${target.plane}:${target.modality}`;
+      setCapturing(key);
+      setCaptureError(null);
+      try {
+        const prepared = await captureSlice(
+          canvas,
+          captureView({
+            modality: target.modality,
+            plane: target.plane,
+            sliceIndex: target.sliceIndex,
+            window: state.windows[target.modality],
+            overlayDrawn: target.overlayDrawn,
+            overlayOpacity: state.overlayOpacity,
+            viewMode: state.segmentationViewMode,
+            regionVisibility: state.regionVisibility,
+            verdict,
+          }),
+        );
+        if (!prepared.ok) {
+          setCaptureError(prepared.reason);
+          return;
+        }
+        await uploadSliceCapture(captureResultId, prepared.blob, prepared.view);
+        await loadCaptures();
+      } catch (err) {
+        // Including the server's own refusals — a stale verdict in particular,
+        // which the reader resolves by reloading, so they must be told.
+        setCaptureError(describeError(err));
+      } finally {
+        setCapturing(null);
+      }
+    },
+    [
+      captureResultId,
+      provenance.kind,
+      state.windows,
+      state.overlayOpacity,
+      state.segmentationViewMode,
+      state.regionVisibility,
+      loadCaptures,
+    ],
+  );
+
+  const handleDeleteCapture = useCallback(
+    async (captureId: string) => {
+      if (!captureResultId) return;
+      setDeletingCapture(captureId);
+      try {
+        await deleteSliceCapture(captureResultId, captureId);
+        await loadCaptures();
+      } catch (err) {
+        setCaptureError(describeError(err));
+      } finally {
+        setDeletingCapture(null);
+      }
+    },
+    [captureResultId, loadCaptures],
+  );
+
+  const handleDownloadCapture = useCallback(
+    async (captureId: string) => {
+      if (!captureResultId) return;
+      try {
+        await downloadSliceCapture(captureResultId, captureId);
+      } catch (err) {
+        setCaptureError(describeError(err));
+      }
+    },
+    [captureResultId],
+  );
+
+  const loadCaptureImage = useCallback(
+    (captureId: string) => fetchSliceCaptureImage(captureResultId!, captureId),
+    [captureResultId],
+  );
+
+  /**
+   * Why a capture cannot be taken, when it cannot.
+   *
+   * The third branch is deliberate: without the server's statement of what a
+   * captured image is, capturing is off. §7.4 ships *with* the feature, so a
+   * reader is never invited to store a picture of imaging data before being
+   * told that it is a picture at one display setting and not the data.
+   */
+  const captureUnavailableReason = useMemo(() => {
+    if (captureResultId && capturableVerdict(provenance.kind) && captureNote) {
+      return null;
+    }
+    if (provenance.kind === "loading") {
+      return (
+        "Waiting for this result's provenance. A capture records the verdict " +
+        "that was on screen, so none can be taken until it is known."
+      );
+    }
+    if (!captureResultId || !capturableVerdict(provenance.kind)) {
+      return (
+        "A capture attaches to an inference result. Open the viewer from a " +
+        "result to capture a slice with its provenance."
+      );
+    }
+    return (
+      "Captured images are unavailable: what a capture is could not be read " +
+      "from the server, and an image is never stored without the statement " +
+      "that goes with it."
+    );
+  }, [captureResultId, provenance.kind, captureNote]);
+
   const handleViewModeChange = useCallback((segmentationViewMode: SegmentationViewMode) => {
     setState((prev) => ({ ...prev, segmentationViewMode }));
   }, []);
@@ -983,6 +1171,17 @@ export function ViewerPage() {
                     const total = pane.volume
                       ? getSliceCount(pane.volume, geometry.sliceAxis)
                       : state.slices[activePlane].total;
+                    const paneSlice = Math.min(
+                      state.slices[activePlane].index,
+                      Math.max(0, total - 1),
+                    );
+                    // Overlay pixels are in THIS pane's canvas only when the
+                    // segmentation is displayable and this pane's own toggle
+                    // is on.
+                    const paneOverlayDrawn =
+                      Boolean(displayedSegVolume) &&
+                      state.overlayVisible &&
+                      state.paneOverlay[pane.modality];
                     return (
                       <PlaneView
                         key={pane.modality}
@@ -992,10 +1191,7 @@ export function ViewerPage() {
                         segVolume={displayedSegVolume}
                         // One index for every pane: the four volumes are on one
                         // voxel grid, so the same slice is the same anatomy.
-                        sliceIndex={Math.min(
-                          state.slices[activePlane].index,
-                          Math.max(0, total - 1),
-                        )}
+                        sliceIndex={paneSlice}
                         totalSlices={total}
                         loading={pane.loading}
                         error={null}
@@ -1020,6 +1216,18 @@ export function ViewerPage() {
                         onCrosshairClick={handleCrosshairClick}
                         onSliceChange={handleSliceChange}
                         zoomPanLink={gridZoomPanLink}
+                        onCapture={
+                          captureUnavailableReason
+                            ? undefined
+                            : (canvas) =>
+                                void handleCapture(canvas, {
+                                  plane: activePlane,
+                                  modality: pane.modality,
+                                  sliceIndex: paneSlice,
+                                  overlayDrawn: paneOverlayDrawn,
+                                })
+                        }
+                        capturing={capturing === `${activePlane}:${pane.modality}`}
                         headerAction={
                           <button
                             type="button"
@@ -1106,6 +1314,19 @@ export function ViewerPage() {
                     onMeasurementPoint={
                       measurementTool === "none" ? undefined : handleMeasurementPoint
                     }
+                    onCapture={
+                      captureUnavailableReason
+                        ? undefined
+                        : (canvas) =>
+                            void handleCapture(canvas, {
+                              plane,
+                              modality: state.modality,
+                              sliceIndex: state.slices[plane].index,
+                              overlayDrawn:
+                                Boolean(displayedSegVolume) && state.overlayVisible,
+                            })
+                    }
+                    capturing={capturing === `${plane}:${state.modality}`}
                   />
                 ))}
               </div>
@@ -1143,6 +1364,20 @@ export function ViewerPage() {
                   onSave={(caption) => void handleSaveKeyImage(caption)}
                   onRestore={handleRestoreKeyImage}
                   onDelete={(id) => void handleDeleteKeyImage(id)}
+                />
+              </div>
+
+              <div className="mt-3 border-t border-slate-100 pt-3">
+                <SliceCaptures
+                  captures={captures}
+                  captureNote={captureNote}
+                  storageNote={captureStorageNote}
+                  unavailableReason={captureUnavailableReason}
+                  error={captureError}
+                  busyId={deletingCapture}
+                  onDelete={(id) => void handleDeleteCapture(id)}
+                  onDownload={(id) => void handleDownloadCapture(id)}
+                  loadImage={captureResultId ? loadCaptureImage : undefined}
                 />
               </div>
 
