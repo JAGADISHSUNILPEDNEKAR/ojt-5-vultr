@@ -104,6 +104,27 @@ def test_complete_e2e_flow(client: TestClient, tmp_path, monkeypatch):
     assert "slot_plausibility" in report_data
     assert report_data["slot_plausibility"]["status"] == slots["status"]
     
+    # 8b. Capture a slice image, which must carry the verdict on screen.
+    from tests.test_slice_captures import png_bytes, view
+
+    capture_resp = client.post(
+        f"/api/v1/results/{result_id}/captures",
+        files={"file": ("slice.png", png_bytes(), "image/png")},
+        data=view(displayed_provenance_verdict=result_data["provenance"]["status"]),
+    )
+    assert capture_resp.status_code == 201, capture_resp.text
+    capture_data = capture_resp.json()
+    # The picture is inseparable from how its segmentation was judged.
+    assert capture_data["provenance_verdict"] == result_data["provenance"]["status"]
+    assert capture_data["window_p_low"] < capture_data["window_p_high"]
+    assert capture_data["note"]
+    image_resp = client.get(
+        f"/api/v1/results/{result_id}/captures/{capture_data['capture_id']}"
+    )
+    assert image_resp.status_code == 200
+    assert image_resp.headers["content-type"] == "image/png"
+    assert image_resp.content == png_bytes()
+
     # 9. Obtain Segmentation Artifact
     artifact_resp = client.get(f"/api/v1/cases/{case_id}/artifacts/segmentation")
     assert artifact_resp.status_code == 200
