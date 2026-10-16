@@ -197,6 +197,15 @@ class ErrorCode(StrEnum):
     ARTIFACT_NOT_FOUND = "ARTIFACT_NOT_FOUND"
     ARTIFACT_INTEGRITY_ERROR = "ARTIFACT_INTEGRITY_ERROR"
 
+    # Captured slice images (item 5)
+    CAPTURE_NOT_FOUND = "CAPTURE_NOT_FOUND"
+    # The bytes are not a PNG this viewer could have rendered.
+    INVALID_CAPTURE = "INVALID_CAPTURE"
+    CAPTURE_TOO_LARGE = "CAPTURE_TOO_LARGE"
+    # The view the client says it captured disagrees with this result as it
+    # stands now, so the page that rendered it is stale.
+    CAPTURE_VIEW_STALE = "CAPTURE_VIEW_STALE"
+
     # Input content (hardening)
     EMPTY_VOLUME = "EMPTY_VOLUME"
 
