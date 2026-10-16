@@ -59,8 +59,11 @@ ACTIONS: frozenset[str] = frozenset(
         "measurement.deleted",
         "result.corrected",
         "result.correction_removed",
+        "capture.created",
+        "capture.deleted",
         "export.measurements_csv",
         "export.segmentation",
+        "export.capture",
     }
 )
 
