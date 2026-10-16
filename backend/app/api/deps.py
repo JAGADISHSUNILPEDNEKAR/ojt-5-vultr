@@ -15,6 +15,7 @@ from app.services.activity import ActivityService
 from app.services.correction_service import CorrectionService
 from app.services.key_image_store import KeyImageStore
 from app.services.measurement_store import MeasurementStore
+from app.services.slice_capture_store import SliceCaptureStore
 from app.services.subject_service import SubjectService
 
 
@@ -78,6 +79,13 @@ def get_key_image_store(
     user: User = Depends(get_current_user),
 ) -> Generator[KeyImageStore, None, None]:
     yield KeyImageStore(session, owner_id=user.id)
+
+
+def get_slice_capture_store(
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> Generator[SliceCaptureStore, None, None]:
+    yield SliceCaptureStore(session, owner_id=user.id)
 
 
 def get_job_queue(request: Request) -> JobQueue:

@@ -109,7 +109,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Accept", "Authorization", "Content-Type", "X-CSRF-Token", "X-Request-ID"],
-        expose_headers=["X-Request-ID", "X-Result-Id"],
+        # X-Provenance-Verdict is on a served capture: the verdict travels with
+        # the bytes, and a cross-origin client cannot read it unless it is here.
+        expose_headers=["X-Request-ID", "X-Result-Id", "X-Provenance-Verdict"],
     )
     app.add_middleware(RequestIdMiddleware)
 
