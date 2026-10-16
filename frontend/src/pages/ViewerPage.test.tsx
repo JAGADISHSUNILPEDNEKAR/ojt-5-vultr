@@ -24,6 +24,11 @@ vi.mock("../lib/api", () => ({
   fetchCase: vi.fn(),
   fetchJob: vi.fn(),
   fetchResult: vi.fn(),
+  fetchSliceCaptures: vi.fn(),
+  uploadSliceCapture: vi.fn(),
+  deleteSliceCapture: vi.fn(),
+  downloadSliceCapture: vi.fn(),
+  fetchSliceCaptureImage: vi.fn(),
 }));
 
 // Mock react-three-fiber since jsdom doesn't support WebGL
@@ -38,10 +43,18 @@ vi.mock("@react-three/drei", () => ({
 }));
 
 import userEventDefault from "@testing-library/user-event";
-import { loadNiftiFromUrl } from "../lib/nifti";
-import { fetchCase, fetchJob } from "../lib/api";
-import type { CaseResponse } from "../types/api";
+import { loadNiftiFromUrl, loadResultSegmentation } from "../lib/nifti";
+import {
+  fetchCase,
+  fetchJob,
+  fetchResult,
+  fetchSliceCaptures,
+  uploadSliceCapture,
+} from "../lib/api";
+import type { CaseResponse, JobStatusResponse, ResultResponse } from "../types/api";
 import type { NiftiVolume } from "../types/viewer";
+import { capture, captureList } from "../test/captureFixtures";
+import { realProvenance } from "../test/provenanceFixtures";
 
 const mockCase: CaseResponse = {
   case_id: "test-case-123",
@@ -998,5 +1011,271 @@ describe("ViewerPage — a pane with no image", () => {
     expect(screen.getByTestId("layout-unavailable")).toHaveTextContent(
       /T2 is not available/i,
     );
+  });
+});
+
+/**
+ * Slice capture — target.md item 5.
+ *
+ * The primitive the PDF report and the tumour-board packet both need: the
+ * canvas as a PNG, stored beside the view reference rather than in place of it.
+ * These pin what makes that defensible rather than a second copy of imaging
+ * data — the capture carries the pane's own sequence, window and overlay
+ * state, it carries the provenance verdict that was on screen, and it is not
+ * offered at all where either of those cannot be stated.
+ */
+
+const COMPLETED_JOB: JobStatusResponse = {
+  job_id: "job-1",
+  case_id: "test-case-123",
+  job_type: "inference",
+  status: "COMPLETED",
+  progress: 100,
+  inference_source: "pytorch",
+  model_version: "unet3d-ep19-daebd45d19f8",
+  result_id: "res-123",
+  error_code: null,
+  error_message: null,
+  created_at: "2026-01-01T10:00:00Z",
+  started_at: "2026-01-01T10:00:01Z",
+  completed_at: "2026-01-01T10:00:05Z",
+};
+
+const VERIFIED_RESULT = {
+  result_id: "res-123",
+  job_id: "job-1",
+  case_id: "test-case-123",
+  status: "COMPLETED",
+  inference_source: "pytorch",
+  model_version: "unet3d-ep19-daebd45d19f8",
+  segmentation: { available: true },
+  measurements: null,
+  evaluation: null,
+  provenance: realProvenance("test-case-123", "job-1"),
+  created_at: "2026-01-01T10:00:05Z",
+} as unknown as ResultResponse;
+
+/** A segmentation volume on the MRI's grid, so an overlay really is drawn. */
+const segVolume: NiftiVolume = {
+  ...mockVolume,
+  data: Float32Array.from({ length: 8 * 8 * 8 }, (_, i) => (i % 7 === 0 ? 1 : 0)),
+};
+
+function stubCanvasExport() {
+  const toBlob = vi.fn(function (
+    this: HTMLCanvasElement,
+    callback: (blob: Blob | null) => void,
+  ) {
+    callback(new Blob(["png-bytes"], { type: "image/png" }));
+  });
+  HTMLCanvasElement.prototype.toBlob = toBlob as unknown as HTMLCanvasElement["toBlob"];
+  return toBlob;
+}
+
+async function openViewerWithResult() {
+  renderViewer("test-case-123", "?job=job-1");
+  await screen.findByText("AXIAL");
+  // The capture button appears once the server has said what a capture is.
+  await screen.findByTestId("axial-capture-button");
+}
+
+describe("ViewerPage — capturing a slice", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    stubCanvasExport();
+    vi.mocked(fetchCase).mockResolvedValue(mockCase);
+    vi.mocked(loadNiftiFromUrl).mockResolvedValue(valuedVolume);
+    vi.mocked(loadResultSegmentation).mockResolvedValue(segVolume);
+    vi.mocked(fetchJob).mockResolvedValue(COMPLETED_JOB);
+    vi.mocked(fetchResult).mockResolvedValue(VERIFIED_RESULT);
+    vi.mocked(fetchSliceCaptures).mockResolvedValue(captureList([]));
+    vi.mocked(uploadSliceCapture).mockResolvedValue(capture());
+  });
+
+  it("stores the PNG with the view the pane was rendered at", async () => {
+    const user = userEvent.setup();
+    await openViewerWithResult();
+
+    await user.click(screen.getByTestId("axial-capture-button"));
+
+    expect(uploadSliceCapture).toHaveBeenCalledTimes(1);
+    const [resultId, blob, view] = vi.mocked(uploadSliceCapture).mock.calls[0]!;
+    expect(resultId).toBe("res-123");
+    expect(blob.type).toBe("image/png");
+    // The default sequence and window of this viewer, as drawn.
+    expect(view.modality).toBe("flair");
+    expect(view.plane).toBe("axial");
+    expect(view.window_p_low).toBe(1);
+    expect(view.window_p_high).toBe(99);
+    expect(view.displayed_provenance_verdict).toBe("verified_real");
+  });
+
+  it("records the overlay that was actually drawn over the slice", async () => {
+    const user = userEvent.setup();
+    await openViewerWithResult();
+
+    await user.click(screen.getByTestId("axial-capture-button"));
+
+    const view = vi.mocked(uploadSliceCapture).mock.calls[0]![2];
+    expect(view.overlay_visible).toBe(true);
+    expect(view.overlay_opacity).toBeCloseTo(0.38);
+    expect(view.view_mode).toBe("overlay");
+    expect(view.regions_visible).toEqual([1, 2, 4]);
+  });
+
+  it("records no overlay when the reader had it hidden", async () => {
+    const user = userEvent.setup();
+    await openViewerWithResult();
+
+    await user.click(screen.getByRole("switch", { name: /toggle segmentation overlay/i }));
+    await user.click(screen.getByTestId("axial-capture-button"));
+
+    const view = vi.mocked(uploadSliceCapture).mock.calls[0]![2];
+    expect(view.overlay_visible).toBe(false);
+    // An overlay that was not drawn has no settings to report.
+    expect(view.overlay_opacity).toBeNull();
+    expect(view.view_mode).toBeNull();
+    expect(view.regions_visible).toEqual([]);
+  });
+
+  it("records the slice the pane was showing, not the one it started on", async () => {
+    const user = userEvent.setup();
+    await openViewerWithResult();
+
+    // Eight slices, so the viewer opens on index 4; two steps down is 6.
+    const axial = screen.getAllByTitle(/scroll to navigate slices/i)[0]!;
+    fireEvent.wheel(axial, { deltaY: 60 });
+    await user.click(screen.getByTestId("axial-capture-button"));
+
+    expect(vi.mocked(uploadSliceCapture).mock.calls[0]![2].slice_index).toBe(6);
+  });
+
+  it("captures each grid pane at its own sequence and window", async () => {
+    const user = userEvent.setup();
+    await openViewerWithResult();
+    await user.click(screen.getByRole("button", { name: /4 sequences/i }));
+
+    // One capture button per pane, each belonging to a different sequence.
+    const grid = screen.getByTestId("sequence-grid");
+    const buttons = getWithin(grid).getAllByRole("button", { name: /capture this .* slice/i });
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Capture this T1 slice as an image",
+      "Capture this T1ce slice as an image",
+      "Capture this T2 slice as an image",
+      "Capture this FLAIR slice as an image",
+    ]);
+
+    await user.click(buttons[1]!);
+
+    // The T1ce pane captures T1ce, whatever sequence the single-plane layout
+    // was on.
+    expect(vi.mocked(uploadSliceCapture).mock.calls[0]![2].modality).toBe("t1ce");
+  });
+
+  it("records a pane's own overlay toggle, not the global one", async () => {
+    const user = userEvent.setup();
+    await openViewerWithResult();
+    await user.click(screen.getByRole("button", { name: /4 sequences/i }));
+
+    // Turn the T1 pane's overlay off; the other three keep theirs.
+    await user.click(screen.getByTestId("pane-overlay-t1"));
+    const grid = screen.getByTestId("sequence-grid");
+    const buttons = getWithin(grid).getAllByRole("button", { name: /capture this .* slice/i });
+    await user.click(buttons[0]!);
+    await user.click(buttons[1]!);
+
+    const [t1View, t1ceView] = [
+      vi.mocked(uploadSliceCapture).mock.calls[0]![2],
+      vi.mocked(uploadSliceCapture).mock.calls[1]![2],
+    ];
+    expect(t1View.overlay_visible).toBe(false);
+    expect(t1ceView.overlay_visible).toBe(true);
+  });
+
+  it("lists the stored capture with its view and verdict", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchSliceCaptures)
+      .mockResolvedValueOnce(captureList([]))
+      .mockResolvedValue(captureList([capture()]));
+    await openViewerWithResult();
+
+    await user.click(screen.getByTestId("axial-capture-button"));
+
+    const row = await screen.findByTestId("slice-capture-cap-1");
+    expect(row).toHaveTextContent("FLAIR · axial slice 93 · 2–98%");
+    expect(row).toHaveTextContent(/Verified model output/i);
+  });
+
+  it("shows the server's refusal rather than failing silently", async () => {
+    const user = userEvent.setup();
+    vi.mocked(uploadSliceCapture).mockRejectedValue(
+      new Error(
+        "The provenance verdict displayed when this image was captured is no " +
+          "longer this result's verdict.",
+      ),
+    );
+    await openViewerWithResult();
+
+    await user.click(screen.getByTestId("axial-capture-button"));
+
+    expect(await screen.findByTestId("capture-error")).toHaveTextContent(
+      /no longer this result's verdict/i,
+    );
+  });
+
+  it("does not offer a capture when no result is open", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(undefined as never);
+    renderViewer();
+    await screen.findByText("AXIAL");
+
+    expect(screen.queryByTestId("axial-capture-button")).not.toBeInTheDocument();
+    // And says why, rather than leaving an absent button to be interpreted.
+    expect(screen.getByTestId("capture-unavailable")).toHaveTextContent(
+      /attaches to an inference result/i,
+    );
+  });
+
+  it("does not offer a capture before the server has stated what one is", async () => {
+    // §7.4 ships with the feature: without the note there is no capture
+    // button, so a reader is never invited to store a picture of imaging data
+    // before being told what it is.
+    vi.mocked(fetchSliceCaptures).mockRejectedValue(new Error("offline"));
+    renderViewer("test-case-123", "?job=job-1");
+    await screen.findByText("AXIAL");
+
+    expect(await screen.findByTestId("capture-unavailable")).toHaveTextContent(
+      /never stored without the statement that goes with it/i,
+    );
+    expect(screen.queryByTestId("axial-capture-button")).not.toBeInTheDocument();
+  });
+
+  it("states §7.4 beside the capture button, from the server's own words", async () => {
+    await openViewerWithResult();
+
+    expect(screen.getByTestId("capture-note")).toHaveTextContent(
+      /a picture of the data at one display setting, not the data/i,
+    );
+    expect(screen.getByTestId("capture-note")).toHaveTextContent(
+      /Measure on the volume in the viewer, never on this image/i,
+    );
+  });
+
+  it("offers no capture on a pane with nothing drawn in it", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchCase).mockResolvedValue({
+      ...mockCase,
+      modalities_present: ["flair", "t1", "t1ce"],
+    });
+    await openViewerWithResult();
+    await user.click(screen.getByRole("button", { name: /4 sequences/i }));
+
+    const grid = screen.getByTestId("sequence-grid");
+    // T2 is not uploaded, so its pane is an explicit empty one — and an empty
+    // pane has no picture to capture.
+    expect(getWithin(grid).getByTestId("axial-empty-pane")).toBeInTheDocument();
+    expect(
+      getWithin(grid).queryByRole("button", { name: /capture this T2 slice/i }),
+    ).not.toBeInTheDocument();
   });
 });
