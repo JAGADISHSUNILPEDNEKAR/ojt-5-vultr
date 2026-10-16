@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Box, Loader2, AlertTriangle, FileText } from "lucide-react";
+import { ArrowLeft, Box, Eye, EyeOff, Loader2, AlertTriangle, FileText } from "lucide-react";
 
 import type {
   Modality,
@@ -9,11 +9,15 @@ import type {
   SegmentationViewMode,
   SequenceWindow,
   SliceState,
+  ViewerLayout,
   ViewerState,
 } from "../types/viewer";
 import {
+  defaultPaneOverlay,
   defaultRegionVisibility,
   defaultSequenceWindows,
+  GRID_SEQUENCES,
+  MODALITY_LABEL,
   MODALITIES,
   restoredWindow,
 } from "../types/viewer";
@@ -25,6 +29,7 @@ import {
   crosshairClickToSlices,
   getPlaneCrosshair,
   getSliceCount,
+  getVolumeAlignmentIssue,
   RAW_ORIENTATION,
   type DisplayOrientation,
 } from "../lib/sliceExtraction";
@@ -37,6 +42,7 @@ import {
   NO_RESULT,
   type ProvenanceAssessment,
 } from "../lib/provenance";
+import type { TransformState, ZoomPanLink } from "../hooks/useCanvasZoomPan";
 import { useSliceKeyboard } from "../hooks/useSliceKeyboard";
 import { useViewerController } from "../hooks/useViewerController";
 
@@ -62,6 +68,7 @@ import type { KeyImageResponse, ReaderMeasurementResponse } from "../types/api";
 import { SliceControls } from "../components/viewer/SliceControls";
 import { OverlayControls } from "../components/viewer/OverlayControls";
 import { ImageControls } from "../components/viewer/ImageControls";
+import { LayoutControls } from "../components/viewer/LayoutControls";
 import { RegionVisibility } from "../components/viewer/RegionVisibility";
 import { Tumor3DViewer } from "../components/viewer/Tumor3DViewer";
 import { ViewerErrorBoundary } from "../components/common/ErrorBoundary";
@@ -109,7 +116,9 @@ export function ViewerPage() {
     mriVolume: null,
     segVolume: null,
     slices: defaultSlices(),
+    layout: "planes",
     overlayVisible: true,
+    paneOverlay: defaultPaneOverlay(),
     overlayOpacity: 0.38,
     segmentationViewMode: "overlay",
     windows: defaultSequenceWindows(),
@@ -119,6 +128,28 @@ export function ViewerPage() {
 
   const [loadingModality, setLoadingModality] = useState(false);
   const [activePlane, setActivePlane] = useState<PlaneId>("axial");
+  /**
+   * One zoom/pan transform for every pane of the multi-sequence grid.
+   *
+   * Held here rather than in each pane because the panes must move together:
+   * four sequences of the same slice are only comparable if they are showing
+   * the same part of it. The three-plane layout deliberately does NOT share
+   * one — those panes show different geometry, and locking their pans together
+   * would be meaningless.
+   */
+  const [gridTransform, setGridTransform] = useState<TransformState>({
+    scale: 1,
+    offset: { x: 0, y: 0 },
+  });
+  const gridZoomPanLink = useMemo<ZoomPanLink>(
+    () => ({
+      transform: gridTransform,
+      // Updater form, so two panes reacting to one gesture cannot clobber
+      // each other.
+      setTransform: (update) => setGridTransform((previous) => update(previous)),
+    }),
+    [gridTransform],
+  );
   const [caseData, setCaseData] = useState<CaseResponse | null>(null);
   const [job, setJob] = useState<JobStatusResponse | null>(null);
   const [measurements, setMeasurements] = useState<Measurements | null>(null);
@@ -310,9 +341,14 @@ export function ViewerPage() {
   }, [caseId, state.modality, cacheVolume]);
 
   // The 3D viewer renders from any of the four modalities (and their fusion)
-  // and previews all four, so load the rest of this case's MRI when it opens.
+  // and previews all four; the multi-sequence grid shows all four at once.
+  // Either one needs the rest of this case's MRI, so load it on demand.
+  //
+  // §3.1 of target.md is why the grid was an M and not an L: the cache, the
+  // parsing and the affine handling were already here for the 3D view, and a
+  // grid pane reads the same `volumeCacheRef` the 3D view does.
   useEffect(() => {
-    if (!caseId || !state.show3D) return;
+    if (!caseId || (!state.show3D && state.layout !== "sequences")) return;
     let cancelled = false;
     for (const modality of MODALITIES) {
       const { volumes, failed } = volumeCacheRef.current;
@@ -323,7 +359,7 @@ export function ViewerPage() {
       );
     }
     return () => { cancelled = true; };
-  }, [caseId, state.show3D, state.modality, cacheVolume]);
+  }, [caseId, state.show3D, state.layout, state.modality, cacheVolume]);
 
   const handleModalityChange = useCallback((modality: Modality) => {
     setState((prev) => ({ ...prev, modality, mriVolume: null }));
@@ -336,6 +372,20 @@ export function ViewerPage() {
         ...prev.slices,
         [plane]: { ...prev.slices[plane], index },
       },
+    }));
+  }, []);
+
+  const handleLayoutChange = useCallback((layout: ViewerLayout) => {
+    // The shared pan is reset on the way in: a zoom left over from a previous
+    // visit would put every pane somewhere the reader did not choose.
+    setGridTransform({ scale: 1, offset: { x: 0, y: 0 } });
+    setState((prev) => ({ ...prev, layout }));
+  }, []);
+
+  const handleTogglePaneOverlay = useCallback((modality: Modality) => {
+    setState((prev) => ({
+      ...prev,
+      paneOverlay: { ...prev.paneOverlay, [modality]: !prev.paneOverlay[modality] },
     }));
   }, []);
 
@@ -408,6 +458,16 @@ export function ViewerPage() {
     },
     [clearMeasurement],
   );
+
+  // Measurement is unavailable in the four-sequence layout, so a half-placed
+  // mark is dropped on the way in rather than waiting to reappear on return,
+  // where it would be a point the reader no longer remembers placing.
+  useEffect(() => {
+    if (state.layout !== "planes") {
+      setMeasurementTool("none");
+      clearMeasurement();
+    }
+  }, [state.layout, clearMeasurement]);
 
   const handleMeasurementPoint = useCallback(
     (plane: PlaneId, xFraction: number, yFraction: number) => {
@@ -588,6 +648,74 @@ export function ViewerPage() {
     () => (state.mriVolume ? computeDisplayOrientation(state.mriVolume.affine) : RAW_ORIENTATION),
     [state.mriVolume],
   );
+
+  /**
+   * One descriptor per pane of the multi-sequence grid.
+   *
+   * Every pane resolves to exactly one of four states, and none of them is a
+   * blank canvas: a volume to draw, a load in progress, a sequence that is not
+   * part of this case, or a sequence that could not be loaded. The last two
+   * carry their reason, because in a grid of four a black pane is
+   * indistinguishable from a sequence with nothing in it.
+   *
+   * The panes share `orientation`, which is derived from the displayed
+   * sequence's affine. That is sound rather than convenient: the upload path
+   * refuses a case whose modalities differ in shape, spacing or affine
+   * (`validation/nifti.py: assert_spatially_compatible`), so the four volumes
+   * of a ready case are on one voxel grid and one slice index means the same
+   * thing in all of them. A volume that somehow disagrees anyway is reported
+   * and withheld — this application resamples nothing.
+   */
+  const gridPanes = useMemo(() => {
+    const present = caseData?.modalities_present ?? null;
+    const primary = state.mriVolume;
+    return GRID_SEQUENCES.map((modality) => {
+      const volume =
+        caseVolumes.volumes[modality] ??
+        (modality === state.modality ? primary : null) ??
+        null;
+
+      let emptyMessage: string | null = null;
+      if (present && !present.includes(modality)) {
+        emptyMessage = `${MODALITY_LABEL[modality]} was not uploaded for this case.`;
+      } else if (caseVolumes.failed[modality]) {
+        emptyMessage = `${MODALITY_LABEL[modality]} could not be loaded.`;
+      } else if (volume && primary && modality !== state.modality) {
+        const issue = getVolumeAlignmentIssue(primary, volume);
+        if (issue) {
+          emptyMessage =
+            `${MODALITY_LABEL[modality]} is not on the same voxel grid as ` +
+            `${MODALITY_LABEL[state.modality]}: ${issue} It is withheld rather ` +
+            `than resampled, so nothing here is compared across different grids.`;
+        }
+      }
+
+      return {
+        modality,
+        volume: emptyMessage ? null : volume,
+        loading: !volume && !emptyMessage,
+        emptyMessage,
+      };
+    });
+  }, [caseVolumes, caseData, state.modality, state.mriVolume]);
+
+  const unavailableSequences = useMemo(
+    () => gridPanes.filter((pane) => pane.emptyMessage).map((pane) => pane.modality),
+    [gridPanes],
+  );
+
+  /**
+   * Measurement is off in the four-sequence layout, deliberately.
+   *
+   * A measurement belongs to one sequence — its intensity statistics are of
+   * whichever volume was displayed — but the measurement state is keyed by
+   * plane, and in this layout four panes share one plane. Rather than let a
+   * mark placed on T1ce be attributed to whichever pane the plane id happens
+   * to resolve to, the tools are unavailable here and the three-plane layout
+   * keeps them. "No measurement is implied across panes" is the requirement,
+   * and not offering one is the only way to mean it today.
+   */
+  const measurementAvailable = state.layout === "planes";
 
 
   const handleSaveMeasurement = useCallback(
@@ -840,7 +968,85 @@ export function ViewerPage() {
                 />
               </div>
 
-              <div className="grid gap-4 md:grid-cols-3">
+              <LayoutControls
+                layout={state.layout}
+                onLayoutChange={handleLayoutChange}
+                plane={activePlane}
+                onPlaneChange={setActivePlane}
+                unavailable={unavailableSequences}
+              />
+
+              {state.layout === "sequences" && (
+                <div className="grid gap-4 sm:grid-cols-2" data-testid="sequence-grid">
+                  {gridPanes.map((pane) => {
+                    const geometry = orientation.planes[activePlane];
+                    const total = pane.volume
+                      ? getSliceCount(pane.volume, geometry.sliceAxis)
+                      : state.slices[activePlane].total;
+                    return (
+                      <PlaneView
+                        key={pane.modality}
+                        plane={activePlane}
+                        label={MODALITY_LABEL[pane.modality]}
+                        mriVolume={pane.volume}
+                        segVolume={displayedSegVolume}
+                        // One index for every pane: the four volumes are on one
+                        // voxel grid, so the same slice is the same anatomy.
+                        sliceIndex={Math.min(
+                          state.slices[activePlane].index,
+                          Math.max(0, total - 1),
+                        )}
+                        totalSlices={total}
+                        loading={pane.loading}
+                        error={null}
+                        emptyMessage={pane.emptyMessage}
+                        overlayVisible={
+                          state.overlayVisible && state.paneOverlay[pane.modality]
+                        }
+                        overlayOpacity={state.overlayOpacity}
+                        regionVisibility={state.regionVisibility}
+                        viewMode={state.segmentationViewMode}
+                        // Item 3's per-sequence window, which is the whole
+                        // reason this grid is readable: each contrast is
+                        // windowed on its own terms.
+                        displayWindow={state.windows[pane.modality]}
+                        crosshair={getPlaneCrosshair(
+                          activePlane,
+                          state.slices,
+                          (pane.volume ?? state.mriVolume!).shape,
+                          orientation,
+                        )}
+                        geometry={geometry}
+                        onCrosshairClick={handleCrosshairClick}
+                        onSliceChange={handleSliceChange}
+                        zoomPanLink={gridZoomPanLink}
+                        headerAction={
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePaneOverlay(pane.modality)}
+                            aria-pressed={state.paneOverlay[pane.modality]}
+                            className="viewer-plane-reset"
+                            data-testid={`pane-overlay-${pane.modality}`}
+                            title={`Segmentation overlay on the ${MODALITY_LABEL[pane.modality]} pane`}
+                          >
+                            {state.paneOverlay[pane.modality] ? (
+                              <Eye className="h-3 w-3" aria-hidden />
+                            ) : (
+                              <EyeOff className="h-3 w-3" aria-hidden />
+                            )}
+                            <span className="sr-only">
+                              {`Segmentation overlay on ${MODALITY_LABEL[pane.modality]}`}
+                            </span>
+                          </button>
+                        }
+                      />
+                    );
+                  })}
+                </div>
+              )}
+
+              {state.layout === "planes" && (
+              <div className="grid gap-4 md:grid-cols-3" data-testid="plane-grid">
                 {(["axial", "coronal", "sagittal"] as PlaneId[]).map((plane) => (
                   <PlaneView
                     key={plane}
@@ -903,17 +1109,31 @@ export function ViewerPage() {
                   />
                 ))}
               </div>
+              )}
 
             <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <MeasurementControls
-                tool={measurementTool}
-                onToolChange={handleMeasurementTool}
-                onClear={clearMeasurement}
-                hasMeasurement={measurementPoints.length > 0}
-                canSave={measurementTool !== "none" && measurementPoints.length === 2}
-                saving={savingMeasurement}
-                onSave={(label) => void handleSaveMeasurement(label)}
-              />
+              {measurementAvailable ? (
+                <MeasurementControls
+                  tool={measurementTool}
+                  onToolChange={handleMeasurementTool}
+                  onClear={clearMeasurement}
+                  hasMeasurement={measurementPoints.length > 0}
+                  canSave={measurementTool !== "none" && measurementPoints.length === 2}
+                  saving={savingMeasurement}
+                  onSave={(label) => void handleSaveMeasurement(label)}
+                />
+              ) : (
+                <p
+                  className="text-xs leading-relaxed text-ink-500"
+                  data-testid="measurement-unavailable"
+                >
+                  Measurement is available in the three-plane layout. A
+                  measurement is of one sequence — its intensity statistics are
+                  of the volume that was displayed — and four panes here share
+                  one plane, so a mark placed in this layout could not say which
+                  sequence it belongs to.
+                </p>
+              )}
               <div className="mt-3 border-t border-slate-100 pt-3">
                 <KeyImages
                   keyImages={keyImages}
