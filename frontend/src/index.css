@@ -119,6 +119,27 @@ body {
   color: #c4d0da;
   letter-spacing: 0.04em;
 }
+/* A pane with no image, stating why. Never styled as an error: a sequence that
+   was not uploaded is a fact about the case, not a fault. */
+.viewer-plane-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+}
+.viewer-plane-empty-text {
+  max-width: 24ch;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #a8b6c2;
+}
+
 .viewer-plane-probe-unit {
   margin-left: 3px;
   font-size: 9px;
