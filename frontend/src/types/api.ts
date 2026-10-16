@@ -956,6 +956,77 @@ export interface KeyImageListResponse {
   storage_note: string;
 }
 
+// ─── Captured slice images ──────────────────────────────────────────────────
+
+export type ProvenanceVerdict = "verified_real" | "synthetic" | "invalid";
+
+/**
+ * How the overlay was drawn. The same union as the viewer's own
+ * `SegmentationViewMode`, declared here because this module is the wire
+ * contract and does not import from the viewer's types.
+ */
+export type CaptureViewMode = "overlay" | "contour" | "mask";
+
+/**
+ * The stated view a captured PNG is a rendering of.
+ *
+ * Every field is required — there is no optional half of a view reference.
+ * A key image may lack a percentile pair and restore at the viewer's default;
+ * a PNG was rendered at one window, and the server refuses an image that
+ * cannot say which. `overlay_visible` means overlay pixels are **in the
+ * image**, not that a toggle was on.
+ */
+export interface SliceCaptureView {
+  modality: "t1" | "t1ce" | "t2" | "flair";
+  plane: "axial" | "coronal" | "sagittal";
+  slice_index: number;
+  window_p_low: number;
+  window_p_high: number;
+  brightness: number;
+  contrast: number;
+  overlay_visible: boolean;
+  /** Null when no overlay was drawn: an absent overlay has no opacity. */
+  overlay_opacity: number | null;
+  view_mode: CaptureViewMode | null;
+  /** Which labels were drawn. Empty when the overlay was off. */
+  regions_visible: number[];
+  /** What the reader had on screen; the server refuses a stale verdict. */
+  displayed_provenance_verdict: ProvenanceVerdict;
+  caption?: string | null;
+}
+
+/**
+ * One stored capture. The provenance block and the image's dimensions are the
+ * server's own — stamped from the result's metadata and read from the PNG
+ * header — not values the client asserted.
+ */
+export interface SliceCaptureResponse
+  extends Omit<SliceCaptureView, "displayed_provenance_verdict"> {
+  capture_id: string;
+  result_id: string;
+  case_id: string;
+  created_at: string;
+  provenance_verdict: ProvenanceVerdict;
+  model_version: string | null;
+  checkpoint_id: string | null;
+  segmentation_sha256: string | null;
+  sha256: string;
+  byte_size: number;
+  width: number;
+  height: number;
+  /** §7.4: what this image is and is not. Rendered as sent. */
+  note: string;
+}
+
+export interface SliceCaptureListResponse {
+  captures: SliceCaptureResponse[];
+  total: number;
+  /** §7.4, present even when the list is empty. */
+  capture_note: string;
+  /** What is stored with a capture, and that zoom is not baked into it. */
+  storage_note: string;
+}
+
 // ─── Reader measurements ────────────────────────────────────────────────────
 
 export type MeasurementToolKind = "distance" | "region";
