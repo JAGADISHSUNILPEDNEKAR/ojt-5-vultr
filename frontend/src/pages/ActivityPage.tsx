@@ -36,8 +36,11 @@ const ACTION_LABEL: Record<string, string> = {
   "treatment.added": "Treatment event added",
   "treatment.updated": "Treatment event updated",
   "treatment.deleted": "Treatment event deleted",
+  "capture.created": "Slice image captured",
+  "capture.deleted": "Captured image removed",
   "export.measurements_csv": "Measurements exported (CSV)",
   "export.segmentation": "Segmentation downloaded",
+  "export.capture": "Captured image downloaded",
 };
 
 const ENTITY_LABEL: Record<string, string> = {
