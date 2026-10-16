@@ -161,7 +161,7 @@ must land before any departmental use.
 | P0-3 ET flag + derived ratios | **done** |
 | P0-4 Centroid fix | **done** |
 | P0-5 Composite Dice / HD95 | **done** |
-| P0-6 Exports | **partly done** — measurements CSV and segmentation NIfTI shipped; server-side PDF deferred, needs a dependency decision (see ARCHITECTURE) |
+| P0-6 Exports | **partly done** — measurements CSV and segmentation NIfTI shipped; slice capture now supplies the images a server-assembled PDF needs, so the dependency objection is resolved (the browser renders, the server composes); the PDF itself is not built |
 | P0-7 Worklist | **done** |
 | P0-8 Deletion + retention | **partly done** — owner-scoped delete with files removed and a 409 guard while a job is active; no scheduled retention sweep yet |
 | P0-9 Domain-shift flag | **done** — shipped as the input-similarity check; see [docs/input_domain_check.md](docs/input_domain_check.md) |
@@ -177,4 +177,7 @@ must land before any departmental use.
 | P2 Contour correction | **done** — upload path with full provenance; in-viewer brush not built |
 | P2 Viewer measurement tools | **done** — distance + region, saved on the case with sequence and slice |
 | P2 Key-image capture | **done** — stored as a view reference, not a picture |
-| P2 (remaining) | **roles** · read events · tumor board packet · W/L presets |
+| P2 Per-sequence window/level + presets | **done** — percentile pairs named by sequence, with a voxel-value readout in arbitrary units |
+| P2 Multi-sequence reading grid | **done** — 2×2 linked panes, one plane, per-pane window and overlay |
+| P2 Slice capture substrate | **done** — canvas PNG stored beside the view reference with the provenance verdict stamped on it |
+| P2 (remaining) | **roles** · read events · tumor board packet |
