@@ -67,6 +67,8 @@ project/
 
 **The rule for this week: no model touches the 250-case test set for any reason.** Everything here is about making that impossible to violate by accident later, not just promising not to do it on purpose.
 
+> *Correction (2026-10-17):* the legacy 250 cases cannot serve as the untouched test set. They selected the legacy checkpoint and their per-case results were inspected, so they are exploratory and selection-contaminated. The proposed locked test set is a fresh internal hold-out of 250 from the 994 eligible legacy-training cases whose segmentation outcomes do not appear in the project's records (an outcome-unseen internal confirmatory hold-out; see `confirmatory_cohort_proposal.md` §2), with 151 of the legacy 250 as validation (`prereg_v1.md` §4, `confirmatory_cohort_proposal.md`; decision S13 approved 2026-10-17 by Jagadish Sunil Pednekar, seeds fixed; lists drawn ID-only on 2026-10-17, hashes in `docs/research/case_lists.json`). Read "`test_250`" below as "the locked confirmatory hold-out", and `train_850` / `val_151` as the lists produced by `ml.eval.caselists.confirmatory_partition`.
+
 ### Day 1 — Evaluation script skeleton (`EV-01`–`EV-04`)
 
 Write `ml/eval/metrics.py` from scratch — don't adapt the notebook's version or the app's `MetricsService`; those two already disagree (`PRD §3.3`), and starting fresh forces you to make every convention explicit.
@@ -89,13 +91,14 @@ def hd95_brats(pred_mask, gt_mask):
 ```
 
 4. Lesion-wise Dice/HD95 per `[51]` — read that paper's methods section before implementing; it's the citation that justifies your convention, so implement what it actually says, not your guess at it.
+   *(Update 2026-10-17: [51] only describes the metric briefly, so the definition was pinned to the official BraTS 2023 code at commit `a8c4f77` (S8). Lesion-wise HD95 uses that code's area-weighted surface distance (S8a, approved by Jagadish Sunil Pednekar, 2026-10-17), vendored from DeepMind `surface-distance` (Apache-2.0). It is implemented in `ml/eval/lesionwise.py` and checked against the official code on synthetic volumes. Step 3's whole-region HD95 keeps its own S12 convention; the two are separate metrics with separate labels. See `prereg_v1.md` §5 J.)*
 5. Volume error (mL, signed and absolute) for WT and ET.
 
 ### Day 2 — Unit tests (`EV-05`)
 
 Before running this on a single real case, test it on synthetic volumes where you know the answer by construction:
 - A perfect sphere vs. itself → Dice = 1, HD95 = 0.
-- Two non-overlapping spheres → Dice = 0, HD95 = 374 (per your convention).
+- Two non-overlapping spheres → Dice = 0, HD95 = their actual surface distance in mm. *(Corrected 2026-10-17: this line used to say "HD95 = 374". The 374 mm convention applies only when a mask is empty — Day 1's rule and the official BraTS code. Two non-empty masks always get a real distance, however far apart. See `prereg_v1.md` §5 A and `tests/test_metrics.py::test_regression_separated_spheres_score_their_distance_not_374`.)*
 - Empty reference, non-empty prediction → check against your Day-1 rule.
 - Empty reference, empty prediction → Dice = 1, HD95 = 0.
 - A single-voxel object → make sure your HD95 surface-distance code doesn't crash on a degenerate surface.
@@ -105,7 +108,7 @@ Put these in `tests/test_metrics.py`, run them in CI if you set one up (a GitHub
 ### Day 3 — Export the notebook; commit the splits (`RP-01`, `DR-02`–`DR-03`)
 
 - Pull the training loop, data loading, and augmentation out of the notebook into `ml/`. Keep the notebook around for reference, but every future run happens from scripts — a monolithic notebook is not reproducible in the sense a reviewer means it.
-- Write `splits/test_250.csv` — the existing 250 case IDs, exactly as split at seed 42. This is now frozen; nothing writes to it again except the evaluation script reading from it.
+- Write `splits/test_250.csv` — the existing 250 case IDs, exactly as split at seed 42. This is now frozen; nothing writes to it again except the evaluation script reading from it. *(Superseded 2026-10-17: the legacy 250 are not the test set (see the correction above). Case lists are pinned by SHA-256 manifest and kept outside git pending the licence review; see `prereg_v1.md` §4.)*
 - Decide **[DECIDE — D-02]** the val split inside the 1,001 training cases (RRD proposes fixed 850/151). Write `splits/train_850.csv` and `splits/val_151.csv`, and add an assertion in code — not just a comment — that all three splits are pairwise disjoint.
 
 ### Day 4 — Re-score existing checkpoints; fix the README (`DR-04`, `RP-13`)

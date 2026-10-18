@@ -355,7 +355,7 @@ Entries are ordered by relevance to the recommended direction. Titles, venues an
 
 **[44] Kirscher et al., 2026, arXiv.** nnU-Net Dice drops from 0.906 to 0.831 across the populations in BraTS-GoAT; small and fragmented ET is harder. Recent evidence of the gap.
 
-**[42] Adewole et al., 2023, arXiv (BraTS-Africa)** and **[43] Amod et al., 2023, arXiv.** BraTS-Africa provides lower-quality, low-field scans. [43] used 60 labeled SSA cases and found that fine-tuning is needed. This is the most realistic labeled external set in BraTS format.
+**[42] Adewole et al., 2023, arXiv (BraTS-Africa)** and **[43] Amod et al., 2023, arXiv.** BraTS-Africa provides lower-quality scans. *(Corrected 2026-10-17: originally "low-field". The BraTS-Africa dataset paper (Radiology: AI 2025) reports that all scans were acquired at 1.5 T.)* [43] used 60 labeled SSA cases and found that fine-tuning is needed. This is the most realistic labeled external set in BraTS format.
 
 **[37] Maier-Hein et al., 2024, *Nature Methods* ("Metrics Reloaded")** and **[38] Reinke et al., 2024, *Nature Methods*.** Metric selection and pitfalls, including empty references and HD95 edge cases. Needed to justify our metric choices.
 
@@ -579,7 +579,7 @@ This is the "add a transformer" direction; the table below explains why it is no
 
 - **Development pool:** BraTS 2021 training release (1,251 cases).
 - **Locked test set (new protocol):**
-  - Keep the existing 250-case split as the **test set for all newly trained models**.
+  - Keep the existing 250-case split as the **test set for all newly trained models**. *(Superseded 2026-10-17: those 250 cases selected the legacy checkpoint and their per-case results were inspected, so they are exploratory and selection-contaminated, not an untouched test set. The proposed locked test set is a fresh internal hold-out from the outcome-unseen legacy-training cases (no segmentation prediction or score in the records); see `prereg_v1.md` §4 and `confirmatory_cohort_proposal.md`.)*
   - All model selection for new models happens on a validation split drawn from the 1,001 training cases (for example 5-fold CV, or a fixed 850/151 train/val split with a published CSV).
   - **Caveat for the paper:** the *current* epoch-28 checkpoint was selected on these 250 cases, so its test numbers are optimistic. Either retrain it under the new protocol (recommended) or label it explicitly as selection-contaminated.
 - **Institution-stratified analysis (optional, verify first):**
@@ -614,7 +614,7 @@ Apply each degradation to **one sequence at a time** (T1, T1ce, T2, FLAIR) on th
 | Degradation | Levels | Realism rationale |
 |---|---|---|
 | Absent (zero-filled) | 1 | Missing acquisition [27][28] |
-| Gaussian / Rician noise | σ = 0.05 / 0.10 / 0.20 of brain SD (matching [34]) | Low SNR, low field [42] |
+| Gaussian / Rician noise | σ = 0.05 / 0.10 / 0.20 of brain SD (matching [34]) | Low SNR, lower-quality acquisitions [42] (BraTS-Africa is 1.5 T, not low-field; corrected 2026-10-17) |
 | Blur / low-resolution (anisotropic downsample ×2, ×4 in slice direction, then upsample) | 3 | Thick-slice 2D clinical protocols |
 | Multiplicative bias field | peak swing 0.3 / 0.5 / 0.8 [34] | Coil inhomogeneity |
 | Motion-like k-space ghosting | 3 | Patient motion (cited in [26]) |
