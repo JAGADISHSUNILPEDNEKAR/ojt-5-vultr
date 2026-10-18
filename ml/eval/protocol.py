@@ -1,0 +1,401 @@
+"""The study protocol as data: conditions, arms, detectors and every parameter.
+
+**Nothing here is frozen or pre-registered.** `docs/research/prereg_v1.md`
+is a *proposal*. Some parameters were approved by a named reviewer on
+2026-10-17 (`APPROVED_DECISIONS`); the others are proposals or open, and no
+tag exists. Every parameter carries a status:
+
+- ``proposed_docs`` - value taken from `docs/research` (draft / RRD /
+  implementation.md); still needs approval.
+- ``proposed_here`` - the docs are silent; a candidate was chosen, with its
+  rationale in prereg_v1.md. Needs approval.
+- ``open``          - no value decided; anything depending on it is blocked.
+- ``approved``      - approved by a named reviewer; set only through
+  `APPROVED_DECISIONS`, which records the approver, date and decision ID.
+- ``frozen``        - fixed in a tagged pre-registration (none yet).
+
+`review_status` maps these onto the review labels PROPOSED / UNRESOLVED /
+APPROVED used in prereg_v1.md. A test keeps that document's parameter
+register in step with this module.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, replace
+
+SEQUENCES: tuple[str, ...] = ("t1", "t1ce", "t2", "flair")
+SEQUENCE_LABELS = {"t1": "T1", "t1ce": "T1ce", "t2": "T2", "flair": "FLAIR"}
+
+STATUS_PROPOSED_DOCS = "proposed_docs"
+STATUS_PROPOSED_HERE = "proposed_here"
+STATUS_OPEN = "open"
+STATUS_APPROVED = "approved"
+STATUS_FROZEN = "frozen"
+
+REVIEW_LABELS = {
+    STATUS_PROPOSED_DOCS: "PROPOSED",
+    STATUS_PROPOSED_HERE: "PROPOSED",
+    STATUS_OPEN: "UNRESOLVED",
+    STATUS_APPROVED: "APPROVED",
+    STATUS_FROZEN: "APPROVED",
+}
+
+PROTOCOL_VERSION = "prereg_v1 (proposal; partly approved 2026-10-17; not frozen)"
+
+
+@dataclass(frozen=True)
+class ProtocolParam:
+    key: str
+    value: object
+    status: str
+    source: str
+    note: str = ""
+    decision: str = ""  # the §16 decision ID an approval was recorded under
+    approved_by: str = ""
+    approved_on: str = ""
+
+    @property
+    def review_status(self) -> str:
+        return REVIEW_LABELS[self.status]
+
+
+_PROPOSALS: tuple[ProtocolParam, ...] = (
+    # -- metrics (decision A) ---------------------------------------------------------
+    ProtocolParam("regions", "WT={1,2,4}, TC={1,4}, ET={4} on raw BraTS 2021 labels", STATUS_PROPOSED_DOCS, "RRD EV-04; draft §IV-C"),
+    ProtocolParam("label_conventions", "explicit mapping required: brats2021 {0,1,2,4}; internal and brats2023 (incl. BraTS-Africa) map 3 -> 4; anything else rejected", STATUS_PROPOSED_HERE, "research_papers/README item 8; [42], [43]", "BraTS 2023+ releases reject label 4, so a BraTS 2024 resection-cavity label can never be read as ET"),
+    ProtocolParam("dice_empty_rule", "both empty -> 1.0; exactly one empty -> 0.0", STATUS_PROPOSED_DOCS, "implementation.md Week 1 Day 1; RRD EV-03; official BraTS 2023 metrics.py"),
+    ProtocolParam("hd95_ref_empty_pred_nonempty_mm", 374.0, STATUS_PROPOSED_DOCS, "draft §IV-C; RRD EV-02; [51]"),
+    ProtocolParam("hd95_both_empty_mm", 0.0, STATUS_PROPOSED_DOCS, "draft §IV-C; RRD EV-02"),
+    ProtocolParam("hd95_pred_empty_ref_nonempty_mm", 374.0, STATUS_PROPOSED_DOCS, "implementation.md Week 1 Day 1; official BraTS 2023 metrics.py (inf -> 374)"),
+    ProtocolParam("hd95_nonempty_pairs", "actual surface-distance HD95, never 374, even when the masks do not overlap", STATUS_PROPOSED_HERE, "correction to implementation.md Week 1 Day 2 (see prereg_v1.md §5 A)"),
+    ProtocolParam("hd95_distance_definition", "max of the two directed 95th-percentile surface-to-surface distances; 6-connected voxel surface; unweighted np.percentile (linear); mm via voxel spacing", STATUS_PROPOSED_HERE, "docs silent", "the official BraTS code weights surface elements by area (surface-distance library), so values can differ slightly; the legacy notebook measured surface-to-reference-voxel distance"),
+    ProtocolParam("lesion_wise_definition", "official BraTS 2023 metrics.py @ a8c4f77: 26-connected components; reference lesions grouped and matched via 3x dilation with an 18-connected structure; any-overlap matching (several predicted components may match one lesion); reference lesions <= 50 mm3 excluded; missed and false-positive lesions score Dice 0 / HD95 374; per-case mean over (reference lesions + false positives)", STATUS_PROPOSED_HERE, "github.com/rachitsaluja/BraTS-2023-Metrics metrics.py, commit a8c4f77c0d8cb53830a99d51362aeb1686c0a6bc", "approved at definition level (S8). Its reporting condition, 'not reportable until the implementation agrees with the pinned official code', was satisfied on 2026-10-17 by the independent comparison on synthetic volumes (prereg_v1.md §5 J.2; amendment v1.10); not validated on real MRI cases. Not one-to-one (one-to-one matching would break comparability with BraTS)"),
+    ProtocolParam("lesion_wise_hd95_distance", "official BraTS 2023 per-lesion distance: surface_distance.compute_robust_hausdorff(compute_surface_distances(lesion, matched prediction, spacing), 95) as vendored at a8c4f77 (= DeepMind surface-distance f850c16): surface elements on the 2x2x2 corner grid, each weighted by its area; 95th percentile of the area-weighted distances without interpolation; larger direction; infinite (missed lesion) -> 374. Lesion-wise HD95 only; whole-region HD95 keeps hd95_distance_definition (S12)", STATUS_PROPOSED_HERE, "github.com/rachitsaluja/BraTS-2023-Metrics metrics.py and surface_distance/, commit a8c4f77c0d8cb53830a99d51362aeb1686c0a6bc; agreement check 2026-10-17 (prereg_v1.md §5 J)", "approved 2026-10-17 (S8a; the proposal-time note is quoted in the prereg_v1.md v1.9 changelog). Implemented by ml.eval.lesionwise.hd95_brats2023_area_weighted (DeepMind surface-distance f850c16 vendored, Apache-2.0); rows carry lesion_hd95_convention = brats2023_lesionwise_area_weighted@a8c4f77. With the S12 distance instead, per-lesion gaps at 1 mm isotropic were median 0.25 mm, max 2.0 mm (synthetic). A different metric from whole-region HD95: never combined or compared"),
+    ProtocolParam("not_reported", "specificity; pooled-voxel Dice", STATUS_PROPOSED_DOCS, "RRD EV-12"),
+    # -- failure definition and detection (decisions B, I) ---------------------------------
+    ProtocolParam("failure_threshold", 0.5, STATUS_PROPOSED_DOCS, "RRD FD-02; draft §III-E", "failure = ET Dice < t OR TC Dice < t"),
+    ProtocolParam("failure_threshold_sensitivity", (0.3, 0.7), STATUS_PROPOSED_DOCS, "RRD FD-02"),
+    ProtocolParam("empty_et_failure_rule", "reference ET empty and any predicted ET after the CC filter -> ET failure; both empty -> not a failure", STATUS_PROPOSED_DOCS, "RRD FD-03 / D-04 (proposed default)"),
+    ProtocolParam("auroc_min_positives", 10, STATUS_PROPOSED_DOCS, "RRD FD-07 / D-10 (proposed)"),
+    ProtocolParam("primary_detection_metric", "AURC with continuous risk = 1 - case quality; binary-failure AUROC secondary", STATUS_PROPOSED_DOCS, "research_papers/README item 11; [33]", "the draft lists AUROC and AURC without naming a primary"),
+    ProtocolParam("detection_case_quality", "min", STATUS_PROPOSED_HERE, "protocol review 2026-10-17; aligns with the FD-02 failure definition", "risk = 1 - min(ET Dice, TC Dice): a case fails at threshold t exactly when risk > 1 - t. Alternative: mean(ET, TC) (earlier candidate). Neither is a calibrated failure probability"),
+    ProtocolParam("aurc_ordering", "cases ranked by detector score ascending (most confident first); ties get their block's mean risk; AURC = mean selective risk over k = 1..n", STATUS_PROPOSED_HERE, "[33] definition; tie rule added here"),
+    ProtocolParam("selective_dice_coverages", (0.8, 0.9), STATUS_PROPOSED_DOCS, "RRD FD-04", "selective Dice = mean case quality among retained cases"),
+    ProtocolParam("detector_threshold_fit_split", "val only", STATUS_PROPOSED_DOCS, "RRD FD-08", "enforced in code by ml.eval.detection.require_validation_split"),
+    ProtocolParam("ensemble_size", 3, STATUS_PROPOSED_DOCS, "draft §III-E", "below the 5 members used in [32] and [33]"),
+    ProtocolParam("tta_passes", 8, STATUS_PROPOSED_HERE, "task brief candidate; draft §III-E gives 4-8"),
+    ProtocolParam("tta_transforms", "{identity, sagittal flip} x {none, gamma 0.8, gamma 1.25, shift +0.1}; fixed values, no random draws; each intensity transform applied with the same value to all four channels of the cropped z-scored volume (gamma on each channel's own min-max rescaling, as in training); inverse = flip the softmax back; segmentation metrics from the identity pass only", STATUS_PROPOSED_HERE, "draft §III-E; legacy training augmentation ranges", "only sagittal flips: training never saw A-P or S-I flips; intensity values sit inside the training gamma (0.7-1.5) and shift (std 0.1) ranges; cost = 8 single passes per case-condition, single-pass time TO MEASURE"),
+    ProtocolParam("tta_disagreement", "1 - mean pairwise Dice over the 28 pass pairs, per region (both empty = 1); detector score = mean over ET and TC", STATUS_PROPOSED_HERE, "[33] pairwise Dice", "if detection_case_quality = min is approved, max over ET and TC is the matching aggregation"),
+    ProtocolParam("tta_volume_signal", "coefficient of variation of predicted TC volume across passes (0 when all passes are empty)", STATUS_PROPOSED_HERE, "draft §III-E names variance; CV avoids the size confound noted in [31]"),
+    ProtocolParam("entropy_signal", "mean voxel entropy of the identity-pass softmax inside the predicted WT dilated by a band", STATUS_PROPOSED_DOCS, "draft §III-E", "expected to be a weak baseline ([31], [33], [35]); pre-register that expectation"),
+    ProtocolParam("entropy_band_voxels", 0, STATUS_PROPOSED_HERE, "protocol review 2026-10-17; draft §III-E gives no width", "PROVISIONAL, not approved: mean entropy inside the predicted WT only, because boundary uncertainty scales with tumour size [31] and [33] masks the boundary. Departs from the draft's 'plus a boundary band' (draft §III-E amendment note); pending detector design review"),
+    ProtocolParam("detection_condition_subset", "clean; absent per sequence; highest level of each family per sequence; swaps; contrast absent", STATUS_PROPOSED_DOCS, "RRD FD-06"),
+    # -- statistics (decisions C, D, E, F, K) ------------------------------------------------
+    ProtocolParam("unit_of_analysis", "case (patient); voxels never pooled; conditions of one patient clustered", STATUS_PROPOSED_DOCS, "RRD ST-01"),
+    ProtocolParam("bootstrap_resamples", 10_000, STATUS_PROPOSED_DOCS, "RRD ST-02"),
+    ProtocolParam("bootstrap_method_and_seed", "percentile; numpy default_rng(seed=0); patients resampled with replacement; paired comparisons resample the same patient indices for both arms", STATUS_PROPOSED_HERE, "docs silent"),
+    ProtocolParam("wilcoxon_zero_method", "wilcox (zero differences discarded; count reported); all-zero -> undefined", STATUS_PROPOSED_HERE, "docs silent"),
+    ProtocolParam("hl_ci", "paired (one-sample) Hodges-Lehmann on per-patient differences; percentile bootstrap of the estimator", STATUS_PROPOSED_HERE, "draft §IV-D wording is ambiguous"),
+    ProtocolParam("holm_family", "tier 1 (hypothesis tests): H1 = 3 region tests, Holm; H2 = conjunction of non-inferiority x 3 and worst-decile gain x 3 (intersection-union; per-region claims Holm over 3); H3 = 2 detector contrasts vs entropy, Holm. Tier 2 (per-condition claims): one Holm family per contrast (M0 degraded - clean; M3 - M0; M3 - M1), 23 primary conditions x 3 regions = 69 tests each. Exploratory: the 32 level-1/2 conditions, unadjusted", STATUS_PROPOSED_HERE, "RRD ST-04; draft §IV-D; restructured in protocol review 2026-10-17", "medical_research.md §17 suggests all 55 conditions instead"),
+    ProtocolParam("exploratory_conditions", "the other 32 conditions: unadjusted p, CIs, labelled exploratory", STATUS_PROPOSED_DOCS, "draft §IV-D"),
+    ProtocolParam("non_inferiority_margin_points", -1.0, STATUS_PROPOSED_DOCS, "RRD ST-05; draft §IV-D", "-1.0 Dice point = -0.01 on the 0-1 Dice scale; the lower 95% bound of (M3 - M0) must be strictly greater; a CI crossing the margin is inconclusive"),
+    ProtocolParam("non_inferiority_estimator", "difference = M3 - M0 in Dice points per patient (seed-averaged); non-inferior only if the lower bound of the 95% percentile-bootstrap CI of the mean difference is > -1.0, per region; a CI crossing -1.0 is inconclusive", STATUS_PROPOSED_HERE, "docs name the margin but not the estimator"),
+    ProtocolParam("seed_handling", "average per-case Dice across seeds before paired tests; report seed SD separately", STATUS_PROPOSED_DOCS, "RRD ST-07"),
+    ProtocolParam("worst_decile_definition", "mean Dice of the worst ceil(n/10) cases; undefined values are not allowed (failed inference is scored, never dropped)", STATUS_PROPOSED_HERE, "docs silent (RRD EV-08 names the metric only)"),
+    ProtocolParam("tail_threshold", 0.5, STATUS_PROPOSED_DOCS, "RRD EV-08", "fraction of cases with Dice < 0.5"),
+    ProtocolParam("h1_decision_rule", "per case, d = mean over T1ce primary conditions (absent + level 3 of each graded family) of (clean - degraded Dice) minus the same mean over the other three sequences; for ET and TC, supported if HL(d) > 0 and the Holm-adjusted (over the 3 region tests) two-sided Wilcoxon p < 0.05, for both; WT analogue with FLAIR and T2 vs T1 and T1ce; unadjusted 95% bootstrap CIs reported", STATUS_PROPOSED_HERE, "RRD §4.2 leaves the threshold to PR-01", "H1 covers single-sequence degradations only; the two swaps and contrast-absent are analysed separately (tier 2, per condition), because a swap changes two sequences and cannot enter a one-sequence contrast"),
+    ProtocolParam("h2_decision_rule", "supported only if non-inferiority holds for WT, TC and ET AND, per region, the mean over primary conditions of worst-decile(M3) - worst-decile(M0) has a 95% patient-bootstrap CI above 0", STATUS_PROPOSED_HERE, "RRD §4.2"),
+    ProtocolParam("h3_decision_rule", "on the locked test set pooled over the detection subset (patient-clustered bootstrap): supported if ensemble or TTA disagreement has lower AURC than entropy, with the Holm-adjusted (over these 2 contrasts) paired-bootstrap test significant and the difference's 95% CI excluding 0; 'holds externally' only if the BraTS-Africa CI also excludes 0", STATUS_PROPOSED_HERE, "RRD §4.2"),
+    # -- data, splits, access (decision L) ---------------------------------------------
+    ProtocolParam("locked_test_set", "the outcome-unseen internal confirmatory hold-out: 250 cases drawn from the 994 eligible legacy-training cases (holdout_algorithm); internal, not external validation", STATUS_PROPOSED_HERE, "confirmatory_cohort_proposal.md §3; revises RRD DR-02", "'outcome-unseen' means no segmentation prediction or score for these cases appears in the available records; it does not mean their images were never seen (exposure_rule). The legacy 250 are not a locked confirmatory test set (legacy_250_role)"),
+    ProtocolParam("legacy_250_role", "exploratory and selection-contaminated for this study, permanently; never confirmatory; proposed reuse: 151 validation + 99 training", STATUS_PROPOSED_HERE, "confirmatory_cohort_proposal.md §1", "their per-case legacy results were inspected and they selected the legacy checkpoint"),
+    ProtocolParam("locked_test_list", (250, "e095427960545d10537fa8ce329fc54f2615f6a9c32a9b44e2453f972268c42b"), STATUS_PROPOSED_DOCS, "RRD DR-02; prereg_v1.md §4.2; docs/research/case_lists.json", "(n, SHA-256) of the outcome-unseen internal confirmatory hold-out, drawn ID-only on 2026-10-17 by ml.eval.caselists.write_confirmatory_lists (confirmatory_partition; holdout_seed 20261017, validation_split_seed 20261018) from the eligible pool d3ee3e82...; validation 151 = b632d799a51fee8e51a2ec071a96167a75a132fcac6cb9a97ed89325e6c0b9a2, training 850 = 6304a44314591954ad82396e49560eb9d467fb54b95c0b8bbd1410536297d0d4. ID lists outside git ($PAPER_RESULTS_ROOT/case_lists/). Replaces the interim legacy-250 hash c8396c22... in the same step, before any case data was read. Approved 2026-10-17 by explicit decision (B1a); the proposal-time note is quoted in the prereg_v1.md v1.12 changelog. Must equal ml.eval.runs.LOCKED_TEST_N / LOCKED_TEST_SHA256 and the freeze manifest"),
+    ProtocolParam("confirmatory_test_cohort", "primary: outcome-unseen internal confirmatory hold-out of 250 from the 994 eligible legacy-training cases (holdout_algorithm), internal validation, not external; secondary: BraTS-Africa gliomas, analysed separately and only if external_cohort conditions are met; legacy 250 permanently exploratory", STATUS_PROPOSED_HERE, "confirmatory_cohort_proposal.md", "historical exposure records are incomplete; 'outcome-unseen' is relative to the available records and is disclosed as such"),
+    ProtocolParam("exposure_rule", "exclude a legacy-training case from the hold-out if (X1) a segmentation prediction or segmentation score for it was generated and seen during segmentation-model or pipeline development, (X2) its data were used to choose or tune a protocol parameter, or (X3) its exposure history cannot be established from the records; do NOT exclude for (N1) legacy segmentation-training use alone, (N2) images or reference masks used by a different modelling task, or (N3) images or reference masks loaded or displayed in pipeline checks with no prediction", STATUS_PROPOSED_HERE, "confirmatory_cohort_proposal.md §2; exposure audit 2026-10-17", "alternative (stricter): also exclude N3 cases (14 more) or the UCSF-overlap cases (N2, about 214, needs the external SSD)"),
+    ProtocolParam("holdout_eligibility", "legacy-training cases (1,001; sha256 dcfd2fb3...) minus exposure_excluded_cases -> 994 cases, sha256 d3ee3e82ed49ae3db7bdf9d87b12f5282b6db77459dc4105b10bc97cb3fa4c03", STATUS_PROPOSED_HERE, "confirmatory_cohort_proposal.md §3", "supersedes the v1.4 pool 59043b4f... (which excluded displayed-only cases and kept 00517, 01324, 01533)"),
+    ProtocolParam("exposure_excluded_cases", ("BraTS2021_00003", "BraTS2021_00005", "BraTS2021_00102", "BraTS2021_01630", "BraTS2021_00517", "BraTS2021_01324", "BraTS2021_01533"), STATUS_PROPOSED_HERE, "exposure audit 2026-10-17: legacy notebook outputs, local files, repository, git history, app database, project notes", "X1: 01324, 01533 (tiny-overfit Dice gated training), 00517 (untrained-model loss on a real batch), 00003, 00005, 00102, 01630 (U-Net masks generated in classifier demos); X2: the same four (severity calibration and QC). Excluded cases go to training, never to the hold-out. List sha256 1f029c73..."),
+    ProtocolParam("holdout_algorithm", "ml.eval.caselists.confirmatory_partition: holdout = first 250 of seeded_split(eligible, holdout_seed); validation = first 151 of seeded_split(legacy 250, validation_split_seed); training = the other 850; all integrity checks run before anything is returned", STATUS_PROPOSED_HERE, "confirmatory_cohort_proposal.md §3"),
+    ProtocolParam("holdout_seed", 20261017, STATUS_PROPOSED_HERE, "human declaration 2026-10-17 (Jagadish Sunil Pednekar)", "fixed reproducibility choice, recorded before any case list exists; never redrawn for a preferred composition"),
+    ProtocolParam("freeze_tag", "prereg-frozen-v1", STATUS_PROPOSED_HERE, "prereg_v1.md §11", "the only git tag the access gate accepts; it must be annotated and its commit must contain docs/research/protocol_freeze.json"),
+    ProtocolParam("legacy_split_algorithm", "sorted IDs -> numpy RandomState(42).shuffle -> first round(0.8 n) = train", STATUS_PROPOSED_HERE, "legacy notebook §7.2; reproduced from public IDs (prereg_v1.md §4)"),
+    ProtocolParam("validation_split", "151 drawn from the legacy 250 (holdout_algorithm); training = the other 850 (744 non-hold-out eligible + 7 exposure-excluded legacy-training cases + 99 legacy-250 cases)", STATUS_PROPOSED_HERE, "confirmatory_cohort_proposal.md §3; revises RRD DR-03", "not created; validation alone serves checkpoint monitoring, detector thresholds and pre-checks; hold-out labels and outcomes stay inaccessible"),
+    ProtocolParam("validation_split_seed", 20261018, STATUS_PROPOSED_HERE, "human declaration 2026-10-17 (Jagadish Sunil Pednekar)", "fixed reproducibility choice, recorded before any case list exists; never redrawn for a preferred composition"),
+    ProtocolParam("grid_subset", "100 cases of the internal hold-out; strata = ET present x WT-volume tertile (within the hold-out); proportional allocation by largest remainder; random within stratum", STATUS_PROPOSED_DOCS, "RRD DR-11 / D-05", "not created; drawn after freezing, and reading hold-out reference masks for stratification is logged test access"),
+    ProtocolParam("grid_subset_seed", 20261019, STATUS_PROPOSED_HERE, "human declaration 2026-10-17 (Jagadish Sunil Pednekar)", "fixed reproducibility choice; the subset itself is drawn only after freezing; never redrawn for a preferred composition"),
+    ProtocolParam("case_list_retention", "case lists stay outside git; commit count + SHA-256 of the canonical serialisation (sorted unique IDs, one per line, UTF-8, trailing newline) + algorithm + seed", STATUS_PROPOSED_HERE, "resolves RRD RP-04 vs DR-08 pending licence review"),
+    ProtocolParam("split_csv_commit", None, STATUS_OPEN, "RRD RP-04 vs DR-08", "needs a BraTS 2021 data-use / licence review"),
+    ProtocolParam("test_access_control", "every module that reads case data calls ml.eval.runs.check_case_access first (enforced for ml/ by tests/test_confirmatory_partition.py): requested IDs are normalised and intersected with the hash-verified locked list; any overlap is refused unless verify_freeze passes (designated annotated tag, freeze manifest, frozen register with no unresolved parameter, matching hashes); missing or unverifiable lists fail closed; every decision is logged with counts and hashes, never case IDs", STATUS_PROPOSED_DOCS, "RRD PR-03; prereg_v1.md §11", "guards against mislabelled or accidental access, not deliberate code changes; software access control does not establish scientific independence"),
+    ProtocolParam("external_cohort", "secondary external cohort: BraTS-Africa adult gliomas from the TCIA 'BraTS-Africa' BraTS 2023 processed package (CC BY 4.0 per the collection page), excluding the 6 locally viewed SSA cases; conditional on download authorisation, licence review, subject-overlap check and geometry/label validation (ET labelled 3 -> map with to_raw_brats(..., 'brats2023'); local copies are RAS, reorient to LPS)", STATUS_PROPOSED_HERE, "TCIA collection page; dataset paper (Radiology: AI 2025) [55]; RRD DR-05 / D-06", "1.5 T scanners per [55]; 146 subjects = 95 gliomas + 51 other CNS tumours"),
+    ProtocolParam("external_case_count", None, STATUS_OPEN, "RRD DR-05", "at most 95 gliomas per [55], minus exclusions; verify after an authorised download"),
+    # -- degradations (decision G) -----------------------------------------------------
+    ProtocolParam("degradation_order", "raw image, inside the sequence's own non-zero mask, before z-score and crop; background stays 0; grid unchanged", STATUS_PROPOSED_DOCS, "RRD DG-04, DG-05 / D-03"),
+    ProtocolParam("degradation_seed", "64-bit seed = first 8 bytes of SHA-256('brats-degradation-v1|<case_id>|<condition_id>')", STATUS_PROPOSED_HERE, "RRD DG-06"),
+    ProtocolParam("absent_definition", "raw sequence zero-filled; the pipeline's z-score turns an all-zero volume into an all-zero channel, identical to zeroing the normalised channel as in [28]", STATUS_PROPOSED_HERE, "legacy notebook §8.3; [28]"),
+    ProtocolParam("noise_model", "gaussian", STATUS_PROPOSED_HERE, "RRD DG-03(c); [34] uses additive Gaussian", "Rician assumes a noise-free magnitude signal, which BraTS inputs are not; kept as a measured alternative"),
+    ProtocolParam("noise_sigma_x_brain_sd", (0.05, 0.10, 0.20), STATUS_PROPOSED_DOCS, "draft Table I; [34]", "SD = population SD of the sequence's raw brain-mask intensities in that case"),
+    ProtocolParam("blur_slice_downsample_factor", (2, 3, 4), STATUS_PROPOSED_DOCS, "draft Table I; implementation.md Week 2", "x3 was added by implementation.md (RRD DG-03(a))"),
+    ProtocolParam("blur_axis", 2, STATUS_PROPOSED_HERE, "BraTS arrays are LPS; axis 2 = superior-inferior (thick axial slices, [26])"),
+    ProtocolParam("blur_method", "masked block averaging of factor slices, linear re-interpolation to the 1 mm grid", STATUS_PROPOSED_HERE, "docs silent", "nnU-Net's low-resolution simulation (nearest down, cubic up) is the alternative"),
+    ProtocolParam("bias_field_peak_swing", (0.3, 0.5, 0.8), STATUS_PROPOSED_DOCS, "draft Table I; [34]"),
+    ProtocolParam("bias_field_swing_definition", "peak-to-peak range of the field over the brain: field in [1 - s/2, 1 + s/2]", STATUS_PROPOSED_HERE, "[34] says 'peak fractional swing'", "whether [34] means peak-to-peak or +/- s is unverified"),
+    ProtocolParam("bias_field_order", 3, STATUS_PROPOSED_HERE, "docs silent", "polynomial of total degree 1-3, coefficients U(-1, 1) from the condition seed"),
+    ProtocolParam("ghosting_axis", 1, STATUS_PROPOSED_HERE, "docs silent", "axis 1 = anterior-posterior, a common phase-encoding direction for axial acquisitions"),
+    ProtocolParam("ghosting_period", 4, STATUS_PROPOSED_HERE, "TorchIO RandomGhosting num_ghosts default range (4, 10)", "every 4th k-space line attenuated: ghosts every N/4 voxels"),
+    ProtocolParam("ghosting_restore_halfwidth", 0, STATUS_PROPOSED_HERE, "TorchIO default restores the central k-space plane", "the DC line is never attenuated, so each line keeps its mean"),
+    ProtocolParam("ghosting_intensity", (0.12, 0.23, 0.45), STATUS_PROPOSED_HERE, "ml.augment.calibration on 4 training-split cases x 4 sequences, 2026-10-17 (calibration_manifest.json sha256 87452a1c2e6a...)", "rule: per level, the median intensity whose z-space RMS change matches noise at the same level (targets 0.050 / 0.100 / 0.197); per-sequence medians range 0.38 (T1) to 0.52 (T2) at L3, so a per-sequence alternative exists"),
+    # -- training arms (decision H) ---------------------------------------------------
+    ProtocolParam("sequence_dropout_p", 0.2, STATUS_PROPOSED_HERE, "task brief candidate; draft §III-C range [0.10, 0.25]", "with independent draws, only 41% of training samples keep all four sequences"),
+    ProtocolParam("sequence_dropout_unit", "per training sample (one 128^3 patch of one case), independent per modality; if all four are drawn, redraw; channel set to 0 after normalisation; never applied at validation or test", STATUS_PROPOSED_HERE, "legacy training samples one patch per case per step"),
+    ProtocolParam("m3_includes_swap_and_contrast_absent_aug", True, STATUS_PROPOSED_DOCS, "RRD D-09 (proposed default)"),
+    ProtocolParam("degradation_aug_probability", "per training sample of M2 and M3, with probability 0.5 apply exactly one graded degradation (family among noise, blur, bias field and ghosting; level and sequence each uniform)", STATUS_PROPOSED_HERE, "protocol review 2026-10-17; draft §III-C: per-epoch random level and sequence", "PROVISIONAL, not approved: not to be frozen until implemented and checked against the calibration requirements. Graded families only (scope made explicit 2026-10-17, v1.7; the probability 0.5 is unchanged); M3's swap / contrast-absent augmentation has its own probability, m3_swap_contrast_absent_aug_probability. With dropout p = 0.2 and independent draws, about 20.5% x (1 - q) of M3 samples are fully clean, q being that probability; this bears on non-inferiority"),
+    ProtocolParam("m3_swap_contrast_absent_aug_probability", None, STATUS_OPEN, "RRD D-09, MR-05 (M3 includes swap and contrast-absent augmentation; no probability given)", "no value selected. 0.1 appeared in the v1.6 decision table (S10 row) as a suggestion; it was never adopted. Also unspecified: whether this draw is independent of the graded-degradation draw and of sequence dropout"),
+    ProtocolParam("training_seeds", (0, 1, 2), STATUS_PROPOSED_HERE, "RRD MR-09 (>= 3 seeds for M0 and M3)", "M1, M2, B1-B3 use seed 0"),
+    ProtocolParam("worker_seeding", "seed + 1000 x epoch + worker_id", STATUS_PROPOSED_HERE, "RRD MR-13", "the legacy run reseeded workers identically every epoch"),
+    ProtocolParam("checkpoint_selection", "final epoch of the fixed budget for every arm; no early stopping; validation used for monitoring and detector thresholds only", STATUS_PROPOSED_HERE, "docs silent", "a documented departure from the legacy recipe (best proxy-Dice epoch with early-stopping patience 10); draft §III-A carries a dated amendment; it is not the unchanged legacy recipe"),
+    ProtocolParam("epoch_budget", None, STATUS_OPEN, "RRD MR-10, CP-02", "set from measured epoch time; identical across arms"),
+    # -- runs, failures, compute, retention -------------------------------------------
+    ProtocolParam("failed_case_policy", "inference error on a case -> one retry with identical inputs; if it fails again the case is scored as an empty prediction and flagged; never dropped", STATUS_PROPOSED_HERE, "docs silent"),
+    ProtocolParam("run_invalidation_criteria", "INVALIDATED if: non-finite loss; config or split hash differs from the approved manifest; test data read during training or selection; checkpoint SHA mismatch; undocumented resume", STATUS_PROPOSED_HERE, "docs silent", "invalidated runs are kept and reported, never deleted"),
+    ProtocolParam("retry_policy", "a failed run may be repeated once with the same seed and config under a new run_id that cites the failed one; both are reported", STATUS_PROPOSED_HERE, "docs silent"),
+    ProtocolParam("compute_logging", "per-epoch wall-clock, GPU model, peak memory; per-case inference time; TTA and ensemble cost", STATUS_PROPOSED_DOCS, "RRD CP-01, CP-05, EV-11"),
+    ProtocolParam("artifact_retention", "keep every reported and final checkpoint, configs, logs, per-case CSVs and detector outputs outside git with a SHA-256 manifest until publication plus review", STATUS_PROPOSED_HERE, "RRD RP-05, RP-12"),
+    ProtocolParam("qualitative_example_rule", "predefined percentiles (best / median / worst), fixed before viewing results", STATUS_PROPOSED_DOCS, "RRD DL-04", "exact percentiles not chosen"),
+)
+
+# -- human approvals ----------------------------------------------------------
+# Recorded from the explicit decision of 2026-10-17. Only these keys are
+# approved; every other parameter keeps its proposal status above. Nothing is
+# frozen. Changing this table is an amendment and must be logged.
+APPROVER = "Jagadish Sunil Pednekar"
+APPROVAL_DATE = "2026-10-17"
+APPROVED_DECISIONS: dict[str, tuple[str, ...]] = {
+    "S13": ("confirmatory_test_cohort", "exposure_rule", "exposure_excluded_cases", "holdout_eligibility", "holdout_algorithm",
+            "locked_test_set", "legacy_250_role", "validation_split", "grid_subset", "legacy_split_algorithm"),
+    "S1": ("detection_case_quality", "aurc_ordering", "primary_detection_metric", "selective_dice_coverages"),
+    "S2": ("h1_decision_rule",),
+    "S4": ("sequence_dropout_p", "sequence_dropout_unit", "m3_includes_swap_and_contrast_absent_aug"),
+    "S5": ("holm_family", "exploratory_conditions", "h2_decision_rule", "h3_decision_rule", "failure_threshold",
+           "failure_threshold_sensitivity", "empty_et_failure_rule", "auroc_min_positives", "detection_condition_subset", "tail_threshold"),
+    "S6": ("checkpoint_selection",),
+    "S8": ("lesion_wise_definition",),
+    "S8a": ("lesion_wise_hd95_distance",),  # approved 2026-10-17, after S8; same approver and date
+    "B1a": ("locked_test_list",),  # the drawn hold-out's (n, SHA-256); approved 2026-10-17, after the draw
+    "S9": ("non_inferiority_estimator", "non_inferiority_margin_points"),
+    "S12": ("hd95_ref_empty_pred_nonempty_mm", "hd95_both_empty_mm", "hd95_pred_empty_ref_nonempty_mm", "hd95_nonempty_pairs", "hd95_distance_definition"),
+    "D1": ("holdout_seed", "validation_split_seed", "grid_subset_seed"),
+}
+
+
+def _apply_approvals(proposals: tuple[ProtocolParam, ...]) -> tuple[ProtocolParam, ...]:
+    decision_of = {key: d for d, keys in APPROVED_DECISIONS.items() for key in keys}
+    known = {p.key for p in proposals}
+    unknown = sorted(set(decision_of) - known)
+    if unknown:
+        raise ValueError(f"approvals name unknown parameters: {unknown}")
+    out = []
+    for p in proposals:
+        if p.key in decision_of:
+            if p.value is None:
+                raise ValueError(f"cannot approve {p.key!r}: it has no value")
+            p = replace(p, status=STATUS_APPROVED, decision=decision_of[p.key], approved_by=APPROVER, approved_on=APPROVAL_DATE)
+        out.append(p)
+    return tuple(out)
+
+
+PARAMS: tuple[ProtocolParam, ...] = _apply_approvals(_PROPOSALS)
+PARAMS_BY_KEY = {p.key: p for p in PARAMS}
+
+
+def param(key: str):
+    """Value of a protocol parameter; raises if it is still open."""
+    p = PARAMS_BY_KEY[key]
+    if p.status == STATUS_OPEN:
+        raise LookupError(f"protocol parameter {key!r} is open (no value decided): {p.source}")
+    return p.value
+
+
+def review_status(key: str) -> str:
+    return PARAMS_BY_KEY[key].review_status
+
+
+def protocol_is_frozen() -> bool:
+    """True only when every parameter is frozen. Read by the test-access guard;
+    callers cannot assert it themselves."""
+    return all(p.status == STATUS_FROZEN for p in PARAMS)
+
+
+def params_table() -> list[dict]:
+    return [{**asdict(p), "review_status": p.review_status} for p in PARAMS]
+
+
+REGISTER_BEGIN = "<!-- BEGIN PARAMETER REGISTER (generated from ml/eval/protocol.py; do not edit by hand) -->"
+REGISTER_END = "<!-- END PARAMETER REGISTER -->"
+
+
+def register_markdown() -> str:
+    """The parameter register as the Markdown table embedded in prereg_v1.md §15."""
+
+    def cell(value) -> str:
+        text = "—" if value is None else str(value)
+        return text.replace("|", "\\|").replace("\n", " ")
+
+    def approval(p: ProtocolParam) -> str:
+        return f"{p.approved_by}, {p.approved_on} ({p.decision})" if p.approved_by else "—"
+
+    lines = ["| Key | Status | Value | Source | Note | Approved by, date (decision) |", "|---|---|---|---|---|---|"]
+    lines += [f"| `{p.key}` | **{p.review_status}** | {cell(p.value)} | {cell(p.source)} | {cell(p.note)} | {approval(p)} |" for p in PARAMS]
+    return "\n".join(lines)
+
+
+def register_sha256() -> str:
+    """SHA-256 of the register table; the freeze manifest pins this value."""
+    import hashlib
+
+    return hashlib.sha256(register_markdown().encode("utf-8")).hexdigest()
+
+
+def unresolved_keys() -> list[str]:
+    return [p.key for p in PARAMS if p.status == STATUS_OPEN]
+
+
+def write_register(path) -> None:
+    """Replace the register block between the markers in `path` with the current table."""
+    from pathlib import Path
+
+    path = Path(path)
+    text = path.read_text()
+    start, end = text.index(REGISTER_BEGIN) + len(REGISTER_BEGIN), text.index(REGISTER_END)
+    path.write_text(text[:start] + "\n" + register_markdown() + "\n" + text[end:])
+
+
+# -- degradation conditions ---------------------------------------------------
+
+GRADED_FAMILIES: dict[str, str] = {
+    "noise": "noise_sigma_x_brain_sd",
+    "blur": "blur_slice_downsample_factor",
+    "bias": "bias_field_peak_swing",
+    "ghost": "ghosting_intensity",
+}
+FAMILY_LABELS = {
+    "absent": "Absent",
+    "noise": "Noise",
+    "blur": "Blur / low-res",
+    "bias": "Bias field",
+    "ghost": "Ghosting",
+    "contrast_absent": "Contrast absent",
+    "swap": "Swap",
+}
+
+
+@dataclass(frozen=True)
+class Condition:
+    condition_id: str
+    family: str
+    sequence: str  # the affected sequence, or a pair for swaps
+    level: int  # 1-3 for graded families, 1 otherwise
+    parameter: object  # None while the family's parameters are open
+    parameter_status: str
+    primary: bool
+
+
+def _build_conditions() -> tuple[Condition, ...]:
+    out = []
+    for seq in SEQUENCES:
+        out.append(Condition(f"absent__{seq}", "absent", seq, 1, "zero-filled", PARAMS_BY_KEY["absent_definition"].status, True))
+    for family, key in GRADED_FAMILIES.items():
+        p = PARAMS_BY_KEY[key]
+        for seq in SEQUENCES:
+            for level in (1, 2, 3):
+                value = p.value[level - 1] if p.value is not None else None
+                out.append(Condition(f"{family}__{seq}__l{level}", family, seq, level, value, p.status, level == 3))
+    out.append(Condition("contrast_absent__t1ce", "contrast_absent", "t1ce", 1, "T1ce replaced by T1", STATUS_PROPOSED_DOCS, True))
+    out.append(Condition("swap__t2_flair", "swap", "t2<->flair", 1, "T2 and FLAIR exchanged", STATUS_PROPOSED_DOCS, True))
+    out.append(Condition("swap__t1_t1ce", "swap", "t1<->t1ce", 1, "T1 and T1ce exchanged", STATUS_PROPOSED_DOCS, True))
+    return tuple(out)
+
+
+CLEAN = "clean"
+CONDITIONS: tuple[Condition, ...] = _build_conditions()
+CONDITIONS_BY_ID = {c.condition_id: c for c in CONDITIONS}
+PRIMARY_CONDITIONS: tuple[str, ...] = tuple(c.condition_id for c in CONDITIONS if c.primary)
+VALID_CONDITION_IDS = frozenset({CLEAN, *CONDITIONS_BY_ID})
+
+
+def conditions_table() -> list[dict]:
+    return [asdict(c) for c in CONDITIONS]
+
+
+# -- models and what each was trained on ------------------------------------
+
+@dataclass(frozen=True)
+class ModelArm:
+    model_id: str
+    description: str
+    planned_seeds: int
+    trained_on: dict  # family -> "seen" | "partial" | "unseen" | "unknown"
+    note: str = ""
+
+
+_ALL_FAMILIES = tuple(FAMILY_LABELS)
+
+
+def _exposure(seen=(), partial=(), unknown=()) -> dict:
+    out = {}
+    for fam in _ALL_FAMILIES:
+        out[fam] = "seen" if fam in seen else "partial" if fam in partial else "unknown" if fam in unknown else "unseen"
+    return out
+
+
+# The legacy recipe's own augmentation adds Gaussian noise (std 0.05 on
+# z-scored intensities, p = 0.15 per training sample, all four channels at
+# once and including background; notebook §10.3-10.4), comparable to noise
+# level 1, so "noise" is partially seen by every arm built on it.
+_BASE_NOTE = "baseline augmentation adds Gaussian noise std 0.05 (z-score units) to all four channels together with p=0.15, plus gamma (0.7-1.5) and intensity shift (std 0.1)"
+
+MODEL_ARMS: tuple[ModelArm, ...] = (
+    ModelArm("legacy_e28", "Existing epoch-28 checkpoint, selected on the 250-case set (selection-contaminated, DR-04). Not M0.", 1, _exposure(partial=("noise",)), _BASE_NOTE),
+    ModelArm("M0", "Baseline recipe retrained under the locked protocol", 3, _exposure(partial=("noise",)), _BASE_NOTE),
+    ModelArm("M1", "M0 + sequence dropout", 1, _exposure(seen=("absent",), partial=("noise",)), _BASE_NOTE),
+    ModelArm("M2", "M0 + degradation augmentation (noise, blur, bias, ghosting)", 1, _exposure(seen=("noise", "blur", "bias", "ghost"))),
+    ModelArm("M3", "M0 + dropout + degradation augmentation, incl. swap and contrast-absent (D-09)", 3, _exposure(seen=("absent", "noise", "blur", "bias", "ghost", "contrast_absent", "swap"))),
+    ModelArm("B1", "nnU-Net 3d_fullres, same split, declared budget", 1, _exposure(partial=("noise", "blur")), "nnU-Net default augmentation includes Gaussian noise, blur and low-resolution simulation ([6]; research_papers/README item 15)"),
+    ModelArm("B2", "Region-based (WT/TC/ET sigmoid) variant of M0", 1, _exposure(partial=("noise",)), _BASE_NOTE),
+    ModelArm("B3", "Swin UNETR (optional)", 1, _exposure(unknown=_ALL_FAMILIES), "augmentation not yet specified"),
+)
+MODEL_ARMS_BY_ID = {m.model_id: m for m in MODEL_ARMS}
+
+
+def exposure(model_id: str, condition_id: str) -> str:
+    """'seen', 'partial', 'unseen' or 'unknown' for one arm and condition (MR-11)."""
+    if condition_id == CLEAN:
+        return "clean"
+    return MODEL_ARMS_BY_ID[model_id].trained_on[CONDITIONS_BY_ID[condition_id].family]
+
+
+# -- detectors ---------------------------------------------------------------
+
+DETECTORS: dict[str, str] = {
+    "entropy": "mean softmax entropy in the predicted tumour plus a boundary band",
+    "tta_disagreement": "1 - mean pairwise Dice among TTA predictions",
+    "ensemble_disagreement": "1 - mean pairwise Dice among the 3 seed models",
+    "tta_volume_variance": "coefficient of variation of predicted TC volume across TTA passes",
+}
+
+# -- evidence classes ---------------------------------------------------------
+
+EVIDENCE_CONFIRMATORY = "confirmatory"
+EVIDENCE_EXPLORATORY_CONTAMINATED = "exploratory_selection_contaminated"
+EVIDENCE_DEVELOPMENT = "development"  # pipeline development on training / validation / synthetic data
+EVIDENCE_LABELS = {
+    EVIDENCE_CONFIRMATORY: "Confirmatory (locked protocol)",
+    EVIDENCE_EXPLORATORY_CONTAMINATED: "EXPLORATORY - selection-contaminated, not a test result",
+    EVIDENCE_DEVELOPMENT: "DEVELOPMENT - not confirmatory evidence",
+}
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Regenerate the parameter register in prereg_v1.md")
+    parser.add_argument("--write-register", required=True, help="path to docs/research/prereg_v1.md")
+    write_register(parser.parse_args().write_register)
