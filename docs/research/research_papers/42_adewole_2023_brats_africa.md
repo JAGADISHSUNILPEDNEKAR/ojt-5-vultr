@@ -58,7 +58,7 @@ The data are **pre-operative routine clinical scans** from multiple African inst
   - ✔ Lower-quality MRI ("poor image contrast and resolution").
   - ✔ BraTS-identical pre-processing.
   - ✔ Labelled cases with BraTS-style sub-regions.
-  - "**Low-field**" is stated in our docs. This design paper says "lower-quality MRI technology", but the specific field strengths should be confirmed from the **Radiology: AI dataset paper** before writing "lower-field-strength" in draft §II-C and §IV-B.
+  - "**Low-field**" is stated in our docs. This design paper says "lower-quality MRI technology", but the specific field strengths should be confirmed from the **Radiology: AI dataset paper** before writing "lower-field-strength" in draft §II-C and §IV-B. **Resolved 2026-10-17:** the dataset paper reports all scans at 1.5 T ([55](55_brats_africa_2025_dataset_paper.md)); the draft now says "1.5 T".
 - **⚠ Practical checks before using it as our external set (draft §IV-B):**
   1. **Label mapping:** BraTS 2023 releases use a three-label scheme (NETC, SNFH, ET), and **Amod et al. [43] confirm that BraTS-Africa 2023 uses ET = 3** (NCR = 1, ED = 2), whereas BraTS 2021 uses ET = 4. Our pipeline converts internal 3 → BraTS 4, so a wrong mapping would make ET Dice silently zero. **Unit-test the mapping** on the downloaded files.
   1b. **Size:** per [43], BraTS-Africa 2023 had **95 cases: 60 training (labelled), 15 validation and 20 test (labels withheld)**. Unless a later release adds labels, our external set is about 60 cases.

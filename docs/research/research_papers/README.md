@@ -96,6 +96,7 @@ Where only a preprint version was available, the note says so; check the final p
 | 52 | [52](52_de_verdier_2024_brats2024_post_treatment.md) | de Verdier 2024, BraTS 2024 post-treatment | 98.3% of studies are pre-operative; T1-bright tissue mislabelled as ET | — |
 | 53 | [53](53_zhou_2026_bmds_net.md) | Zhou 2026, BMDS-Net | Results on a 15% *validation* split; missing T2 is catastrophic; σ = 0.1 noise had no effect | — |
 | 54 | [54](54_wang_2025_smart_test_time_adaptation.md) | Wang 2025, SmaRT | Test-time *adaptation* to SSA/PED; some TTA methods make things worse | — |
+| 55 | [55](55_brats_africa_2025_dataset_paper.md) | BraTS-Africa dataset paper, 2025 (added 2026-10-17) | 146 patients (95 gliomas); **all 1.5 T**; CC BY 4.0 on TCIA; author list to verify | ✔ |
 
 ---
 
@@ -122,7 +123,7 @@ These came up while checking our docs against the papers. Each is explained in t
 4. **§II-B, [30] QU-BraTS:** it evaluates **voxel-wise** uncertainty, not case-level. → [30](30_mehta_2022_qu_brats.md)
 5. **§II-C, [40] Pati:** the "33% / 23%" are the abstract's figures. The preprint's Results section reports 27 / 33 / 16% (local) and 15 / 27 / 16% (out-of-sample). These are relative to a weak model trained on 231 cases. **Verify against the published version.** → [40](40_pati_2022_federated_learning_glioblastoma.md)
 6. **§II-C, [44] Kirscher:** "trained in-distribution" is imprecise. Training used source populations, and validation adds unseen SSA and paediatric cases. The authors say the gap is **not a pure shift estimate**. The small/fragmented-ET finding comes from source out-of-fold cases. → [44](44_kirscher_2026_nnunet_brats_goat.md)
-7. **§II-C / §IV-B, BraTS-Africa "lower-field-strength":** confirm in the dataset paper. [42] says "lower-quality MRI"; [54] says "typically below 1.5T". → [42](42_adewole_2023_brats_africa.md)
+7. **§II-C / §IV-B, BraTS-Africa "lower-field-strength":** confirm in the dataset paper. [42] says "lower-quality MRI"; [54] says "typically below 1.5T". → [42](42_adewole_2023_brats_africa.md) **Resolved 2026-10-17:** the dataset paper [55] reports that all scans were 1.5 T. The draft now says "1.5 T" and cites [55]. → [55](55_brats_africa_2025_dataset_paper.md)
 8. **§IV-B, BraTS-Africa size and labels:** 2023 had **60 labelled** cases (15 validation and 20 test labels withheld), and **ET = 3** (BraTS 2021 uses 4). Unit-test the label mapping. → [43](43_amod_2023_generalising_unet_ssa.md)
 9. **§III-B:** say that the noise (0.05 / 0.10 / 0.20 × SD) and bias-field (0.3 / 0.5 / 0.8) levels **follow [34]**. Motivate the families with [26] (motion, per-sequence bias field, anisotropic FLAIR), [27] (motion prevalence) and [8] (an artefact and blur failure). → [34](34_shet_2026_brats_goat_ensemble_reliability.md), [26](26_li_2023_brasyn.md)
 10. **§III-E, entropy signal ("predicted tumour plus boundary band"):** [31], [33] and [35] show that mean/boundary aggregation is weak and confounded by tumour size. Normalise over the predicted segment ([32]) or mask the boundary ([33]), or pre-register entropy as a weak baseline. → [31](31_jungo_2020_uncertainty_brain_tumor.md)
