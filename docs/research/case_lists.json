@@ -1,0 +1,84 @@
+{
+  "description": "Confirmatory case lists (S13), drawn ID-only. Hashes and recipes only: no case IDs. The ID lists are kept outside git under $PAPER_RESULTS_ROOT/case_lists/ (split_csv_commit is UNRESOLVED).",
+  "drawn_on": "2026-10-17",
+  "generator": "python -m ml.eval.caselists --legacy-train $PAPER_RESULTS_ROOT/train_cases.csv --legacy-test $PAPER_RESULTS_ROOT/val_cases.csv --out-dir $PAPER_RESULTS_ROOT/case_lists",
+  "function": "ml.eval.caselists.write_confirmatory_lists -> confirmatory_partition",
+  "git_head_at_draw": "f367c299c0bae66cb1b8f35c2fe0450e6f4fc469",
+  "seeds": {
+    "holdout_seed": 20261017,
+    "validation_split_seed": 20261018
+  },
+  "inputs": {
+    "legacy_train": {
+      "file": "train_cases.csv",
+      "n_cases": 1001,
+      "sha256": "dcfd2fb384f3d34f7dc17c160f096b65a8de1f58f0afbda5de16c4957b1357fa"
+    },
+    "legacy_test": {
+      "file": "val_cases.csv",
+      "n_cases": 250,
+      "sha256": "c8396c22bce4f2fe50bb1d5f02275b7f62bba7ef01e6f411a9f3f760dee8d65e"
+    },
+    "exposure_excluded_cases": {
+      "n_cases": 7,
+      "sha256": "1f029c73f2fff158d4daba588d9a64d84a4fe388e5084a2555d901feca5ab2a5"
+    },
+    "pool": {
+      "n_cases": 1251,
+      "sha256": "b3bb03ae2117bb6978e8dd89eb33227d3879d23d2f1be49fabf39ad9d6f26f95"
+    }
+  },
+  "lists": {
+    "eligible": {
+      "name": "holdout_eligible",
+      "n_cases": 994,
+      "sha256": "d3ee3e82ed49ae3db7bdf9d87b12f5282b6db77459dc4105b10bc97cb3fa4c03",
+      "serialisation": "sorted unique IDs, one per line, UTF-8, trailing newline",
+      "algorithm": "legacy_train minus excluded",
+      "params": {
+        "n_excluded": 7
+      },
+      "parent_sha256": "dcfd2fb384f3d34f7dc17c160f096b65a8de1f58f0afbda5de16c4957b1357fa"
+    },
+    "holdout": {
+      "name": "confirmatory_holdout",
+      "n_cases": 250,
+      "sha256": "e095427960545d10537fa8ce329fc54f2615f6a9c32a9b44e2453f972268c42b",
+      "serialisation": "sorted unique IDs, one per line, UTF-8, trailing newline",
+      "algorithm": "seeded_split",
+      "params": {
+        "seed": 20261017,
+        "n_first": 250
+      },
+      "parent_sha256": "d3ee3e82ed49ae3db7bdf9d87b12f5282b6db77459dc4105b10bc97cb3fa4c03",
+      "file": "confirmatory_holdout.csv"
+    },
+    "validation": {
+      "name": "validation",
+      "n_cases": 151,
+      "sha256": "b632d799a51fee8e51a2ec071a96167a75a132fcac6cb9a97ed89325e6c0b9a2",
+      "serialisation": "sorted unique IDs, one per line, UTF-8, trailing newline",
+      "algorithm": "seeded_split",
+      "params": {
+        "seed": 20261018,
+        "n_first": 151
+      },
+      "parent_sha256": "c8396c22bce4f2fe50bb1d5f02275b7f62bba7ef01e6f411a9f3f760dee8d65e",
+      "file": "validation.csv"
+    },
+    "training": {
+      "name": "training",
+      "n_cases": 850,
+      "sha256": "6304a44314591954ad82396e49560eb9d467fb54b95c0b8bbd1410536297d0d4",
+      "serialisation": "sorted unique IDs, one per line, UTF-8, trailing newline",
+      "algorithm": "pool minus holdout minus validation",
+      "params": {},
+      "parent_sha256": "b3bb03ae2117bb6978e8dd89eb33227d3879d23d2f1be49fabf39ad9d6f26f95",
+      "file": "training.csv"
+    }
+  },
+  "not_drawn": {
+    "grid_subset": "100 of the hold-out, grid_subset_seed 20261019: drawn only after freezing, because its strata (ET presence, WT-volume tertile) need hold-out reference masks; that read is logged test access (prereg_v1.md \u00a74.2)"
+  },
+  "qualification": "'Outcome-unseen' means no segmentation prediction or score for these cases appears in the available records; the records are incomplete, so it is not proof that no case was ever viewed (confirmatory_cohort_proposal.md \u00a72.4)."
+}
