@@ -11,7 +11,9 @@ case IDs.
 - **Development evaluations** (validation, training or synthetic cases) run now
   and are labelled `development`.
 - **Confirmatory evaluation** is refused while any decision it depends on is not
-  approved, or the protocol is not frozen. Only a confirmatory source may carry
+  approved, or the protocol is not frozen, or the model was not loaded through the
+  checkpoint allowlist (`ml.eval.allowlist`) with its weights unchanged since. Its
+  checkpoint SHA-256 is the allowlist's. Only a confirmatory source may carry
   the freeze approval reference the guard needs for hold-out cases.
 """
 
@@ -27,7 +29,7 @@ from pathlib import Path
 import pandas as pd
 
 from ml.augment import degrade
-from ml.eval import METRIC_IMPL_VERSION, caselists, lesionwise, metrics, protocol, results
+from ml.eval import METRIC_IMPL_VERSION, allowlist, caselists, lesionwise, metrics, protocol, results
 from ml.eval.inference import CC_MIN_VOXELS, GAUSSIAN_SIGMA_SCALE, predict_case
 from ml.train import recipe
 from ml.train.data import CONFIRMATORY_MODE, GuardedCaseSource, preprocess
@@ -109,10 +111,19 @@ def evaluate(source: GuardedCaseSource, model, spec: EvaluationSpec, *, out_csv,
             blockers.append("a confirmatory evaluation needs a confirmatory_evaluation source")
         if tuple(patch_size) != tuple(recipe.PATCH.selected_size) or overlap != recipe.PATCH.sliding_window_overlap:
             blockers.append("inference settings differ from the recipe")
+        try:
+            checkpoint = allowlist.verified_checkpoint(model)  # the hash comes from the allowlist, not the caller
+        except allowlist.CheckpointRefused as exc:
+            checkpoint = None
+            blockers.append(str(exc))
+        if checkpoint is not None and checkpoint != spec.checkpoint_sha256:
+            blockers.append("the spec's checkpoint_sha256 is not the allowlisted checkpoint the model was loaded from")
         if blockers:
             raise ConfirmatoryEvaluationBlocked("confirmatory evaluation refused: " + "; ".join(blockers))
     elif source.mode == CONFIRMATORY_MODE:
         raise ValueError("a confirmatory_evaluation source is for confirmatory evaluations only")
+    else:
+        checkpoint = spec.checkpoint_sha256  # development: as declared
     evidence = protocol.EVIDENCE_CONFIRMATORY if spec.purpose == "confirmatory" else protocol.EVIDENCE_DEVELOPMENT
 
     rows = []
@@ -131,7 +142,7 @@ def evaluate(source: GuardedCaseSource, model, spec: EvaluationSpec, *, out_csv,
             for r in scored:
                 rows.append({"case_id": case_id, "cohort": spec.cohort, "model_id": spec.model_id, "seed": spec.seed,
                              "condition_id": condition, **r, "hd95_convention": results.HD95_ML_EVAL,
-                             "evidence_class": evidence, "checkpoint_sha256": spec.checkpoint_sha256,
+                             "evidence_class": evidence, "checkpoint_sha256": checkpoint,
                              "source_file": f"$DATA_ROOT/{case_id}", "source_sha256": source_sha,
                              "degradation_seed": record["seed"] if record["seed"] is not None else math.nan,
                              "inference_seconds": seconds})
@@ -149,6 +160,7 @@ def evaluate(source: GuardedCaseSource, model, spec: EvaluationSpec, *, out_csv,
     manifest = {
         "spec": {**asdict(spec), "conditions": list(spec.conditions)},
         "evidence_class": evidence,
+        "checkpoint": {"sha256": checkpoint, "source": "allowlist" if spec.purpose == "confirmatory" else "declared"},
         "n_cases": len(source.case_ids), "case_list_sha256": caselists.case_list_sha256(source.case_ids),
         "access_decision": {k: source.access.get(k) for k in ("decision", "purpose", "n_requested", "n_overlap_locked",
                                                                "request_sha256", "locked_list_sha256", "approval_ref")},
