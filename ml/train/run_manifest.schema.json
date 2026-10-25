@@ -1,0 +1,317 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "run_manifest.schema.json",
+  "title": "Confirmatory training run manifest (draft; plans/training_entry_point.md \u00a73)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "model_id",
+    "seed",
+    "purpose",
+    "epochs",
+    "status",
+    "history",
+    "retry_of",
+    "config_sha256",
+    "register_sha256",
+    "dependencies",
+    "recipe",
+    "case_lists",
+    "inputs_sha256",
+    "access_log",
+    "environment_sha256",
+    "venue",
+    "checkpoint_manifest_sha256",
+    "final_checkpoint",
+    "git_commit",
+    "git_clean",
+    "started_at",
+    "ended_at",
+    "resumes",
+    "losses_finite",
+    "validation_configured"
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "const": "1"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "model_id": {
+      "enum": [
+        "M0",
+        "M1",
+        "M2",
+        "M3"
+      ]
+    },
+    "seed": {
+      "type": "integer"
+    },
+    "purpose": {
+      "enum": [
+        "development",
+        "confirmatory"
+      ]
+    },
+    "epochs": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": [
+        "PLANNED",
+        "RUNNING",
+        "COMPLETED",
+        "FAILED",
+        "INVALIDATED"
+      ]
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "reason",
+          "at"
+        ]
+      }
+    },
+    "retry_of": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "config_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "register_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "dependencies": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "decision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "recipe": {
+      "type": "object",
+      "required": [
+        "as_dict_sha256",
+        "compat_fingerprint"
+      ],
+      "properties": {
+        "as_dict_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "compat_fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{12}$"
+        }
+      }
+    },
+    "case_lists": {
+      "type": "object",
+      "required": [
+        "training",
+        "validation"
+      ],
+      "properties": {
+        "training": {
+          "$ref": "#/$defs/sha256"
+        },
+        "validation": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "inputs_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "access_log": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "at",
+          "purpose",
+          "n_requested",
+          "n_overlap_locked",
+          "request_sha256",
+          "decision",
+          "source_mode"
+        ],
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "cohort_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "script": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "n_requested": {
+            "type": "integer"
+          },
+          "n_overlap_locked": {
+            "const": 0
+          },
+          "request_sha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "source_mode": {
+            "enum": [
+              "training",
+              "validation"
+            ]
+          }
+        }
+      }
+    },
+    "environment_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "venue": {
+      "type": "object",
+      "required": [
+        "provider",
+        "gpu_name",
+        "device_index"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "gpu_name": {
+          "type": "string"
+        },
+        "driver": {
+          "type": "string"
+        },
+        "cuda": {
+          "type": "string"
+        },
+        "device_index": {
+          "type": "integer"
+        },
+        "compute_capability": {
+          "type": "string"
+        },
+        "total_memory_bytes": {
+          "type": "integer"
+        },
+        "cuda_visible_devices": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "checkpoint_manifest_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "final_checkpoint": {
+      "type": "object",
+      "required": [
+        "file",
+        "sha256",
+        "epoch",
+        "global_step",
+        "compat_fingerprint"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "epoch": {
+          "type": "integer"
+        },
+        "global_step": {
+          "type": "integer"
+        },
+        "compat_fingerprint": {
+          "type": "string"
+        }
+      }
+    },
+    "git_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$"
+    },
+    "git_clean": {
+      "type": "boolean"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "ended_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "resumes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "at",
+          "checkpoint_sha256",
+          "global_step",
+          "gpu_name"
+        ]
+      }
+    },
+    "losses_finite": {
+      "type": "boolean"
+    },
+    "validation_configured": {
+      "type": "boolean"
+    }
+  }
+}
