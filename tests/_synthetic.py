@@ -70,8 +70,8 @@ def file_table(root, case_ids) -> dict:
 
 def write_subset_reference(path, table, **fields):
     """A synthetic training_subset.json for `table`, in the schema of `ml.eval.subset` (CODE-4 (a))."""
-    doc = {"schema_version": 1, "table_sha256": table_sha256(table), "n_files": sum(len(v) for v in table.values()),
-           "kaggle_dataset": "synthetic-owner/synthetic-subset", "kaggle_version": 1, **fields}
+    doc = {"schema_version": 2, "table_sha256": table_sha256(table), "n_files": sum(len(v) for v in table.values()),
+           "source": {"kind": "kaggle_notebook_output", "ref": "synthetic-owner/synthetic-subset", "version": 1}, **fields}
     path.write_text(json.dumps(doc))
     return path
 

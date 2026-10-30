@@ -84,7 +84,7 @@ def test_the_repository_reference_is_absent_until_written_and_valid_once_it_is()
 
 def test_a_valid_reference_is_read_and_a_missing_one_is_refused_where_required(tmp_path):
     ref = subset.load_reference(write_subset_reference(tmp_path / "ts.json", TABLE))
-    assert (ref.n_files, ref.kaggle_dataset, ref.kaggle_version) == (5 * len(CASES), "synthetic-owner/synthetic-subset", 1)
+    assert (ref.n_files, ref.source_kind, ref.source_ref, ref.source_version) == (5 * len(CASES), "kaggle_notebook_output", "synthetic-owner/synthetic-subset", 1)
     subset.check_table(TABLE, ref)
     assert subset.load_reference(tmp_path / "absent.json") is None
     with pytest.raises(subset.SubsetRefused, match="does not exist"):
@@ -94,15 +94,22 @@ def test_a_valid_reference_is_read_and_a_missing_one_is_refused_where_required(t
 @pytest.mark.parametrize("change, message", [
     (lambda doc: "{not json", "unreadable or not JSON"),
     (lambda doc: [], "not a JSON object"),
-    (lambda doc: {k: v for k, v in doc.items() if k != "kaggle_version"}, "keys differ"),
+    (lambda doc: {k: v for k, v in doc.items() if k != "source"}, "keys differ"),
     (lambda doc: {**doc, "note": "x"}, "keys differ"),
     (lambda doc: {**doc, "schema_version": True}, "schema_version"),
     (lambda doc: {**doc, "table_sha256": doc["table_sha256"].upper()}, "table_sha256"),
     (lambda doc: {**doc, "n_files": doc["n_files"] + 1}, "n_files"),
     (lambda doc: {**doc, "n_files": True}, "n_files"),
-    (lambda doc: {**doc, "kaggle_dataset": "no-owner"}, "kaggle_dataset"),
-    (lambda doc: {**doc, "kaggle_version": 0}, "kaggle_version"),
-    (lambda doc: {**doc, "kaggle_dataset": f"owner/{SYN_VAL[0]}"}, "contains a case ID"),
+    (lambda doc: {**doc, "schema_version": 1}, "schema_version"),  # version 1 (kaggle_dataset/kaggle_version) is retired
+    (lambda doc: {**{k: v for k, v in doc.items() if k != "source"}, "kaggle_dataset": "o/d", "kaggle_version": 1}, "keys differ"),
+    (lambda doc: {**doc, "source": "o/d"}, "source is not an object"),
+    (lambda doc: {**doc, "source": {**doc["source"], "extra": 1}}, "source is not an object"),
+    (lambda doc: {**doc, "source": {k: v for k, v in doc["source"].items() if k != "version"}}, "source is not an object"),
+    (lambda doc: {**doc, "source": {**doc["source"], "kind": "url"}}, "source.kind"),
+    (lambda doc: {**doc, "source": {**doc["source"], "ref": "no-owner"}}, "source.ref"),
+    (lambda doc: {**doc, "source": {**doc["source"], "version": 0}}, "source.version"),
+    (lambda doc: {**doc, "source": {**doc["source"], "version": True}}, "source.version"),
+    (lambda doc: {**doc, "source": {**doc["source"], "ref": f"owner/{SYN_VAL[0]}"}}, "contains a case ID"),
 ])
 def test_a_malformed_reference_is_refused(tmp_path, change, message):
     path = write_subset_reference(tmp_path / "ts.json", TABLE)
