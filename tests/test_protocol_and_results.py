@@ -20,10 +20,10 @@ def test_condition_grid_has_55_conditions_and_23_primary():
 
 
 def test_open_parameters_block_rather_than_default():
-    # Was keyed "ghosting_parameters"; renamed to the specific open value "epoch_budget"
-    # once ghosting was split into axis / period / restore / intensity.
+    # Was keyed "ghosting_parameters", then "epoch_budget" (approved as REG-1 on 2026-10-30);
+    # now an open value that stays open until its own decision.
     with pytest.raises(LookupError, match="open"):
-        p.param("epoch_budget")
+        p.param("m3_swap_contrast_absent_aug_probability")
     assert p.param("failure_threshold") == 0.5
     ghost = p.CONDITIONS_BY_ID["ghost__flair__l3"]
     assert ghost.parameter_status == p.PARAMS_BY_KEY["ghosting_intensity"].status
@@ -48,11 +48,11 @@ def test_approvals_match_the_recorded_human_decision_and_nothing_is_frozen():
                 "ghosting_intensity", "noise_model", "case_list_retention", "external_cohort",
                 "test_access_control", "freeze_tag"):
         assert p.review_status(key) == "PROPOSED", key
-    for decision, key in (('REG-2', 'training_seeds'), ('REG-3', 'worker_seeding'), ('REG-5a', 'run_invalidation_criteria'), ('REG-5b', 'retry_policy'), ('REG-5c', 'compute_logging'), ('REG-5d', 'artifact_retention'), ('REG-6', 'training_recipe')):  # G1-TRAIN version 2
+    for decision, key in (('REG-1', 'epoch_budget'), ('REG-2', 'training_seeds'), ('REG-3', 'worker_seeding'), ('REG-5a', 'run_invalidation_criteria'), ('REG-5b', 'retry_policy'), ('REG-5c', 'compute_logging'), ('REG-5d', 'artifact_retention'), ('REG-6', 'training_recipe')):  # G1-TRAIN version 2
         assert (p.PARAMS_BY_KEY[key].decision, p.PARAMS_BY_KEY[key].approved_by, p.PARAMS_BY_KEY[key].approved_on) == (decision, "Jagadish Sunil Pednekar", "2026-10-30")
     assert p.PARAMS_BY_KEY["locked_test_list"].decision == "B1a"  # hold-out lock, approved 2026-10-17, explicitly
     assert p.PARAMS_BY_KEY["lesion_wise_hd95_distance"].decision == "S8a"  # approved 2026-10-17, explicitly
-    for key in ("epoch_budget", "split_csv_commit", "external_case_count", "m3_swap_contrast_absent_aug_probability"):
+    for key in ("split_csv_commit", "external_case_count", "m3_swap_contrast_absent_aug_probability"):
         assert p.review_status(key) == "UNRESOLVED", key
     assert p.param("entropy_band_voxels") == 0  # S11 stays provisional at 0 voxels
     assert len(p.PARAMS_BY_KEY) == len(p.PARAMS), "parameter keys must be unique"

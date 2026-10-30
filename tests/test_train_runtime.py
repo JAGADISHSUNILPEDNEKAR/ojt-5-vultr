@@ -155,7 +155,7 @@ def test_degradation_augmentation_is_blocked_until_s10_is_decided():
 def test_confirmatory_runs_are_refused_while_their_decisions_are_open():
     m0 = rc.RunConfig("M0", 0, "confirmatory")
     blockers = m0.blockers()
-    assert "epoch_budget is UNRESOLVED" in blockers and "epochs not set (epoch_budget, D2)" in blockers
+    assert not any(b.startswith("epoch_budget is") for b in blockers) and "epochs not set (epoch_budget, D2)" in blockers  # REG-1
     assert "test_access_control is PROPOSED" in blockers and not any(b.startswith("training_seeds") for b in blockers)  # REG-2
     with pytest.raises(rc.ConfirmatoryBlocked, match="epoch_budget"):
         m0.require_confirmatory_ready()

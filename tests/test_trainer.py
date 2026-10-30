@@ -46,7 +46,7 @@ def test_a_development_run_writes_config_environment_timing_checkpoints_and_hist
     assert out["status"] == "COMPLETED" and out["final_checkpoint"].endswith("epoch_0001.pt")
     stored = json.loads((run / "config.json").read_text())
     assert stored["config_sha256"] == rc.RunConfig("M0", 0, "development", epochs=2).sha256()
-    assert stored["config"]["protocol"]["dependencies"]["epoch_budget"]["status"] == "UNRESOLVED"
+    assert stored["config"]["protocol"]["dependencies"]["epoch_budget"]["status"] == "APPROVED"
     assert "packages" in json.loads((run / "environment.json").read_text())
     rows = list(csv.DictReader(open(run / "epochs.csv")))
     assert [r["epoch"] for r in rows] == ["0", "1"] and all(float(r["wall_time_s"]) > 0 for r in rows)
@@ -75,7 +75,7 @@ def test_an_interrupted_run_resumes_to_the_same_weights_as_an_uninterrupted_one(
 
 def test_confirmatory_runs_are_refused_before_anything_is_written(synthetic_root, syn_locked, tmp_path):
     train_ds, val_ds = _datasets(synthetic_root, syn_locked, tmp_path / "log.jsonl")
-    with pytest.raises(rc.ConfirmatoryBlocked, match="epoch_budget"):
+    with pytest.raises(rc.ConfirmatoryBlocked, match=r"epochs 2 is not the approved epoch budget \(30\)"):  # REG-1
         trainer.train(rc.RunConfig("M0", 0, "confirmatory", epochs=2), run_dir=tmp_path / "run",
                       train_dataset=train_ds, val_dataset=val_ds, model_config=TINY)
     assert not (tmp_path / "run").exists()

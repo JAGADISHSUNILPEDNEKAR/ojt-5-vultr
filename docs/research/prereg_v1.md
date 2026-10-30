@@ -5,10 +5,16 @@
 | | |
 |---|---|
 | Paper | *Silent Failures from Degraded MRI Sequences in 3D U-Net Brain Tumor Segmentation: Sensitivity, Robust Training, and Case-Level Detection* |
-| Version | v1.15 proposal, 2026-10-30 (v1.1–v1.5 proposals; v1.6 records the reviewer's approvals of 2026-10-17; v1.7 is a consistency cleanup and v1.8 adds a decision proposal, neither with new approvals; v1.9 records the explicit approval of S8a and its implementation; v1.10 records that S8's reporting condition was satisfied; v1.11 records the ID-only draw of the confirmatory lists and the switch of the locked list; v1.12 records the approval of the hold-out lock (B1a) and the first pipeline modules; v1.13 adds pipeline steps 1–3 and the bootstrap p-value proposal, without status changes; changes listed below) |
+| Version | v1.16 proposal, 2026-10-30 (v1.1–v1.5 proposals; v1.6 records the reviewer's approvals of 2026-10-17; v1.7 is a consistency cleanup and v1.8 adds a decision proposal, neither with new approvals; v1.9 records the explicit approval of S8a and its implementation; v1.10 records that S8's reporting condition was satisfied; v1.11 records the ID-only draw of the confirmatory lists and the switch of the locked list; v1.12 records the approval of the hold-out lock (B1a) and the first pipeline modules; v1.13 adds pipeline steps 1–3 and the bootstrap p-value proposal, without status changes; changes listed below) |
 | Machine-readable twin | `ml/eval/protocol.py`: every parameter, with value, status and source. `tests/test_prereg_sync.py` fails if §15 of this file and that module disagree. |
 | Basis | `draft.md`, `RRD.md` (cited in other documents as `RRD_Research.md`), `implementation.md`, `medical_research.md` (cited as `PRD_Research.md`), `research_papers/README.md`, and the code under `ml/` |
 | What freezing will mean | (1) each decision in §5 and §15 is marked approved by a named reviewer, with a date; (2) `ml/eval/protocol.py` statuses are changed to `approved`, then `frozen`; (3) a human creates the git tag; (4) the test-access log starts. Until then, no locked-test evaluation may run; `ml.eval.runs.check_case_access` refuses it (§11). |
+
+### Changes in v1.16 (epoch budget, REG-1, 2026-10-30)
+
+- **Approved on 2026-10-30 by Jagadish Sunil Pednekar** as its own owner act (`records/owner_acts.md`, REG-1): `epoch_budget` = 30 epochs, identical for every arm and seed. Its precondition was checked against the timing pilot (TP-1 version 18: 1,234.0 s per epoch) and the GPU allowance set under R0-B2 (N2 = 330 Kaggle quota-hours, including the evaluation on one GPU).
+- 94 parameters: 50 APPROVED, 41 PROPOSED, 3 UNRESOLVED, 0 FROZEN. The D2 row in §16 is marked APPROVED. The register (§15) is regenerated.
+- Still open for confirmatory training of M0 and M1: `test_access_control` (REG-4, after TEST-1 on the final training commit).
 
 ### Changes in v1.15 (training register approvals, G1-TRAIN version 2, 2026-10-30)
 
@@ -833,7 +839,7 @@ Generated from `ml/eval/protocol.py`. **APPROVED** = approved by the named revie
 | `training_seeds` | **APPROVED** | (0, 1, 2) | RRD MR-09 (>= 3 seeds for M0 and M3) | M1, M2, B1-B3 use seed 0 | Jagadish Sunil Pednekar, 2026-10-30 (REG-2) |
 | `worker_seeding` | **APPROVED** | seed + 1000 x epoch + worker_id | RRD MR-13 | the legacy run reseeded workers identically every epoch | Jagadish Sunil Pednekar, 2026-10-30 (REG-3) |
 | `checkpoint_selection` | **APPROVED** | final epoch of the fixed budget for every arm; no early stopping; validation used for monitoring and detector thresholds only | docs silent | a documented departure from the legacy recipe (best proxy-Dice epoch with early-stopping patience 10); draft §III-A carries a dated amendment; it is not the unchanged legacy recipe | Jagadish Sunil Pednekar, 2026-10-17 (S6) |
-| `epoch_budget` | **UNRESOLVED** | — | RRD MR-10, CP-02 | set from measured epoch time; identical across arms | — |
+| `epoch_budget` | **APPROVED** | 30 | RRD MR-10, CP-02; TP-1 version 18 (t = 1,234.0 s per epoch) | identical for every arm and seed; fits R0-B2's N2 = 330 quota-hours with one-GPU evaluation | Jagadish Sunil Pednekar, 2026-10-30 (REG-1) |
 | `failed_case_policy` | **PROPOSED** | inference error on a case -> one retry with identical inputs; if it fails again the case is scored as an empty prediction and flagged; never dropped | docs silent |  | — |
 | `run_invalidation_criteria` | **APPROVED** | INVALIDATED if: non-finite loss; config or split hash differs from the approved manifest; test data read during training or selection; checkpoint SHA mismatch; undocumented resume | docs silent | invalidated runs are kept and reported, never deleted | Jagadish Sunil Pednekar, 2026-10-30 (REG-5a) |
 | `retry_policy` | **APPROVED** | a failed run may be repeated once with the same seed and config under a new run_id that cites the failed one; both are reported | docs silent |  | Jagadish Sunil Pednekar, 2026-10-30 (REG-5b) |
@@ -882,7 +888,7 @@ The evidence available now is sufficient. Approved rows record the approver. S10
 
 | ID | Status | What is needed | Register keys |
 |---|---|---|---|
-| **D2** Epoch budget | **UNRESOLVED** | timing pilot on training and validation data only; the same budget for every arm, B1's declared | `epoch_budget` |
+| **D2** Epoch budget | **APPROVED** (REG-1), Jagadish Sunil Pednekar, 2026-10-30: 30 epochs | timing pilot on training and validation data only; the same budget for every arm, B1's declared | `epoch_budget` |
 | **D3a** Licensing and external cohort | **UNRESOLVED** | review of the BraTS 2021 data-use terms; confirm the BraTS-Africa CC BY 4.0 processed package and the TCIA policy; authorised download; source-ID overlap, geometry (RAS → LPS) and label (ET 3 → 4) validation; eligible count | `split_csv_commit`, `external_case_count`, `external_cohort` |
 
 ### 16.4 Mechanical implementation (no scientific judgement)
