@@ -156,7 +156,7 @@ def test_confirmatory_runs_are_refused_while_their_decisions_are_open():
     m0 = rc.RunConfig("M0", 0, "confirmatory")
     blockers = m0.blockers()
     assert "epoch_budget is UNRESOLVED" in blockers and "epochs not set (epoch_budget, D2)" in blockers
-    assert "training_seeds is PROPOSED" in blockers
+    assert "test_access_control is PROPOSED" in blockers and not any(b.startswith("training_seeds") for b in blockers)  # REG-2
     with pytest.raises(rc.ConfirmatoryBlocked, match="epoch_budget"):
         m0.require_confirmatory_ready()
     rc.RunConfig("M0", 0, "development", epochs=2).require_confirmatory_ready()  # development runs are allowed

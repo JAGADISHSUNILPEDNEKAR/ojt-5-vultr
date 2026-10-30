@@ -1,7 +1,7 @@
 """Guarded case access, preprocessing, patch sampling, baseline augmentation and caching.
 
 Ported verbatim from the training notebook (§8.3 preprocessing, §9.2 patch
-sampling, §10 augmentation, §11 dataset and cache), with three changes:
+sampling, §10 augmentation, §11 dataset and cache), with four changes:
 
 - **Access.** Every case read goes through `GuardedCaseSource`. It calls
   `ml.eval.runs.check_case_access` for *all* its case IDs before any file is
@@ -16,6 +16,10 @@ sampling, §10 augmentation, §11 dataset and cache), with three changes:
 - **Arms.** Sequence dropout (S4, approved) is applied last, so a dropped channel
   stays exactly 0 as `sequence_dropout_unit` requires. Degradation augmentation
   (M2, M3) is refused until S10, S7 and B4 are decided.
+- **Inputs (CODE-4 (d)).** Once a session's per-file table is verified against the
+  training subset, `GuardedCaseSource.pin_reference` makes every later read check
+  each file's SHA-256 against it, in `GuardedCaseSource.load` and in
+  `PreprocessedCache.get`, before the case is used.
 """
 
 from __future__ import annotations
@@ -42,6 +46,10 @@ TRAINING_MODES = ("training", "validation", "development")  # never given an app
 CONFIRMATORY_MODE = "confirmatory_evaluation"
 
 
+class InputMismatch(RuntimeError):
+    """A case file differs from the session's verified per-file table (CODE-4 (d))."""
+
+
 # -- guarded access -----------------------------------------------------------------
 
 class GuardedCaseSource:
@@ -60,12 +68,35 @@ class GuardedCaseSource:
                                         approval_ref=approval_ref, cohort_label=cohort_label, script=script)
         self.case_ids = tuple(sorted(normalize_case_id(c) for c in case_ids))
         self._authorised = frozenset(self.case_ids)
+        self._reference = None  # the session's verified per-file table, once pinned (CODE-4 (d))
 
     def require_authorised(self, case_id: str) -> str:
         cid = normalize_case_id(case_id)
         if cid not in self._authorised:
             raise AccessDenied("case not in the set this source was authorised for")
         return cid
+
+    def pin_reference(self, table: dict) -> None:
+        """Check every later read against `table`, the session's per-file table verified against the training subset."""
+        if self._reference is not None:
+            raise ValueError("this source's reference is already pinned")
+        sequences = {*MODALITY_ORDER, "seg"}
+        if not all(isinstance(table.get(cid), dict) and set(table[cid]) == sequences for cid in self.case_ids):
+            raise InputMismatch("the reference lacks some of this source's cases or files")
+        self._reference = {cid: dict(table[cid]) for cid in self.case_ids}
+
+    @property
+    def reference_pinned(self) -> bool:
+        return self._reference is not None
+
+    def check_reference(self, case_id: str, hashes: dict) -> None:
+        """Refuses files whose SHA-256 differs from the pinned reference; without one there is nothing to check."""
+        cid = self.require_authorised(case_id)
+        if self._reference is None:
+            return
+        differ = sum(1 for seq, digest in hashes.items() if self._reference[cid].get(seq) != digest)
+        if differ:
+            raise InputMismatch(f"{differ} file(s) of a case differ from the session's verified input table")
 
     def paths(self, case_id: str) -> dict:
         cid = self.require_authorised(case_id)
@@ -80,6 +111,8 @@ class GuardedCaseSource:
         missing = [s for s in wanted if not paths[s].is_file()]
         if missing:
             raise FileNotFoundError(f"case files missing for {missing}")
+        hashes = {s: _sha256(paths[s]) for s in wanted}
+        self.check_reference(case_id, hashes)  # CODE-4 (d): before the case is parsed or returned
         images = {s: nib.load(paths[s]) for s in wanted}
         affine, shape = images["t1"].affine, images["t1"].shape
         if any(img.shape != shape or not np.allclose(img.affine, affine) for img in images.values()):
@@ -88,7 +121,7 @@ class GuardedCaseSource:
         seg = np.asanyarray(images["seg"].dataobj).astype(np.uint8) if load_seg else None
         return {"case_id": normalize_case_id(case_id), "volumes": volumes, "seg_raw": seg, "affine": affine,
                 "original_shape": tuple(shape), "spacing": tuple(float(z) for z in images["t1"].header.get_zooms()[:3]),
-                "sha256": {s: _sha256(paths[s]) for s in wanted}}
+                "sha256": hashes}
 
 
 def _sha256(path: Path) -> str:
@@ -311,6 +344,7 @@ class PreprocessedCache:
         paths = self.source.paths(case_id)  # refuses an unauthorised ID before anything is read
         cid = self.source.require_authorised(case_id)
         key = {"case_id": cid, "preprocessing": preprocessing_fingerprint(), "inputs": {s: _sha256(p) for s, p in paths.items()}}
+        self.source.check_reference(cid, key["inputs"])  # CODE-4 (d): before the cache or the files are used
         path = self.dir / f"{cid}_{preprocessing_fingerprint()}.npz"
         if path.exists():
             with np.load(path, allow_pickle=False) as z:

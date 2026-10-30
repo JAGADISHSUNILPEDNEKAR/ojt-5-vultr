@@ -151,7 +151,7 @@ def _list_hashes(train_dataset: PatchDataset, val_dataset: PatchDataset | None) 
 
 
 def _check_confirmatory_inputs(config: RunConfig, train_dataset, val_dataset, model_config, hashes: dict) -> None:
-    """A confirmatory run uses the recipe exactly and the drawn case lists exactly."""
+    """A confirmatory run uses the recipe exactly, the drawn case lists exactly, and reads checked against the training subset."""
     problems = []
     if model_config != recipe.MODEL or train_dataset.patch_size != tuple(recipe.PATCH.selected_size):
         problems.append("the model or patch size differs from the recipe")
@@ -161,6 +161,8 @@ def _check_confirmatory_inputs(config: RunConfig, train_dataset, val_dataset, mo
     for part, digest in hashes.items():
         if digest != drawn[part]["sha256"]:
             problems.append(f"the {part} cases differ from the drawn {part} list (docs/research/case_lists.json)")
+    if not train_dataset.source.reference_pinned or (val_dataset is not None and not val_dataset.source.reference_pinned):
+        problems.append("the sources' reads are not checked against the training subset (CODE-4)")
     if problems:
         raise TrainingError("confirmatory inputs refused: " + "; ".join(problems))
 

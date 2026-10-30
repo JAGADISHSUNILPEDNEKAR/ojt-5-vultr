@@ -3,11 +3,15 @@
 IDs are in the BraTS2021_9xxxx range, outside the real 1,251-case pool.
 """
 
+import hashlib
+import json
+
 import numpy as np
 import pytest
 
 from ml.eval import runs
 from ml.eval.caselists import case_list_sha256
+from ml.train.manifest import table_sha256
 
 SYN_LOCKED = [f"BraTS2021_{i:05d}" for i in range(90001, 90006)]
 SYN_TRAIN = [f"BraTS2021_{i:05d}" for i in range(90101, 90104)]
@@ -56,3 +60,25 @@ def syn_locked(monkeypatch):
     monkeypatch.setattr(runs, "LOCKED_TEST_N", len(SYN_LOCKED))
     monkeypatch.setattr(runs, "LOCKED_TEST_SHA256", case_list_sha256(SYN_LOCKED))
     return runs.LockedCaseList.from_ids(SYN_LOCKED)
+
+
+def file_table(root, case_ids) -> dict:
+    """The per-file SHA-256 table of synthetic cases, as `ml.train.manifest.input_hashes` builds it."""
+    return {cid: {seq: hashlib.sha256((root / cid / f"{cid}_{seq}.nii.gz").read_bytes()).hexdigest()
+                  for seq in ("t1", "t1ce", "t2", "flair", "seg")} for cid in case_ids}
+
+
+def write_subset_reference(path, table, **fields):
+    """A synthetic training_subset.json for `table`, in the schema of `ml.eval.subset` (CODE-4 (a))."""
+    doc = {"schema_version": 1, "table_sha256": table_sha256(table), "n_files": sum(len(v) for v in table.values()),
+           "kaggle_dataset": "synthetic-owner/synthetic-subset", "kaggle_version": 1, **fields}
+    path.write_text(json.dumps(doc))
+    return path
+
+
+def write_subset_manifest(path, table, **fields):
+    """A synthetic SUBSET_MANIFEST.json holding `table` with its hash and file count, as BUILD-1 and BUILD-2 record them."""
+    doc = {"schema_version": "2", "table": table, "table_sha256": table_sha256(table), "n_cases": len(table),
+           "n_files": sum(len(v) for v in table.values()), **fields}
+    path.write_text(json.dumps(doc))
+    return path

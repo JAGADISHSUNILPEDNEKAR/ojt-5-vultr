@@ -7,7 +7,8 @@ and manifest carry. Its run manifest (`ml.train.manifest`) must show all of:
 
 - the recipe's weights;
 - finite losses, with validation configured;
-- the drawn case lists, and no request overlapping the locked list;
+- the drawn case lists, input files whose table is the training subset's (`ml.eval.subset`, CODE-4), and no
+  request overlapping the locked list;
 - one GPU throughout;
 - every dependency APPROVED;
 - a clean tree and an intact environment lock.
@@ -16,7 +17,8 @@ Missing or malformed metadata is a refusal, never a pass.
 
 `load_confirmatory_model` is the only way to obtain a model that `ml.eval.evaluate` accepts for a confirmatory
 evaluation. It registers the model with a fingerprint of its weights, and `verified_checkpoint` refuses a model
-whose weights have changed since. Five known non-protocol checkpoint files (four hashes) are also refused by hash.
+whose weights have changed since. Five known non-protocol checkpoint files (four hashes),
+and an unprovenanced earlier version of models/best_model.pth in git history (CODE-4), are also refused by hash.
 None of them is deleted or modified. Like the access guard, this guards against mistakes, not deliberate code
 changes.
 """
@@ -28,6 +30,7 @@ import json
 import weakref
 from pathlib import Path
 
+from ml.eval import subset
 from ml.train import manifest, recipe
 from ml.train.checkpoints import load_checkpoint, read_manifest, sha256_file
 from ml.train.config import PLANNED_SEEDS
@@ -39,6 +42,7 @@ DENYLIST = {
     "d76e9365aea31d72948a13fe09ad021a4ef50d92c679ac871db67045b58f537e": "an unrecorded full-state checkpoint",
     "be9a774516e38525e4cecdd73d82e61b338af907c0ad27a66700edabeb3ed2f5": "an unrecorded full-state checkpoint (three copies)",
     "7fa1d9b5504be1a589b52339f93da46fc518a72cebfa50f53389d302192f7589": "the Kaggle export's weights",
+    "daebd45d19f8a54d2849ebccc1d1a9974476d2d8b9196aede3f461c5cb106fcf": "an unprovenanced earlier models/best_model.pth (git history)",
 }
 _LOADED = weakref.WeakKeyDictionary()  # model -> (checkpoint SHA-256, weights fingerprint when loaded)
 
@@ -119,6 +123,12 @@ def _check(path: Path, run_dir: Path, model_config: recipe.ModelConfig) -> str:
     drawn = _drawn_hashes()
     if m["case_lists"] != drawn:
         refuse("its case lists are not the drawn lists")
+    try:
+        reference = subset.require_reference()
+    except subset.SubsetRefused as exc:
+        refuse(str(exc))
+    if m["inputs_sha256"] != reference.table_sha256:
+        refuse("its input files are not the training subset's (docs/research/training_subset.json)")
     for entry in m["access_log"]:
         if entry["n_overlap_locked"] != 0 or entry["decision"] != "allowed_disjoint":
             refuse("a guard decision of the run overlapped the locked list or was not allowed as disjoint")

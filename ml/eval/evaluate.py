@@ -15,6 +15,12 @@ case IDs.
   checkpoint allowlist (`ml.eval.allowlist`) with its weights unchanged since. Its
   checkpoint SHA-256 is the allowlist's. Only a confirmatory source may carry
   the freeze approval reference the guard needs for hold-out cases.
+- **Training-subset cases** (CODE-4 (e)): with the subset's `SUBSET_MANIFEST.json`,
+  once its table is verified to be the training subset's (`ml.eval.subset`), every
+  read case in it is checked file by file. A drawn training or validation cohort
+  needs it for a confirmatory evaluation, and for any evaluation once the training
+  subset's reference exists. Hold-out files are not in the subset; their content
+  reference is a later act.
 """
 
 from __future__ import annotations
@@ -29,7 +35,7 @@ from pathlib import Path
 import pandas as pd
 
 from ml.augment import degrade
-from ml.eval import METRIC_IMPL_VERSION, allowlist, caselists, lesionwise, metrics, protocol, results
+from ml.eval import METRIC_IMPL_VERSION, allowlist, caselists, lesionwise, metrics, protocol, results, subset
 from ml.eval.inference import CC_MIN_VOXELS, GAUSSIAN_SIGMA_SCALE, predict_case
 from ml.train import recipe
 from ml.train.data import CONFIRMATORY_MODE, GuardedCaseSource, preprocess
@@ -98,13 +104,34 @@ def confirmatory_blockers(spec: EvaluationSpec) -> list[str]:
     return out
 
 
+def _drawn_hashes() -> set:
+    from ml.train.trainer import CASE_LISTS_MANIFEST
+
+    lists = json.loads(CASE_LISTS_MANIFEST.read_text())["lists"]
+    return {lists["training"]["sha256"], lists["validation"]["sha256"]}
+
+
+def _subset_table(source: GuardedCaseSource, spec: EvaluationSpec, subset_manifest) -> dict | None:
+    """SUBSET_MANIFEST.json's verified table, which training-subset reads are checked against (CODE-4 (e))."""
+    if subset_manifest is not None:
+        return subset.read_subset_table(subset_manifest, subset.require_reference())
+    if caselists.case_list_sha256(source.case_ids) in _drawn_hashes() and (
+            spec.purpose == "confirmatory" or subset.load_reference() is not None):
+        raise subset.SubsetRefused("a drawn training or validation cohort is read from the training subset: pass its SUBSET_MANIFEST.json")
+    return None
+
+
 def _input_sha256(file_hashes: dict) -> str:
     return hashlib.sha256(json.dumps(file_hashes, sort_keys=True).encode()).hexdigest()
 
 
 def evaluate(source: GuardedCaseSource, model, spec: EvaluationSpec, *, out_csv, device: str = "cpu",
-             patch_size=recipe.PATCH.selected_size, overlap: float = recipe.PATCH.sliding_window_overlap) -> pd.DataFrame:
-    """Score every authorised case under every condition; write a validated CSV and its manifest."""
+             patch_size=recipe.PATCH.selected_size, overlap: float = recipe.PATCH.sliding_window_overlap,
+             subset_manifest=None) -> pd.DataFrame:
+    """Score every authorised case under every condition; write a validated CSV and its manifest.
+
+    `subset_manifest` is the training subset's SUBSET_MANIFEST.json, for reads of its cases (CODE-4 (e)).
+    """
     if spec.purpose == "confirmatory":
         blockers = confirmatory_blockers(spec)
         if source.mode != CONFIRMATORY_MODE:
@@ -125,10 +152,15 @@ def evaluate(source: GuardedCaseSource, model, spec: EvaluationSpec, *, out_csv,
     else:
         checkpoint = spec.checkpoint_sha256  # development: as declared
     evidence = protocol.EVIDENCE_CONFIRMATORY if spec.purpose == "confirmatory" else protocol.EVIDENCE_DEVELOPMENT
+    subset_table = _subset_table(source, spec, subset_manifest)  # before any case is read
 
     rows = []
     for case_id in source.case_ids:
         raw = source.load(case_id)  # authorised by the guard when the source was built
+        if subset_table is not None and case_id in subset_table:
+            differ = sum(1 for seq, digest in raw["sha256"].items() if subset_table[case_id].get(seq) != digest)
+            if differ:
+                raise EvaluationError(f"{differ} file(s) of a training-subset case differ from SUBSET_MANIFEST.json; nothing written")
         reference = metrics.to_raw_brats(raw["seg_raw"], spec.label_convention)
         source_sha = _input_sha256(raw["sha256"])
         for condition in spec.conditions:

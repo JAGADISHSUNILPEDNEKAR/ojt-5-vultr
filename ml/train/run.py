@@ -9,29 +9,37 @@ Before anything is read or written it refuses unless:
 - `LISTS/training.csv` and `LISTS/validation.csv` hash to the drawn lists in `docs/research/case_lists.json`;
 - `--data-root` holds exactly the case folders of those two lists, and nothing else. It is meant to be a links-only
   root, so no other case, the locked hold-out included, is reachable through it;
+- every case folder is a real folder, or a link into one common folder, and holds exactly its five files: regular
+  files, not links, with one link each (CODE-4);
 - the arm can train now: M2 and M3 wait for degradation augmentation (S10, S7, B4);
 - for a confirmatory run: the git tree is clean, every decision the arm depends on is approved (`RunConfig`), and
   `--epochs` is the approved epoch budget;
-- a resumed run still has the input-file table it started with.
+- a resumed run still has the input-file table it started with;
+- a confirmatory run has the training subset's reference, `docs/research/training_subset.json` (`ml.eval.subset`,
+  CODE-4), and any reference that exists is well-formed.
 
-It then builds guarded sources (the guard sees every ID before any file is opened) and datasets, records the
-session, and trains or resumes with `trainer.train`. It writes `run_manifest.json` (`ml.train.manifest`) at the end of
-every session that changed the run, whatever its outcome; a session killed outright is counted at the next start.
-Messages give counts and hashes, never case IDs.
+It then builds guarded sources (the guard sees every ID before any file is opened) and hashes every input file. With
+the training subset's reference, always present for a confirmatory run, that table must be the subset's, and every
+later read is checked against it (CODE-4). It then builds datasets, records the session, and trains or resumes with
+`trainer.train`. It writes `run_manifest.json` (`ml.train.manifest`) at the end of every session that changed the
+run, whatever its outcome; a session killed outright is counted at the next start. Messages give counts and hashes,
+never case IDs.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
 
-from ml.eval import caselists, protocol
+from ml.eval import caselists, protocol, subset
 from ml.train import manifest, recipe, trainer
 from ml.train.config import ConfirmatoryBlocked, RunConfig
-from ml.train.data import GuardedCaseSource, PatchDataset, PreprocessedCache
+from ml.train.data import MODALITY_ORDER, GuardedCaseSource, PatchDataset, PreprocessedCache
 from ml.train.sampler import SequenceDropout
 
 SCRIPT = "ml.train.run"
@@ -62,8 +70,9 @@ def read_drawn_lists(lists_dir) -> tuple[list[str], list[str]]:
 def check_data_root(data_root, allowed) -> None:
     """The data root holds exactly the allowed case folders and nothing else (counts only, never IDs).
 
-    Every entry must be an allowed case's folder, or a link to a folder of the same name. No other file, folder or
-    link is reachable through it.
+    Every entry must be an allowed case's folder, or a link to a folder of the same name, and every link resolves into
+    one common folder. Each case folder holds exactly its five files: regular files, not links, with one link each
+    (CODE-4 (b)). No other file, folder or link is reachable through it. Nothing is read: names and metadata only.
     """
     root = Path(data_root).expanduser()
     if not root.is_dir():
@@ -83,6 +92,29 @@ def check_data_root(data_root, allowed) -> None:
     missing = allowed - {p.name for p in entries}
     if missing:
         raise RunRefused(f"the data root lacks {len(missing)} of the {len(allowed)} training and validation cases")
+    links = [p for p in entries if p.is_symlink()]
+    if len({p.resolve().parent for p in links}) > 1:
+        raise RunRefused(f"the data root's {len(links)} links resolve into more than one folder; link every case from one common root")
+    malformed = sum(1 for p in entries if not _holds_exactly_its_files(p))
+    if malformed:
+        raise RunRefused(f"{malformed} case folder(s) do not hold exactly their five files (regular files, not links, one link each)")
+
+
+def _holds_exactly_its_files(entry: Path) -> bool:
+    """`<id>_{t1,t1ce,t2,flair,seg}.nii.gz` and nothing else: regular files, not links, one link each, inside the folder."""
+    folder = entry.resolve()
+    expected = {f"{entry.name}_{seq}.nii.gz" for seq in (*MODALITY_ORDER, "seg")}
+    try:
+        names = os.listdir(folder)
+        if set(names) != expected:
+            return False
+        for name in names:
+            st = os.lstat(folder / name)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or (folder / name).resolve().parent != folder:
+                return False
+    except OSError:
+        return False
+    return True
 
 
 def _approved_epoch_budget():
@@ -139,7 +171,9 @@ def main(argv=None, *, locked=None) -> int:
             check_epoch_budget(args.epochs)
         if (Path(args.run_dir) / "run_record.json").exists() and not (Path(args.run_dir) / manifest.INPUTS_NAME).exists():
             raise RunRefused("the run exists but its input-file table is missing, so a resume can't be checked against it")
-    except (RunRefused, ConfirmatoryBlocked, ValueError) as exc:
+        # CODE-4: hash-only, written from the build's provenance record; a confirmatory run needs it
+        reference = subset.require_reference() if args.purpose == "confirmatory" else subset.load_reference()
+    except (RunRefused, ConfirmatoryBlocked, subset.SubsetRefused, ValueError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
 
@@ -153,6 +187,14 @@ def main(argv=None, *, locked=None) -> int:
     val_src = GuardedCaseSource(args.data_root, val_ids, mode="validation", purpose=purpose, log_path=log, locked=locked, script=SCRIPT)
 
     table = manifest.input_hashes([train_src, val_src])
+    if reference is not None:  # always for a confirmatory run; for a development run, once the reference exists
+        try:
+            subset.check_table(table, reference)
+        except subset.SubsetRefused as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 2
+        for src in (train_src, val_src):
+            src.pin_reference(table)  # every later read is checked against it (CODE-4 (d))
     inputs_path = run_dir / manifest.INPUTS_NAME
     if inputs_path.exists() and json.loads(inputs_path.read_text()) != table:
         print("refused: the input files differ from the ones this run started with", file=sys.stderr)

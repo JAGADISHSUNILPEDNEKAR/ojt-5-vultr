@@ -32,21 +32,24 @@ def test_open_parameters_block_rather_than_default():
 
 def test_approvals_match_the_recorded_human_decision_and_nothing_is_frozen():
     # Replaces the pre-2026-10-17 "nothing is approved" test: approvals now come
-    # only from APPROVED_DECISIONS (decision of 2026-10-17), and nothing is frozen.
+    # only from APPROVED_DECISIONS (decisions of 2026-10-17 and 2026-10-30), and nothing is frozen.
     approved_keys = {k for keys in p.APPROVED_DECISIONS.values() for k in keys}
+    assert set(p.APPROVAL_RECORDS) == set(p.APPROVED_DECISIONS)  # one approver and date per decision (AR-01-A)
     assert {x.key for x in p.PARAMS if x.status == p.STATUS_APPROVED} == approved_keys
     assert not any(x.status == p.STATUS_FROZEN for x in p.PARAMS) and not p.protocol_is_frozen()
     for x in p.PARAMS:
         if x.status == p.STATUS_APPROVED:
-            assert (x.approved_by, x.approved_on) == ("Jagadish Sunil Pednekar", "2026-10-17") and x.decision
+            assert x.decision and (x.approved_by, x.approved_on) == p.APPROVAL_RECORDS[x.decision]
         else:
             assert not (x.approved_by or x.approved_on or x.decision), f"{x.key} carries an approval record but is not approved"
     assert {x.review_status for x in p.PARAMS} <= {"APPROVED", "PROPOSED", "UNRESOLVED"}
     # decisions the reviewer explicitly kept provisional or unresolved
     for key in ("degradation_aug_probability", "entropy_band_voxels", "entropy_signal", "tta_passes", "tta_transforms",
-                "ghosting_intensity", "noise_model", "artifact_retention", "case_list_retention", "external_cohort",
-                "test_access_control", "freeze_tag", "worker_seeding", "training_seeds"):
+                "ghosting_intensity", "noise_model", "case_list_retention", "external_cohort",
+                "test_access_control", "freeze_tag"):
         assert p.review_status(key) == "PROPOSED", key
+    for decision, key in (('REG-2', 'training_seeds'), ('REG-3', 'worker_seeding'), ('REG-5a', 'run_invalidation_criteria'), ('REG-5b', 'retry_policy'), ('REG-5c', 'compute_logging'), ('REG-5d', 'artifact_retention'), ('REG-6', 'training_recipe')):  # G1-TRAIN version 2
+        assert (p.PARAMS_BY_KEY[key].decision, p.PARAMS_BY_KEY[key].approved_by, p.PARAMS_BY_KEY[key].approved_on) == (decision, "Jagadish Sunil Pednekar", "2026-10-30")
     assert p.PARAMS_BY_KEY["locked_test_list"].decision == "B1a"  # hold-out lock, approved 2026-10-17, explicitly
     assert p.PARAMS_BY_KEY["lesion_wise_hd95_distance"].decision == "S8a"  # approved 2026-10-17, explicitly
     for key in ("epoch_budget", "split_csv_commit", "external_case_count", "m3_swap_contrast_absent_aug_probability"):

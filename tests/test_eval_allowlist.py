@@ -6,20 +6,22 @@ import shutil
 import pytest
 import torch
 
-from ml.eval import allowlist
+from ml.eval import allowlist, subset
 from ml.eval import evaluate as ev
 from ml.train.config import ARMS, RunConfig
 from ml.train.data import GuardedCaseSource
 from ml.train.model import UNet3D
 from ml.train.runtime import config_sha256
 from tests._fake_runs import HASHES, TINY, fake_run
-from tests._synthetic import SYN_VAL, synthetic_root, syn_locked  # noqa: F401
+from tests._synthetic import SYN_TRAIN, SYN_VAL, file_table, synthetic_root, syn_locked, write_subset_reference  # noqa: F401
 
 
 @pytest.fixture
-def drawn(monkeypatch):
-    """The synthetic lists play the drawn lists."""
+def drawn(monkeypatch, synthetic_root, tmp_path):
+    """The synthetic lists play the drawn lists, and the synthetic cases the training subset (CODE-4)."""
     monkeypatch.setattr(allowlist, "_drawn_hashes", lambda: HASHES)
+    reference = write_subset_reference(tmp_path / "training_subset.json", file_table(synthetic_root, SYN_TRAIN + SYN_VAL))
+    monkeypatch.setattr(subset, "TRAINING_SUBSET_PATH", reference)
 
 
 def _refused(path, run_dir, match):
@@ -70,7 +72,8 @@ def test_an_invalidation_hidden_by_an_edited_status_is_refused(synthetic_root, s
 
 def test_a_denylisted_checkpoint_is_refused_by_hash(synthetic_root, syn_locked, drawn, tmp_path, monkeypatch):
     assert {"bba425f88b6312df2a003fc9b620f4efa016cd923b273ae7fcb2fba32b4f9fbf", "d76e9365aea31d72948a13fe09ad021a4ef50d92c679ac871db67045b58f537e",
-            "be9a774516e38525e4cecdd73d82e61b338af907c0ad27a66700edabeb3ed2f5", "7fa1d9b5504be1a589b52339f93da46fc518a72cebfa50f53389d302192f7589"} == set(allowlist.DENYLIST)
+            "be9a774516e38525e4cecdd73d82e61b338af907c0ad27a66700edabeb3ed2f5", "7fa1d9b5504be1a589b52339f93da46fc518a72cebfa50f53389d302192f7589",
+            "daebd45d19f8a54d2849ebccc1d1a9974476d2d8b9196aede3f461c5cb106fcf"} == set(allowlist.DENYLIST)  # the last: CODE-4 (c)
     run_dir, final = fake_run(tmp_path / "run", synthetic_root, syn_locked)
     monkeypatch.setitem(allowlist.DENYLIST, allowlist.sha256_file(final), "a test entry")
     _refused(final, run_dir, "never confirmatory")

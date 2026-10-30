@@ -29,23 +29,25 @@ Legend: **exists** = in `ml/` and unit-tested · **partial** = a building block 
 | 15 | Explicit run status | exists | `RunRecord` with PLANNED / RUNNING / COMPLETED / FAILED / INVALIDATED and an enforced transition table | Scripts persist the record on every transition. The invalidation criteria are in `prereg_v1.md` §12. | `tests/test_caselists_and_runs.py` |
 | 16 | Environment lock | exists (written per training run and per evaluation, 2026-10-17) | — | — | file present |
 
-## Order of work before the first confirmatory GPU run
+## Order of work to the first confirmatory evaluation
 
 1. **Decide the confirmatory cohort.** Done: S13 approved on 2026-10-17 (`prereg_v1.md` §4.4; `confirmatory_cohort_proposal.md`).
 2. **Review and sign `prereg_v1.md` §16.**
    - Approved on 2026-10-17: S1, S2, S4, S5, S6, S8 (definition level), S9, S12, S13 and D1.
    - Approved later on 2026-10-17: S8a (per-lesion HD95 distance).
+   - Approved on 2026-10-30, each as its own owner act: REG-2 and REG-3 (B5), REG-5a to 5c (part of B6), REG-5d (`artifact_retention`, part of D3b) and REG-6 (`training_recipe`).
    - Still open: S3 and S7 (they need evidence); S10 (graded probability provisional, M3 swap / contrast-absent probability UNRESOLVED); S11 (provisional); D2; D3a; D3b; B1–B6.
 3. **Draw and hash the splits.** Done 2026-10-17, IDs only, on explicit authorisation: hold-out e0954279…, validation b632d799…, training 6304a443… (`docs/research/case_lists.json`). The lock was switched and the register regenerated in the same step, before any case data was read. The grid subset waits until after freezing.
    - Under the proposal: the new 250 hold-out from the 994 eligible legacy-training cases, the 151 validation cases from the legacy 250, and the 850 training cases from the rest.
    - Then set `locked_test_list` and `runs.LOCKED_TEST_N` / `LOCKED_TEST_SHA256` to the new hold-out and regenerate the register.
 4. Items 7, 3, 4, 5 and 6: training code with timing, seeding, resume history and provenance, with every data-reading entry point calling `check_case_access` (item 13). All CPU-testable.
 5. A **timing pilot** on training and validation data only (no test access) to measure epoch time and single-pass inference time. It sets the epoch budget (RRD CP-02) and decides whether 8 TTA passes are affordable. It is not a confirmatory run, and its checkpoints are discarded.
-6. **Freeze.**
+6. **First confirmatory GPU run** (order under R0-F option F1, 2026-10-30): an arm's confirmatory training starts once its own dependencies are approved and its other prerequisites are met (`RunConfig.require_confirmatory_ready`). M0, seed 0, first: trained on the 850 and monitored on the 151. It never touches the test set. A decision taken after training that uses validation results is recorded as validation-informed.
+7. Items 8, 9, 10 and 11 can be written while M0 trains.
+8. **Freeze**, after training and before any hold-out evaluation (`ml.eval.evaluate` refuses a confirmatory evaluation until the protocol is frozen).
    1. Statuses become `approved`, then `frozen`.
    2. `python -m ml.eval.runs --print-freeze-manifest > docs/research/protocol_freeze.json`.
    3. A human commits it with the regenerated prereg document and creates the **annotated** tag: `git tag -a prereg-frozen-v1 -m "..."`.
    4. `python -m ml.eval.runs --check-freeze` must print "freeze verified".
    5. The access log starts.
-7. **First confirmatory GPU run:** M0, seed 0, trained on the 850 and monitored on the 151. It never touches the test set.
-8. Items 8, 9, 10 and 11 can be written while M0 trains. Test-set evaluation of all arms happens in one logged pass after training (`prereg_v1.md` §11).
+9. Test-set evaluation of all arms happens in one logged pass after the freeze (`prereg_v1.md` §11).

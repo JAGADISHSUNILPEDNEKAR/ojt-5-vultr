@@ -159,6 +159,7 @@ _PROPOSALS: tuple[ProtocolParam, ...] = (
     ProtocolParam("retry_policy", "a failed run may be repeated once with the same seed and config under a new run_id that cites the failed one; both are reported", STATUS_PROPOSED_HERE, "docs silent"),
     ProtocolParam("compute_logging", "per-epoch wall-clock, GPU model, peak memory; per-case inference time; TTA and ensemble cost", STATUS_PROPOSED_DOCS, "RRD CP-01, CP-05, EV-11"),
     ProtocolParam("artifact_retention", "keep every reported and final checkpoint, configs, logs, per-case CSVs and detector outputs outside git with a SHA-256 manifest until publication plus review", STATUS_PROPOSED_HERE, "RRD RP-05, RP-12"),
+    ProtocolParam("training_recipe", 'the legacy recipe as ported in ml/train/recipe.py and ml/train/loss.py at commit 36eee62: recipe.as_dict() as canonical JSON (json.dumps(sort_keys=True, default=str)) with SHA-256 d5afd0b2b16944fe744ef477099cce6ebc1edd1484779f49eba4c4a67fae5a6b, transcribed from the Kaggle export config.json with SHA-256 00bb8dcd491a8588e21bde671a9b3518870ae04078f73f9b78e989d1422f88c3; architecture compatibility fingerprint af663316e8bd; 18,774,756 parameters; loss = unweighted cross-entropy + mean foreground soft-Dice (eps 1e-6); identical for every arm (RRD MR-10); excluding the epoch count (epoch_budget) and early stopping (replaced by S6)', STATUS_PROPOSED_HERE, 'legacy config.json; draft §III-A; RRD MR-10', "REG-6; enforced in the training gate by CODE-2 version 3"),
     ProtocolParam("qualitative_example_rule", "predefined percentiles (best / median / worst), fixed before viewing results", STATUS_PROPOSED_DOCS, "RRD DL-04", "exact percentiles not chosen"),
 )
 
@@ -166,8 +167,6 @@ _PROPOSALS: tuple[ProtocolParam, ...] = (
 # Recorded from the explicit decision of 2026-10-17. Only these keys are
 # approved; every other parameter keeps its proposal status above. Nothing is
 # frozen. Changing this table is an amendment and must be logged.
-APPROVER = "Jagadish Sunil Pednekar"
-APPROVAL_DATE = "2026-10-17"
 APPROVED_DECISIONS: dict[str, tuple[str, ...]] = {
     "S13": ("confirmatory_test_cohort", "exposure_rule", "exposure_excluded_cases", "holdout_eligibility", "holdout_algorithm",
             "locked_test_set", "legacy_250_role", "validation_split", "grid_subset", "legacy_split_algorithm"),
@@ -183,6 +182,35 @@ APPROVED_DECISIONS: dict[str, tuple[str, ...]] = {
     "S9": ("non_inferiority_estimator", "non_inferiority_margin_points"),
     "S12": ("hd95_ref_empty_pred_nonempty_mm", "hd95_both_empty_mm", "hd95_pred_empty_ref_nonempty_mm", "hd95_nonempty_pairs", "hd95_distance_definition"),
     "D1": ("holdout_seed", "validation_split_seed", "grid_subset_seed"),
+    "REG-2": ("training_seeds",),
+    "REG-3": ("worker_seeding",),
+    "REG-5a": ("run_invalidation_criteria",),
+    "REG-5b": ("retry_policy",),
+    "REG-5c": ("compute_logging",),
+    "REG-5d": ("artifact_retention",),
+    "REG-6": ("training_recipe",),
+}
+
+APPROVAL_RECORDS: dict[str, tuple[str, str]] = {  # decision ID -> (approver, date): one record per decision (AR-01-A)
+    "S13": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "S1": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "S2": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "S4": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "S5": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "S6": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "S8": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "S8a": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "B1a": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "S9": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "S12": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "D1": ("Jagadish Sunil Pednekar", "2026-10-17"),
+    "REG-2": ("Jagadish Sunil Pednekar", "2026-10-30"),
+    "REG-3": ("Jagadish Sunil Pednekar", "2026-10-30"),
+    "REG-5a": ("Jagadish Sunil Pednekar", "2026-10-30"),
+    "REG-5b": ("Jagadish Sunil Pednekar", "2026-10-30"),
+    "REG-5c": ("Jagadish Sunil Pednekar", "2026-10-30"),
+    "REG-5d": ("Jagadish Sunil Pednekar", "2026-10-30"),
+    "REG-6": ("Jagadish Sunil Pednekar", "2026-10-30"),
 }
 
 
@@ -192,12 +220,14 @@ def _apply_approvals(proposals: tuple[ProtocolParam, ...]) -> tuple[ProtocolPara
     unknown = sorted(set(decision_of) - known)
     if unknown:
         raise ValueError(f"approvals name unknown parameters: {unknown}")
+    if set(APPROVAL_RECORDS) != set(APPROVED_DECISIONS):
+        raise ValueError("every approved decision needs exactly one approval record")
     out = []
     for p in proposals:
         if p.key in decision_of:
             if p.value is None:
                 raise ValueError(f"cannot approve {p.key!r}: it has no value")
-            p = replace(p, status=STATUS_APPROVED, decision=decision_of[p.key], approved_by=APPROVER, approved_on=APPROVAL_DATE)
+            p = replace(p, status=STATUS_APPROVED, decision=decision_of[p.key], approved_by=APPROVAL_RECORDS[decision_of[p.key]][0], approved_on=APPROVAL_RECORDS[decision_of[p.key]][1])
         out.append(p)
     return tuple(out)
 
