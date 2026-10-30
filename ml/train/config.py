@@ -9,6 +9,8 @@ are unresolved. Nothing open is defaulted.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import asdict, dataclass, field
 
 from ml.eval import protocol
@@ -20,8 +22,9 @@ ARMS = ("M0", "M1", "M2", "M3")
 PURPOSES = ("development", "confirmatory")
 PLANNED_SEEDS = {"M0": (0, 1, 2), "M1": (0,), "M2": (0,), "M3": (0, 1, 2)}  # `training_seeds` (B5, PROPOSED)
 
+_POLICIES = ("training_recipe", "run_invalidation_criteria", "retry_policy", "compute_logging", "artifact_retention")  # REG-6, REG-5a to 5d (CODE-2 v3)
 _COMMON = ("checkpoint_selection", "epoch_budget", "training_seeds", "worker_seeding", "validation_split",
-           "holdout_algorithm", "locked_test_list", "test_access_control")
+           "holdout_algorithm", "locked_test_list", "test_access_control") + _POLICIES
 _DROPOUT = ("sequence_dropout_p", "sequence_dropout_unit")
 _DEGRADATION = ("degradation_aug_probability", "degradation_order", "degradation_seed", "noise_model", "noise_sigma_x_brain_sd",
                 "blur_slice_downsample_factor", "blur_axis", "blur_method", "bias_field_peak_swing", "bias_field_swing_definition",
@@ -33,6 +36,36 @@ ARM_DEPENDENCIES = {
     "M2": _COMMON + _DEGRADATION,
     "M3": _COMMON + _DROPOUT + _DEGRADATION + _M3_ONLY,
 }
+
+
+def recipe_sha256() -> str:
+    """REG-6's identity of the training recipe: recipe.as_dict() as canonical JSON, hashed."""
+    return hashlib.sha256(json.dumps(recipe.as_dict(), sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def _is_approved(p) -> bool:
+    return p is not None and p.status in protocol.REVIEW_LABELS and p.review_status == "APPROVED"
+
+
+def _approved_value_blockers(config) -> list[str]:
+    """Checks on approved values (CODE-2 v3): the epoch budget, the training seeds and the recipe."""
+    out = []
+    budget = protocol.PARAMS_BY_KEY.get("epoch_budget")
+    if _is_approved(budget) and budget.value is not None:
+        if isinstance(budget.value, bool) or not isinstance(budget.value, int) or budget.value < 1:
+            out.append("epoch_budget is approved but is not a positive whole number")
+        elif config.epochs is not None and config.epochs != budget.value:
+            out.append(f"epochs {config.epochs} is not the approved epoch budget ({budget.value})")
+    seeds = protocol.PARAMS_BY_KEY.get("training_seeds")
+    if _is_approved(seeds) and seeds.value is not None:
+        if not isinstance(seeds.value, (tuple, list)) or not all(isinstance(s, int) and not isinstance(s, bool) for s in seeds.value):
+            out.append("training_seeds is approved but is not a list of whole numbers")
+        elif config.seed not in seeds.value:
+            out.append(f"seed {config.seed} is not in the approved training_seeds {tuple(seeds.value)}")
+    approved_recipe = protocol.PARAMS_BY_KEY.get("training_recipe")
+    if _is_approved(approved_recipe) and approved_recipe.value is not None and recipe_sha256() not in str(approved_recipe.value):
+        out.append("the code's training recipe is not the approved training_recipe (REG-6)")
+    return out
 
 
 class ConfirmatoryBlocked(RuntimeError):
@@ -62,7 +95,18 @@ class RunConfig:
 
     def blockers(self) -> list[str]:
         """Everything that stops this configuration from being confirmatory, in words."""
-        out = [f"{k} is {protocol.review_status(k)}" for k in self.dependencies() if protocol.review_status(k) != "APPROVED"]
+        out = []
+        for k in self.dependencies():
+            p = protocol.PARAMS_BY_KEY.get(k)
+            if p is None:
+                out.append(f"{k} is not in the register")
+            elif p.status not in protocol.REVIEW_LABELS:
+                out.append(f"{k} has an invalid status {p.status!r}")
+            elif p.review_status != "APPROVED":
+                out.append(f"{k} is {p.review_status}")
+            elif p.value is None:
+                out.append(f"{k} is approved without a value")
+        out += _approved_value_blockers(self)
         if self.epochs is None:
             out.append("epochs not set (epoch_budget, D2)")
         if self.seed not in PLANNED_SEEDS[self.arm]:
