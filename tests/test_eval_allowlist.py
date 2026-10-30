@@ -112,8 +112,9 @@ def test_a_run_shorter_than_the_approved_budget_is_refused(synthetic_root, syn_l
 
 def test_an_edited_config_is_refused(synthetic_root, syn_locked, drawn, tmp_path):
     run_dir, final = fake_run(tmp_path / "run", synthetic_root, syn_locked, approve=False)
-    # marking the open decisions APPROVED by hand breaks the config's hash
-    _edit_json(run_dir / "config.json", lambda d: [v.update(status="APPROVED") for v in d["config"]["protocol"]["dependencies"].values()])
+    # editing the decisions' statuses by hand breaks the config's hash (since REG-4 none of M0's is open, so each is flipped)
+    _edit_json(run_dir / "config.json", lambda d: [v.update(status="PROPOSED" if v.get("status") == "APPROVED" else "APPROVED")
+                                                   for v in d["config"]["protocol"]["dependencies"].values()])
     _refused(final, run_dir, "does not re-hash")
 
 

@@ -46,9 +46,9 @@ def test_approvals_match_the_recorded_human_decision_and_nothing_is_frozen():
     # decisions the reviewer explicitly kept provisional or unresolved
     for key in ("degradation_aug_probability", "entropy_band_voxels", "entropy_signal", "tta_passes", "tta_transforms",
                 "ghosting_intensity", "noise_model", "case_list_retention", "external_cohort",
-                "test_access_control", "freeze_tag"):
+                "freeze_tag"):
         assert p.review_status(key) == "PROPOSED", key
-    for decision, key in (('REG-1', 'epoch_budget'), ('REG-2', 'training_seeds'), ('REG-3', 'worker_seeding'), ('REG-5a', 'run_invalidation_criteria'), ('REG-5b', 'retry_policy'), ('REG-5c', 'compute_logging'), ('REG-5d', 'artifact_retention'), ('REG-6', 'training_recipe')):  # G1-TRAIN version 2
+    for decision, key in (('REG-1', 'epoch_budget'), ('REG-2', 'training_seeds'), ('REG-4', 'test_access_control'), ('REG-3', 'worker_seeding'), ('REG-5a', 'run_invalidation_criteria'), ('REG-5b', 'retry_policy'), ('REG-5c', 'compute_logging'), ('REG-5d', 'artifact_retention'), ('REG-6', 'training_recipe')):  # G1-TRAIN version 2
         assert (p.PARAMS_BY_KEY[key].decision, p.PARAMS_BY_KEY[key].approved_by, p.PARAMS_BY_KEY[key].approved_on) == (decision, "Jagadish Sunil Pednekar", "2026-10-30")
     assert p.PARAMS_BY_KEY["locked_test_list"].decision == "B1a"  # hold-out lock, approved 2026-10-17, explicitly
     assert p.PARAMS_BY_KEY["lesion_wise_hd95_distance"].decision == "S8a"  # approved 2026-10-17, explicitly
