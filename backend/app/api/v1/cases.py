@@ -1,3 +1,6 @@
+import logging
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 
@@ -7,6 +10,7 @@ from app.api.deps import (
     get_key_image_store,
     get_measurement_store,
     get_result_service,
+    get_slice_capture_store,
     get_subject_service,
 )
 from app.auth.dependencies import get_current_user
@@ -14,11 +18,14 @@ from app.auth.models import User
 from app.auth.security import create_upload_token
 from app.core.config import Settings, get_settings
 from app.schemas.cases import CaseCreateResponse, CaseListResponse, CaseResponse
+from app.core.constants import ErrorCode
+from app.core.errors import AppError
 from app.schemas.subjects import (
     CaseTimepointUpdate,
     RanoAssessmentInput,
     RanoAssessmentRecordResponse,
 )
+from app.schemas.tumor_board import TumorBoardPacketRequest, TumorBoardPreview
 from app.schemas.key_images import (
     KeyImageInput,
     KeyImageListResponse,
@@ -31,12 +38,59 @@ from app.schemas.measurements import (
 )
 from app.services.activity import ActivityService
 from app.services.case_service import CaseService
+from app.services.deidentify import PROFILE_ID
+from app.services.result_service import ResultService
+from app.services.slice_capture_store import SliceCaptureStore
+from app.services.tumor_board_pdf import packet_filename, tumor_board_pdf
+from app.services.tumor_board_service import TumorBoardService
 from app.services.key_image_store import KeyImageStore
 from app.services.measurement_store import MeasurementStore
 from app.services.subject_service import SubjectService
 from app.services.result_service import ResultService
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/cases", tags=["cases"], dependencies=[Depends(get_current_user)])
+
+# Query keys that would select or disable de-identification. They are refused
+# on both the preview and the PDF so a client cannot turn the profile off.
+_DEIDENTIFY_QUERY_KEYS = frozenset(
+    {
+        "deidentify",
+        "deidentified",
+        "anonymize",
+        "anonymise",
+        "anonymous",
+        "profile",
+        "deidentification",
+        "deidentification_profile",
+    }
+)
+
+
+def _reject_deidentification_override(request: Request) -> None:
+    present = {key.lower() for key in request.query_params}
+    if present & _DEIDENTIFY_QUERY_KEYS:
+        raise AppError(
+            ErrorCode.PACKET_DEIDENTIFICATION_LOCKED,
+            "De-identification is applied to every tumor board packet and cannot "
+            "be turned off or replaced.",
+            status_code=422,
+        )
+
+
+def _tumor_board_service(
+    session_subjects: SubjectService,
+    results: ResultService,
+    captures: SliceCaptureStore,
+) -> TumorBoardService:
+    return TumorBoardService(
+        session_subjects.session,
+        owner_id=session_subjects.owner_id,
+        subjects=session_subjects,
+        results=results,
+        captures=captures,
+    )
 
 
 @router.post("", response_model=CaseCreateResponse, status_code=201)
@@ -158,6 +212,93 @@ def get_rano_assessment(
     case = service.get_case(case_id)
     record = case.rano_assessment
     return subjects.rano_record_response(record) if record is not None else None
+
+
+@router.get("/{case_id}/tumor-board-packet", response_model=TumorBoardPreview)
+def preview_tumor_board_packet(
+    case_id: str,
+    request: Request,
+    service: CaseService = Depends(get_case_service),
+    subjects: SubjectService = Depends(get_subject_service),
+    results: ResultService = Depends(get_result_service),
+    captures: SliceCaptureStore = Depends(get_slice_capture_store),
+) -> TumorBoardPreview:
+    """What a tumor board packet for this case would contain.
+
+    De-identification is already applied to the preview. The response does not
+    include a subject label, an account name, an email, a filename or a path.
+    """
+    _reject_deidentification_override(request)
+    case = service.get_case(case_id)
+    board = _tumor_board_service(subjects, results, captures)
+    packet = board.build(
+        case,
+        capture_ids=None,
+        generated_at=datetime.now(timezone.utc),
+    )
+    return board.preview(packet)
+
+
+@router.post("/{case_id}/tumor-board-packet.pdf")
+def export_tumor_board_packet(
+    case_id: str,
+    request: Request,
+    body: TumorBoardPacketRequest,
+    service: CaseService = Depends(get_case_service),
+    subjects: SubjectService = Depends(get_subject_service),
+    results: ResultService = Depends(get_result_service),
+    captures: SliceCaptureStore = Depends(get_slice_capture_store),
+    activity: ActivityService = Depends(get_activity_service),
+) -> Response:
+    """Assemble a tumor board packet and return it as a PDF.
+
+    The case is resolved for the signed-in account. Captures, measurements,
+    criteria and clinical records are read from stored rows. Provenance is
+    taken from those rows, not from the request. De-identification profile
+    packet-v1 is applied and cannot be turned off. Source records are not modified.
+    """
+    _reject_deidentification_override(request)
+    case = service.get_case(case_id)
+    board = _tumor_board_service(subjects, results, captures)
+    generated_at = datetime.now(timezone.utc)
+    try:
+        packet = board.build(
+            case,
+            capture_ids=body.capture_ids,
+            generated_at=generated_at,
+        )
+        pdf_bytes = tumor_board_pdf(packet)
+    except AppError:
+        raise
+    except Exception:
+        logger.exception("tumor_board_pdf_failed", extra={"case_id": case_id})
+        raise AppError(
+            ErrorCode.PACKET_PDF_FAILED,
+            "The tumor board packet could not be assembled.",
+            status_code=500,
+            case_id=case_id,
+        ) from None
+    result_ids = ",".join(item.result_id for item in packet.provenance)
+    activity.record(
+        "export.tumor_board_packet",
+        entity_type="case",
+        entity_id=case_id,
+        changed_fields=["deidentification_profile"],
+        detail=(
+            f"profile {PROFILE_ID}; {len(packet.captures)} capture(s); results {result_ids}"
+        )[:256],
+    )
+    filename = packet_filename(case_id)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "X-Deidentification-Profile": PROFILE_ID,
+            "X-Case-Id": case_id,
+        },
+    )
 
 
 @router.delete("/{case_id}", status_code=204)
