@@ -1,3 +1,5 @@
+import logging
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Query, UploadFile
@@ -12,13 +14,22 @@ from app.api.deps import (
 from app.auth.dependencies import get_current_user
 from app.core.constants import ErrorCode
 from app.core.errors import AppError
-from app.schemas.results import ResultResponse
+from app.db.models import ResultRecord, SliceCaptureRecord
+from app.schemas.results import ProvenanceInfo, ReportPdfRequest, ReportResponse, ResultResponse
 from app.schemas.slice_captures import SliceCaptureView
-from app.services.export_service import FILENAME_TEMPLATE, measurements_csv
+from app.services.export_service import (
+    FILENAME_TEMPLATE,
+    ReportCapture,
+    measurements_csv,
+    report_pdf,
+    report_pdf_filename,
+)
 from app.services.activity import ActivityService
 from app.services.correction_service import CorrectionService
 from app.services.result_service import ResultService
-from app.services.slice_capture_store import MAX_CAPTURE_BYTES, SliceCaptureStore
+from app.services.slice_capture_store import MAX_CAPTURE_BYTES, SliceCaptureStore, read_png_facts
+
+logger = logging.getLogger(__name__)
 
 
 class SliceCaptureSubmission(SliceCaptureView):
@@ -62,17 +73,14 @@ def get_measurements(
     return response.measurements.model_dump(mode="json")
 
 
-@router.get("/{result_id}/report", response_model=dict)
-def get_report(
-    result_id: str,
-    service: ResultService = Depends(get_result_service),
-) -> dict:
-    """Get the structured report data for a completed inference job."""
-    result = service.get_result(result_id)
+def _report_for(service: ResultService, result: ResultRecord) -> ReportResponse:
+    """The report payload, shared by the JSON report and the PDF.
+
+    Same fields the report page already reads. Nothing is added and nothing
+    is recomputed on the way into the document.
+    """
     response = service.to_response(result)
-    
-    from app.schemas.results import ReportResponse
-    report = ReportResponse(
+    return ReportResponse(
         result_id=response.result_id,
         case_id=response.case_id,
         job_id=response.job_id,
@@ -86,7 +94,161 @@ def get_report(
         provenance=response.provenance,
         created_at=response.created_at,
     )
-    return report.model_dump(mode="json")
+
+
+@router.get("/{result_id}/report", response_model=dict)
+def get_report(
+    result_id: str,
+    service: ResultService = Depends(get_result_service),
+) -> dict:
+    """Get the structured report data for a completed inference job."""
+    result = service.get_result(result_id)
+    return _report_for(service, result).model_dump(mode="json")
+
+
+@router.post("/{result_id}/report.pdf")
+def export_report_pdf(
+    result_id: str,
+    body: ReportPdfRequest,
+    service: ResultService = Depends(get_result_service),
+    captures: SliceCaptureStore = Depends(get_slice_capture_store),
+    activity: ActivityService = Depends(get_activity_service),
+) -> Response:
+    """Assemble a PDF of this result and return it.
+
+    The browser rendered the slices. This route checks that every capture
+    belongs to this result and to the caller, re-reads the stored PNG, and
+    asks the composer to place those bytes next to the result's own numbers.
+    Provenance, the model version and the checkpoint come from the result,
+    not from the request body.
+    """
+    result = service.get_result(result_id)
+    response = service.to_response(result)
+    if response.provenance is None or response.created_at is None:
+        raise AppError(
+            ErrorCode.REPORT_PROVENANCE_UNAVAILABLE,
+            "This result has no provenance record, so a report is not assembled "
+            "with a verdict or a timestamp filled in.",
+            status_code=409,
+            case_id=result.case_id,
+        )
+    report = _report_for(service, result)
+    attached = [
+        _capture_for_report(result, capture_id, response.provenance, captures)
+        for capture_id in body.capture_ids
+    ]
+    generated_at = datetime.now(timezone.utc)
+    try:
+        pdf_bytes = report_pdf(report, attached, generated_at=generated_at)
+    except AppError:
+        raise
+    except Exception:
+        # The client sees a fixed sentence. The traceback stays in the log.
+        logger.exception("report_pdf_failed", extra={"result_id": result_id})
+        raise AppError(
+            ErrorCode.REPORT_PDF_FAILED,
+            "The report PDF could not be assembled.",
+            status_code=500,
+            case_id=result.case_id,
+        ) from None
+    activity.record(
+        "export.report_pdf",
+        entity_type="result",
+        entity_id=result_id,
+        detail=(
+            f"case {report.case_id}; {len(attached)} capture(s); "
+            f"{report.provenance.status}"
+        ),
+    )
+    filename = report_pdf_filename(result_id)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "X-Result-Id": result_id,
+            "X-Provenance-Verdict": report.provenance.status,
+        },
+    )
+
+
+def _capture_for_report(
+    result: ResultRecord,
+    capture_id: str,
+    provenance: ProvenanceInfo,
+    captures: SliceCaptureStore,
+) -> ReportCapture:
+    """Load one capture for this result, or refuse it.
+
+    `get` is owner-scoped and result-scoped: another account's capture and a
+    capture from a different result are both 404. The bytes are checked
+    against the hash taken when they were stored, then against the PNG
+    header, before they are eligible for a page.
+    """
+    record = captures.get(result, capture_id)
+    _assert_capture_current(record, provenance, case_id=result.case_id)
+    png = captures.file_for(record).read_bytes()
+    if len(png) > MAX_CAPTURE_BYTES:
+        raise AppError(
+            ErrorCode.CAPTURE_TOO_LARGE,
+            f"A capture may not exceed {MAX_CAPTURE_BYTES // (1024 * 1024)} MB.",
+            status_code=413,
+            case_id=result.case_id,
+        )
+    read_png_facts(png)
+    view = captures.to_response(record)
+    return ReportCapture(
+        modality=view.modality,
+        plane=view.plane,
+        slice_index=view.slice_index,
+        window_p_low=view.window_p_low,
+        window_p_high=view.window_p_high,
+        brightness=view.brightness,
+        contrast=view.contrast,
+        overlay_visible=view.overlay_visible,
+        overlay_opacity=view.overlay_opacity,
+        view_mode=view.view_mode,
+        regions_visible=tuple(view.regions_visible),
+        caption=view.caption,
+        provenance_verdict=view.provenance_verdict,
+        model_version=view.model_version,
+        checkpoint_id=view.checkpoint_id,
+        png=png,
+    )
+
+
+def _assert_capture_current(
+    record: SliceCaptureRecord,
+    provenance: ProvenanceInfo,
+    *,
+    case_id: str,
+) -> None:
+    """The image's stamp must still be this result's provenance.
+
+    A client cannot supply a different verdict to paper over a stale capture.
+    """
+    if (
+        record.provenance_verdict != provenance.status
+        or (record.model_version or None) != (provenance.model_version or None)
+        or (record.checkpoint_id or None) != (provenance.checkpoint_id or None)
+    ):
+        raise AppError(
+            ErrorCode.CAPTURE_VIEW_STALE,
+            "A capture in this report was taken under a provenance verdict or "
+            "model identity that is not this result's. Reload the result and "
+            "capture the view again. The report is not stamped with a verdict "
+            "the images were not taken under.",
+            status_code=409,
+            case_id=case_id,
+        )
+    if not record.modality or not record.plane:
+        raise AppError(
+            ErrorCode.INVALID_CAPTURE,
+            "This capture is missing its view reference, so it cannot be placed in a report.",
+            status_code=422,
+            case_id=case_id,
+        )
 
 
 @router.get("/{result_id}/classification", response_model=dict)

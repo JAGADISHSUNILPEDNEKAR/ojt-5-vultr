@@ -15,6 +15,12 @@ import csv
 import io
 
 from app.schemas.results import ResultResponse
+from app.services.report_pdf import (  # noqa: F401
+    PDF_DISCLAIMER,
+    ReportCapture,
+    report_pdf,
+    report_pdf_filename,
+)
 
 COLUMNS: tuple[str, ...] = (
     "case_id",
