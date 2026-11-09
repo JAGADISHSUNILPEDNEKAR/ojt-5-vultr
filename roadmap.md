@@ -161,7 +161,7 @@ must land before any departmental use.
 | P0-3 ET flag + derived ratios | **done** |
 | P0-4 Centroid fix | **done** |
 | P0-5 Composite Dice / HD95 | **done** |
-| P0-6 Exports | **partly done** — measurements CSV and segmentation NIfTI shipped; slice capture now supplies the images a server-assembled PDF needs, so the dependency objection is resolved (the browser renders, the server composes); the PDF itself is not built |
+| P0-6 Exports | **done** — measurements CSV, segmentation NIfTI, and the server-assembled PDF. The browser renders the slices; `POST /api/v1/results/{id}/report.pdf` composes them with the stored result. Item 7 (tumor board packet) is not part of this |
 | P0-7 Worklist | **done** |
 | P0-8 Deletion + retention | **partly done** — owner-scoped delete with files removed and a 409 guard while a job is active; no scheduled retention sweep yet |
 | P0-9 Domain-shift flag | **done** — shipped as the input-similarity check; see [docs/input_domain_check.md](docs/input_domain_check.md) |

@@ -9,3 +9,9 @@
 | **TEST-03** | Integration | Model forward pass produces the expected tensor shape | Dummy input tensor `(1, 4, 128, 128, 128)` | Output tensor of shape `(1, C, 128, 128, 128)` where `C` = number of classes. | High |
 | **TEST-04** | API | Upload a case missing one modality | 3 of 4 required modality files | API returns HTTP 400 with a machine-readable error naming the missing modality. | Medium |
 | **TEST-05** | System E2E | End-to-end upload → mask → metrics → mesh pipeline | One fixture 4-modality case with ground truth | Job reaches `done` status; response includes a valid `mask_url`, computed metrics, and a `mesh_url`. | High |
+
+## Report PDF (`POST /api/v1/results/{result_id}/report.pdf`)
+
+`backend/tests/test_report_pdf.py` opens the assembled PDF with pypdf. It checks the nine report sections, the stored PNG dimensions, the research-use disclaimer and provenance line on every page, the synthetic and invalid stamps, a verified result with no warning stamp, a missing model identity left as "not recorded", ownership, capture-to-result association, a malformed PNG, a composer failure that returns no path and records no export, and `export.report_pdf`.
+
+`frontend/src/pages/ReportPage.test.tsx` checks the generate action, the capture ids it sends, the loading and ready states, an error that re-enables the button, an empty capture list that does not call the API, and that the on-screen sections still render.

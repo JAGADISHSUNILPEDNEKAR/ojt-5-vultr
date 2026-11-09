@@ -609,11 +609,32 @@ Both downloads go through the frontend API client rather than a plain anchor, so
 the session cookie, CSRF header and 401-refresh apply; an anchor straight to the
 API path would fail silently on an expired session.
 
-**Server-side PDF is not implemented.** It needs a dependency this project does
-not have — weasyprint pulls in cairo and pango, which complicates the Docker
-image and the Hugging Face Space, and reportlab means hand-duplicating the report
-layout that `ReportPage` already renders. The print stylesheet remains the path
-to a PDF. This is a dependency decision, not an oversight.
+**Report PDF.** `POST /api/v1/results/{result_id}/report.pdf` assembles a PDF
+from the result the report page already shows and from slice captures the
+browser stored. The body is a list of capture ids. The server does not render
+a slice, does not read a NIfTI for this route, and does not recompute a
+volume, a Dice score or a probability. `fpdf2` places the stored PNGs and the
+serialised sections; it needs no cairo and no pango. Pillow is pulled in by
+`fpdf2` only to embed those PNGs.
+
+The PDF is built on each request and returned as `application/pdf`. It is not
+kept as a second file: a stored copy could disagree with a later reading of
+the result, and the captures — the pixels — already live in the job directory
+and are deleted with the case. The download is named `report_{result_id}.pdf`.
+
+Every page footer carries the §7.5 research-use disclaimer, the result's
+provenance verdict, model version and checkpoint (each missing value written
+as "not recorded"), the generation time and the result id. A `synthetic` or
+`invalid` verdict is also stamped in the header of every page. The PDF
+document subject is that same verdict. The route records `export.report_pdf`.
+
+Tests in `backend/tests/test_report_pdf.py` open the PDF, check the nine
+report sections, the embedded PNG dimensions, the footer on every page, the
+synthetic and invalid stamps, ownership, capture association, a malformed
+PNG, a missing model identity, and a composer failure that does not record
+an export or return a filesystem path. The frontend tests in
+`ReportPage.test.tsx` cover the generate action, the capture ids it sends,
+the loading and error states, and that the on-screen sections stay.
 
 ## Longitudinal comparison refuses to guess the direction of change
 

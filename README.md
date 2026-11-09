@@ -110,7 +110,7 @@ Built a clinical results presentation and quantitative measurement pipeline cons
 - **Volumetric Extraction**: `MeasurementService` calculates exact physical tumor volumes (cm³ and mm³), voxel counts, 3D axis-aligned bounding boxes, and physical centroids for WT (Whole Tumor), TC (Tumor Core), and ET (Enhancing Tumor) preserving NIfTI affine spacing.
 - **Quantitative Metrics Evaluation**: `MetricsService` computes Dice Similarity Coefficients and 95th-percentile Hausdorff Distance (HD95) using surface boundary extraction via binary erosion, with graceful handling of clinically empty mask edge cases.
 - **Model Provenance**: Explicit tracking of model version, checkpoint identifier, inference timestamp, and synthetic disclaimer flags.
-- **Clinical Report Page**: Dedicated, printable diagnostic report view (`/cases/:caseId/jobs/:jobId/report`) with patient/scan metadata, volumetric summaries, comparative ground-truth evaluation, and non-diagnostic disclaimers.
+- **Clinical Report Page**: Report view (`/cases/:caseId/jobs/:jobId/report`) with volumetric summaries, comparative ground-truth evaluation, and non-diagnostic disclaimers. **Generate PDF** asks the server to assemble that report with the MRI slices captured in the viewer (`POST /api/v1/results/{result_id}/report.pdf`). The browser remains the imaging renderer.
 - **Tumour-Type Classification**: A second, independent ResNet-18 pipeline that predicts tumour type (meningioma / glioma / pituitary) from the tumour ROI of the case's T1ce volume, with per-class probabilities and full checkpoint provenance. It predicts **no WHO grade and no benign/malignant status** — its training dataset carries neither label, and both are reported as an explicit `not_implemented` status rather than an empty field, naming the separate source each one comes from elsewhere in the result. A classification failure never fails the segmentation job. Held-out test, patient level (n=48): accuracy 0.9583, balanced accuracy 0.9608, macro F1 0.9578, ROC-AUC (one-vs-rest, macro) 0.9912 — **measured on the Cheng/figshare dataset it was trained on, not on BraTS and not clinically**. See [docs/classification_v1.md](docs/classification_v1.md) for the release audit and [docs/Classification_Feature.md](docs/Classification_Feature.md) for the design rationale.
 
 ## Current status
@@ -191,6 +191,7 @@ uvicorn app.main:app --reload --port 8000
 - Case API: `POST /api/v1/cases`, `POST /api/v1/cases/{id}/files/{modality}`, `POST /api/v1/cases/{id}/complete`
 - Inference: `POST /api/v1/cases/{id}/predict` → 202 with a `job_id` (409 if the case is not READY)
 - Polling: `GET /api/v1/jobs/{job_id}`, then `GET /api/v1/results/{result_id}`
+- Report PDF: `POST /api/v1/results/{result_id}/report.pdf` with `{ "capture_ids": ["…"] }` — session required, owner scoped, returns `application/pdf`. Capture ids must belong to that result. Provenance is read from the result, not the body. A `synthetic` or `invalid` verdict is stamped on every page.
 - Viewer artifacts: `GET /api/v1/cases/{id}/artifacts/{t1|t1ce|t2|flair|segmentation}`
 - PRD ingest (upload + validate + enqueue in one call): `POST /api/v1/predict`, `POST /api/v1/evaluate` — 202 with a `job_id`
 

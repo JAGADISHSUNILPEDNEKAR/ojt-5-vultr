@@ -80,7 +80,7 @@ spellings of the same event.
 | Subjects | `subject.created`, `subject.updated`, `subject.deleted` |
 | Clinical records | `pathology.recorded`, `pathology.deleted`, `rano.recorded` |
 | Treatment | `treatment.added`, `treatment.updated`, `treatment.deleted` |
-| Exports | `export.measurements_csv`, `export.segmentation` |
+| Exports | `export.measurements_csv`, `export.segmentation`, `export.capture`, `export.report_pdf` |
 
 **Exports are recorded because an export is the moment data leaves the
 application** — the event most worth having a record of. Only the *attachment*
