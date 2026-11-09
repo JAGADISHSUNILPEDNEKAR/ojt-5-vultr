@@ -363,6 +363,10 @@ export function ReportPage() {
              <TumorBurdenPanel
                composites={report.measurements?.composites}
                derived={report.measurements?.derived}
+               provenance={{
+                 modelVersion: report.provenance.model_version,
+                 checkpointId: report.provenance.checkpoint_id,
+               }}
                variant="report"
              />
            </ErrorBoundary>

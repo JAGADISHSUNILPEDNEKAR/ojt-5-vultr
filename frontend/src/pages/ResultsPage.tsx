@@ -413,6 +413,14 @@ export function ResultsPage() {
                 <TumorBurdenPanel
                   composites={result.measurements?.composites}
                   derived={result.measurements?.derived}
+                  provenance={
+                    result.provenance
+                      ? {
+                          modelVersion: result.provenance.model_version,
+                          checkpointId: result.provenance.checkpoint_id,
+                        }
+                      : null
+                  }
                 />
               </ErrorBoundary>
 

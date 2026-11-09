@@ -13,8 +13,16 @@
  * caliper measurement, and the bidimensional product is not a RANO
  * measurement — RANO requires a reader-chosen slice and reader-drawn
  * perpendiculars. The panel says so rather than leaving it to be assumed.
+ *
+ * The structured findings block below the table is the same stored numbers,
+ * as plain text, for pasting into a dictation system. Its wording is built
+ * in `lib/structuredFindings.ts`.
  */
 
+import { useState } from "react";
+import { Check, Copy } from "lucide-react";
+
+import { formatStructuredFindings, type StructuredFindingsProvenance } from "../../lib/structuredFindings";
 import { REGION_SCHEMES } from "../../lib/tumorRegions";
 import type {
   CompositeRegionKey,
@@ -25,6 +33,11 @@ import type {
 interface TumorBurdenPanelProps {
   composites: CompositeRegionMeasurement[] | null | undefined;
   derived: DerivedMeasures | null | undefined;
+  /**
+   * Stored result provenance. Model version and checkpoint id are read from
+   * here only; the panel has no field a reader can type them into.
+   */
+  provenance?: StructuredFindingsProvenance | null;
   /** "report" drops the card chrome so the print stylesheet owns the page. */
   variant?: "results" | "report";
 }
@@ -53,6 +66,7 @@ function formatRatio(value: number | null | undefined): string {
 export function TumorBurdenPanel({
   composites,
   derived,
+  provenance = null,
   variant = "results",
 }: TumorBurdenPanelProps) {
   if (!composites || composites.length === 0) {
@@ -176,8 +190,79 @@ export function TumorBurdenPanel({
         </dl>
       )}
 
+      <StructuredFindings
+        composites={ordered}
+        derived={derived}
+        provenance={provenance}
+      />
+
       <ExtentProvenance composites={ordered} />
     </section>
+  );
+}
+
+/**
+ * The dictation block. The text in the frame is the text that is copied,
+ * including the §7.7 disclaimer on the first line.
+ */
+function StructuredFindings({
+  composites,
+  derived,
+  provenance,
+}: {
+  composites: CompositeRegionMeasurement[];
+  derived: DerivedMeasures | null | undefined;
+  provenance: StructuredFindingsProvenance | null;
+}) {
+  const block = formatStructuredFindings({ composites, derived, provenance });
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+
+  async function copyBlock() {
+    try {
+      const clipboard = navigator.clipboard;
+      if (!clipboard || typeof clipboard.writeText !== "function") {
+        throw new Error("Clipboard is not available.");
+      }
+      await clipboard.writeText(block);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+  }
+
+  return (
+    <div className="space-y-2 border-t border-slate-100 pt-4" data-testid="structured-findings">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-medium text-ink-500">Structured findings</h4>
+        <button
+          type="button"
+          onClick={() => void copyBlock()}
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-ink-700 transition-colors hover:bg-slate-50 print:hidden"
+          data-testid="structured-findings-copy"
+        >
+          {copyState === "copied" ? (
+            <Check className="h-4 w-4" aria-hidden />
+          ) : (
+            <Copy className="h-4 w-4" aria-hidden />
+          )}
+          {copyState === "copied" ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre
+        data-testid="structured-findings-block"
+        className="overflow-x-auto whitespace-pre-wrap rounded-md bg-slate-50 p-3 font-mono text-xs leading-relaxed text-ink-900"
+      >{block}</pre>
+      {copyState === "copied" && (
+        <p role="status" className="text-xs text-ink-500 print:hidden" data-testid="structured-findings-copied">
+          Copied.
+        </p>
+      )}
+      {copyState === "failed" && (
+        <p role="alert" className="text-xs text-red-700 print:hidden" data-testid="structured-findings-copy-error">
+          The findings block could not be copied.
+        </p>
+      )}
+    </div>
   );
 }
 
