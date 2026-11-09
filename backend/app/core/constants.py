@@ -206,6 +206,12 @@ class ErrorCode(StrEnum):
     # stands now, so the page that rendered it is stale.
     CAPTURE_VIEW_STALE = "CAPTURE_VIEW_STALE"
 
+    # Server-assembled PDF report (item 6). The composer serialises; it does
+    # not invent a verdict or a measurement when the record does not have one.
+    REPORT_PDF_FAILED = "REPORT_PDF_FAILED"
+    REPORT_PROVENANCE_UNAVAILABLE = "REPORT_PROVENANCE_UNAVAILABLE"
+    REPORT_CAPTURES_REQUIRED = "REPORT_CAPTURES_REQUIRED"
+
     # Input content (hardening)
     EMPTY_VOLUME = "EMPTY_VOLUME"
 

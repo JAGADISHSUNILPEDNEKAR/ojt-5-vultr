@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.classification import ClassificationInfo
 from app.schemas.grade import WhoGradeInfo
@@ -326,6 +326,33 @@ class ResultResponse(BaseModel):
     correction: CorrectionInfo | None = None
     provenance: ProvenanceInfo | None = None
     created_at: datetime | None = None
+
+
+class ReportPdfRequest(BaseModel):
+    """Which stored captures to assemble into the PDF.
+
+    Identifiers only. Model version, checkpoint and the provenance verdict are
+    read from the result record. A value supplied here for any of those is
+    ignored, not because it is trusted and discarded after the fact, but
+    because this body has no field for it.
+    """
+
+    capture_ids: list[str] = Field(min_length=1, max_length=16)
+
+    @field_validator("capture_ids")
+    @classmethod
+    def _ids_are_tokens(cls, value: list[str]) -> list[str]:
+        for item in value:
+            if (
+                not item
+                or len(item) > 64
+                or any(char in item for char in "/\\")
+                or item != item.strip()
+            ):
+                raise ValueError("A capture id is an identifier, not a path.")
+        if len(set(value)) != len(value):
+            raise ValueError("Each capture may be included once.")
+        return value
 
 
 class ReportResponse(BaseModel):
