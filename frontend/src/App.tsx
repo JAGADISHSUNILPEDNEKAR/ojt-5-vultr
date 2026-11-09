@@ -11,6 +11,7 @@ import { ActivityPage } from "./pages/ActivityPage";
 import { UploadPage } from "./pages/UploadPage";
 import { ResultsPage } from "./pages/ResultsPage";
 import { ReportPage } from "./pages/ReportPage";
+import { TumorBoardPage } from "./pages/TumorBoardPage";
 import { ViewerPage } from "./pages/ViewerPage";
 import { AccountPage } from "./pages/AccountPage";
 import { LoginPage } from "./pages/auth/LoginPage";
@@ -76,6 +77,17 @@ export function AppRoutes() {
                 fallbackMessage="An unexpected error occurred while rendering the report."
               >
                 <ReportPage />
+              </ErrorBoundary>
+            }
+          />
+          <Route
+            path="cases/:caseId/tumor-board"
+            element={
+              <ErrorBoundary
+                fallbackTitle="Tumor board packet could not be loaded"
+                fallbackMessage="An unexpected error occurred while preparing the tumor board packet."
+              >
+                <TumorBoardPage />
               </ErrorBoundary>
             }
           />

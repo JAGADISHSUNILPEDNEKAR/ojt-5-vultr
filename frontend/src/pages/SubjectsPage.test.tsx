@@ -162,6 +162,10 @@ describe("SubjectsPage — timeline", () => {
     renderDetail();
 
     expect(await screen.findByRole("heading", { name: "SUBJ-001" })).toBeInTheDocument();
+    expect(screen.getByTestId("tumor-board-entry")).toHaveAttribute(
+      "href",
+      "/app/cases/case-baseline/tumor-board",
+    );
     expect(screen.getByTestId("timeline-row-case-followup")).toBeInTheDocument();
     expect(screen.getByText(/2 with an acquisition date/i)).toBeInTheDocument();
   });

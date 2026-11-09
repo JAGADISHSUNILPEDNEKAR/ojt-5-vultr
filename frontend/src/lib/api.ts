@@ -38,6 +38,7 @@ import {
   type MessageResponse,
   type ModelInfoResponse,
   type ReportResponse,
+  type TumorBoardPreview,
   type ResultResponse,
 } from "../types/api";
 import { getCsrfToken, notifyUnauthenticated, setCsrfToken } from "../auth/session";
@@ -877,6 +878,39 @@ export async function requestReportPdf(
   return {
     blob: await response.blob(),
     filename: filenameFromDisposition(response, `report_${resultId}.pdf`),
+  };
+}
+
+export function fetchTumorBoardPreview(caseId: string): Promise<TumorBoardPreview> {
+  return getJson<TumorBoardPreview>(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/tumor-board-packet`,
+  );
+}
+
+/**
+ * Assemble the tumor board packet.
+ *
+ * Capture ids only. There is no flag to turn de-identification off; the server
+ * rejects one. The PDF is fetched through `apiFetch` so the session applies.
+ */
+export async function requestTumorBoardPacket(
+  caseId: string,
+  captureIds: string[],
+): Promise<{ blob: Blob; filename: string }> {
+  const response = await apiFetch(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/tumor-board-packet.pdf`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ capture_ids: captureIds }),
+    },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response, `tumor_board_${caseId}.pdf`),
   };
 }
 

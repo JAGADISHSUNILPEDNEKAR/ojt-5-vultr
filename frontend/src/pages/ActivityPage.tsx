@@ -41,6 +41,8 @@ const ACTION_LABEL: Record<string, string> = {
   "export.measurements_csv": "Measurements exported (CSV)",
   "export.segmentation": "Segmentation downloaded",
   "export.capture": "Captured image downloaded",
+  "export.report_pdf": "Report PDF exported",
+  "export.tumor_board_packet": "Tumor board packet exported",
 };
 
 const ENTITY_LABEL: Record<string, string> = {

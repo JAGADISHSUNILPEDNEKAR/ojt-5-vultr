@@ -1312,3 +1312,41 @@ export interface ReportResponse {
   provenance: ProvenanceInfo;
   created_at: string;
 }
+
+/** Preview of a tumor board packet. De-identification is already applied. */
+export interface TumorBoardSectionPreview {
+  id: string;
+  title: string;
+  status: "included" | "partial" | "unavailable";
+  detail: string;
+}
+
+export interface TumorBoardCapturePreview {
+  capture_id: string;
+  result_id: string;
+  case_id: string;
+  modality: string;
+  plane: string;
+  slice_index: number;
+  provenance_verdict: string;
+  model_version?: string | null;
+  checkpoint_id?: string | null;
+}
+
+export interface TumorBoardPreview {
+  case_id: string;
+  subject_id: string | null;
+  deidentification: {
+    profile_id: string;
+    version: string;
+    enabled: boolean;
+    can_disable: boolean;
+    statement: string;
+    omissions: string[];
+    residual_limitations: string[];
+  };
+  sections: TumorBoardSectionPreview[];
+  captures: TumorBoardCapturePreview[];
+  disclaimer: string;
+  capture_omission: string | null;
+}

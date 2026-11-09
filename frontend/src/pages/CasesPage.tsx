@@ -261,6 +261,12 @@ export function CasesPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1.5">
+                        <Link
+                          to={`/app/cases/${row.case_id}/tumor-board`}
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-xs font-medium text-ink-700 transition-colors hover:bg-slate-50"
+                        >
+                          Tumor board
+                        </Link>
                         {row.latest_job_id && (
                           <Link
                             to={`/app/cases/${row.case_id}/jobs/${row.latest_job_id}`}

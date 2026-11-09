@@ -310,6 +310,8 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
     );
   }
 
+  const packetCase = timeline.entries[0];
+
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-10">
       <Link
@@ -331,6 +333,16 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
             {timeline.subject.dated_case_count} with an acquisition date
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {packetCase && (
+            <Link
+              to={`/app/cases/${packetCase.case_id}/tumor-board`}
+              data-testid="tumor-board-entry"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-ink-800 transition-colors hover:bg-slate-50"
+            >
+              Tumor board packet
+            </Link>
+          )}
         <button
           type="button"
           onClick={() => void handleDelete()}
@@ -344,6 +356,7 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
           )}
           Delete subject
         </button>
+        </div>
       </header>
 
       {deleteError && (
