@@ -21,3 +21,9 @@
 `backend/tests/test_tumor_board_packet.py` opens the assembled PDF with pypdf. It checks section order, the §7.6 cover disclaimer, profile `packet-v1`, an embedded stored PNG, preserved volumes including a null that stays unavailable and a zero that stays zero, RANO criteria version and reader attribution, treatment order, explicit empty treatment / pathology / resection states, identifier leakage, owner scope, a capture from another case, an export recorded only on success, and that the Item 6 report PDF still carries §7.5 and does not carry this profile.
 
 `frontend/src/pages/TumorBoardPage.test.tsx` checks the section preview, missing-information text, the de-identification notice, the absence of a control that disables it, generate and download, a loading state that ignores a second click, and an API failure that re-enables the button. `SubjectsPage.test.tsx` checks the subject-page entry point.
+
+## Structured findings block
+
+`frontend/src/lib/structuredFindings.test.ts` formats the stored composites and derived measures. It checks the §7.7 line is first, each requested field and its unit, a stored zero kept as zero, a null kept as `unavailable`, a missing provenance left as `not recorded`, and that the measurement lines contain no interpretive wording. The voxel-offset centroid is not substituted for a missing scanner-space centroid.
+
+`frontend/src/components/results/TumorBurdenPanel.structuredFindings.test.tsx` reads the clipboard payload. The copied text is the visible block, including unavailable fields and the disclaimer. A rejected clipboard write and a missing clipboard API both surface an error and leave the text unchanged. The existing burden table is still rendered from the same measurements.

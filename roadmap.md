@@ -181,4 +181,5 @@ must land before any departmental use.
 | P2 Multi-sequence reading grid | **done** — 2×2 linked panes, one plane, per-pane window and overlay |
 | P2 Slice capture substrate | **done** — canvas PNG stored beside the view reference with the provenance verdict stamped on it |
 | P2 Tumor board packet | **done** — `POST /api/v1/cases/{case_id}/tumor-board-packet.pdf`, profile `packet-v1` |
+| Structured findings block | **done** — copyable numbers and units from the stored mask measurements, opening with the §7.7 disclaimer. The quoted centroid is the whole-tumour scanner-space position. The voxel-offset centroid is not a scanner coordinate and is not included |
 | P2 (remaining) | **roles** · read events |

@@ -337,9 +337,24 @@ only. **No impression, no assessment, no comparison sentence.** Generating prose
 that reads like a radiologist's impression is the failure mode this item is
 deliberately shaped to avoid.
 
-* **Where:** `components/results/TumorBurdenPanel.tsx`, `lib/measurement.ts`
+* **Where:** `components/results/TumorBurdenPanel.tsx`, `lib/structuredFindings.ts`
 * **Acceptance:** no sentence in the block contains an interpretive verb. The
   block opens with its provenance line.
+
+**Shipped.** The block formats measurements already stored on the model's
+composites and derived measures. It does not recompute them, and it does not
+read a corrected mask. Volumes are `volume_cm3`. Maximal diameter is
+`extent.max_3d_mm`. The bidimensional product is the stored
+`extent.bidimensional_product_mm2`. In-plane major and minor axes stay in the
+tumour-burden table; they are the axes of that stored product and are not
+restated. ET presence, necrotic fraction and the edema-to-core ratio come from
+`derived`. The centroid is the whole-tumour `centroid_scanner_mm`: the mask
+centre of mass through the NIfTI affine, in millimetres in that affine's
+scanner space. `centroid_voxel_mm_offset` is voxel index times spacing with no
+affine applied, so it is not quoted. A null or non-finite value is
+`unavailable`. A stored zero stays zero. A missing model version or checkpoint
+id is `not recorded`. The §7.7 sentence is the first line of the visible block
+and of the copied text.
 
 ---
 
@@ -833,7 +848,7 @@ Maintain alongside `roadmap.md` §9.
 | 5 | Slice capture substrate | 1 | M | §7.4 | **done** |
 | 6 | Server-assembled PDF (P0-6) | 2 | M | §7.5 | **done** |
 | 7 | Tumor board packet | 2 | M | §7.6 | **done** |
-| 8 | Structured findings block | 2 | S | §7.7 | not started |
+| 8 | Structured findings block | 2 | S | §7.7 | **done** |
 | 9 | Client-side NIfTI writer | 3 | S–M | — | not started |
 | 10 | In-viewer brush and eraser | 3 | L | §7.8 | not started |
 | 11 | Non-enhancing / T2-FLAIR disease | 4 | S | — | not started |
