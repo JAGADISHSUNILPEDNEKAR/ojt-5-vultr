@@ -1,19 +1,29 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("../lib/api", () => ({
   fetchJob: vi.fn(),
   fetchReport: vi.fn(),
+  fetchSliceCaptures: vi.fn(),
+  fetchSliceCaptureImage: vi.fn(),
+  requestReportPdf: vi.fn(),
 }));
 
 import { ReportPage } from "./ReportPage";
-import { fetchJob, fetchReport } from "../lib/api";
+import {
+  fetchJob,
+  fetchReport,
+  fetchSliceCaptureImage,
+  fetchSliceCaptures,
+  requestReportPdf,
+} from "../lib/api";
 import { ApiError, type JobStatusResponse, type ReportResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
 import { syntheticProvenance } from "../test/provenanceFixtures";
 import { unavailableClassification } from "../test/classificationFixtures";
 import { belowReference } from "../test/similarityFixtures";
+import { CAPTURE_NOTE, capture, captureList } from "../test/captureFixtures";
 
 const CASE_ID = "case-123";
 const JOB_ID = "job-456";
@@ -163,9 +173,33 @@ function renderReport() {
   );
 }
 
+function storedCaptures() {
+  return captureList([
+    capture({
+      capture_id: "cap-axial",
+      result_id: RESULT_ID,
+      case_id: CASE_ID,
+      modality: "t1ce",
+      plane: "axial",
+      slice_index: 40,
+    }),
+    capture({
+      capture_id: "cap-coronal",
+      result_id: RESULT_ID,
+      case_id: CASE_ID,
+      modality: "flair",
+      plane: "coronal",
+      slice_index: 12,
+      provenance_verdict: "synthetic",
+    }),
+  ]);
+}
+
 describe("ReportPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(fetchSliceCaptures).mockResolvedValue(captureList([]));
+    vi.mocked(fetchSliceCaptureImage).mockResolvedValue(new Blob(["png"]));
   });
 
   it("renders the report data successfully", async () => {
@@ -229,6 +263,8 @@ describe("ReportPage", () => {
 describe("ReportPage — nested regions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(fetchSliceCaptures).mockResolvedValue(captureList([]));
+    vi.mocked(fetchSliceCaptureImage).mockResolvedValue(new Blob(["png"]));
   });
 
   it("includes the tumour burden table in the quantitative section", async () => {
@@ -316,6 +352,8 @@ describe("ReportPage — nested regions", () => {
 describe("ReportPage — input similarity", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(fetchSliceCaptures).mockResolvedValue(captureList([]));
+    vi.mocked(fetchSliceCaptureImage).mockResolvedValue(new Blob(["png"]));
   });
 
   it("carries the similarity section before the AI analysis it qualifies", async () => {
@@ -341,5 +379,107 @@ describe("ReportPage — input similarity", () => {
     expect(item).not.toBeNull();
     expect(item).toHaveTextContent(/not a validated out-of-distribution detector/i);
     expect(item).toHaveTextContent(/no measured detection rate/i);
+  });
+});
+
+describe("ReportPage — server PDF", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(fetchJob).mockResolvedValue(mockJob());
+    vi.mocked(fetchReport).mockResolvedValue(mockReport());
+    vi.mocked(fetchSliceCaptures).mockResolvedValue(storedCaptures());
+    vi.mocked(fetchSliceCaptureImage).mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+    // jsdom does not implement the blob URL methods the page uses for the PNG
+    // and the finished PDF.
+    URL.createObjectURL = vi.fn(() => "blob:report-pdf");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  });
+
+  it("keeps the existing report sections and lists the stored captures", async () => {
+    renderReport();
+
+    expect(await screen.findByRole("heading", { name: "1. Case Information" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "2. Imaging Information" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "3. Segmentation Findings" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /4 & 5\. Tumor Regions/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "5b. Input Similarity" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /6\. AI Analysis/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "WHO CNS grade" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /7\. Model Information/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /8\. Evaluation Metrics/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /9\. Limitations/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /print report/i })).not.toBeInTheDocument();
+
+    const listed = await screen.findByTestId("report-capture-cap-axial");
+    expect(listed).toHaveTextContent("T1CE");
+    expect(listed).toHaveTextContent("axial");
+    expect(listed).toHaveTextContent("slice 40");
+    expect(screen.getByTestId("report-capture-cap-coronal")).toHaveTextContent("slice 12");
+    expect(screen.getByText(CAPTURE_NOTE)).toBeInTheDocument();
+  });
+
+  it("sends the listed capture ids and shows progress, then the download", async () => {
+    let resolvePdf: (value: { blob: Blob; filename: string }) => void = () => {};
+    vi.mocked(requestReportPdf).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePdf = resolve;
+        }),
+    );
+    renderReport();
+    const button = await screen.findByTestId("generate-report-pdf");
+    await screen.findByTestId("report-capture-cap-axial");
+
+    fireEvent.click(button);
+
+    expect(button).toBeDisabled();
+    expect(screen.getByTestId("report-pdf-progress")).toHaveTextContent(/assembling/i);
+    expect(requestReportPdf).toHaveBeenCalledTimes(1);
+    expect(requestReportPdf).toHaveBeenCalledWith(RESULT_ID, ["cap-axial", "cap-coronal"]);
+
+    fireEvent.click(button);
+    expect(requestReportPdf).toHaveBeenCalledTimes(1);
+
+    resolvePdf({ blob: new Blob(["%PDF-1.4"], { type: "application/pdf" }), filename: "report_result-789.pdf" });
+
+    expect(await screen.findByTestId("report-pdf-ready")).toHaveTextContent("PDF ready.");
+    expect(button).toBeEnabled();
+    expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled();
+
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    fireEvent.click(screen.getByRole("button", { name: "Open PDF" }));
+    expect(open).toHaveBeenCalledWith("blob:report-pdf", "_blank", "noopener,noreferrer");
+    open.mockRestore();
+  });
+
+  it("shows a server error and allows another attempt", async () => {
+    vi.mocked(requestReportPdf).mockRejectedValueOnce(
+      new ApiError("A capture in this report is not this result's.", 409, "CAPTURE_VIEW_STALE"),
+    );
+    renderReport();
+    const button = await screen.findByTestId("generate-report-pdf");
+    await screen.findByTestId("report-capture-cap-axial");
+
+    fireEvent.click(button);
+
+    expect(await screen.findByTestId("report-pdf-error")).toHaveTextContent(
+      "A capture in this report is not this result's.",
+    );
+    expect(button).toBeEnabled();
+    expect(screen.queryByTestId("report-pdf-ready")).not.toBeInTheDocument();
+  });
+
+  it("does not call the server when no capture is stored", async () => {
+    vi.mocked(fetchSliceCaptures).mockResolvedValue(captureList([]));
+    renderReport();
+    const button = await screen.findByTestId("generate-report-pdf");
+    await screen.findByTestId("report-captures-empty");
+
+    fireEvent.click(button);
+
+    expect(await screen.findByTestId("report-pdf-error")).toHaveTextContent(/capture at least one mri view/i);
+    expect(requestReportPdf).not.toHaveBeenCalled();
+    expect(button).toBeEnabled();
   });
 });

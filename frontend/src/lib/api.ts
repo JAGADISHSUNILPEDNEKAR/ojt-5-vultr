@@ -852,6 +852,34 @@ export function fetchReport(resultId: string): Promise<ReportResponse> {
   return getJson<ReportResponse>(`/api/v1/results/${encodeURIComponent(resultId)}/report`);
 }
 
+/**
+ * Ask the server to assemble a PDF of this result and the captures named here.
+ *
+ * The browser already rendered those slices and stored the PNGs. This request
+ * sends their identifiers only — not a verdict, a model version, or image bytes.
+ * The response is the PDF, fetched through `apiFetch` so the session applies.
+ */
+export async function requestReportPdf(
+  resultId: string,
+  captureIds: string[],
+): Promise<{ blob: Blob; filename: string }> {
+  const response = await apiFetch(
+    `/api/v1/results/${encodeURIComponent(resultId)}/report.pdf`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ capture_ids: captureIds }),
+    },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response, `report_${resultId}.pdf`),
+  };
+}
+
 export function resolveDirectUploadBaseUrl(serverUrl?: string | null): string | null {
   // If the backend returned an explicit external URL (e.g. HF Space), use it.
   if (serverUrl && !serverUrl.includes(".vercel.app") && !serverUrl.includes("0.0.0.0")) {

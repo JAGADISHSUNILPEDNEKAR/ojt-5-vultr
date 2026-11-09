@@ -1,9 +1,9 @@
-import { ArrowLeft, CheckCircle2, FileText, Loader2, Printer, AlertTriangle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowLeft, CheckCircle2, Download, FileText, Loader2, AlertTriangle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { fetchReport } from "../lib/api";
-import { ApiError, type ReportResponse } from "../types/api";
+import { fetchReport, fetchSliceCaptureImage, fetchSliceCaptures, requestReportPdf } from "../lib/api";
+import { ApiError, type ReportResponse, type SliceCaptureResponse } from "../types/api";
 import { REGION_CONFIG } from "../types/viewer";
 import { GroundTruthConventionNote } from "../components/results/GroundTruthConventionNote";
 import { ClassificationPanel } from "../components/results/ClassificationPanel";
@@ -15,10 +15,29 @@ import {
 } from "../components/results/InputSimilarityPanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
 
+type PdfStatus = "idle" | "generating" | "ready" | "error";
+
+function downloadUrl(url: string, filename: string) {
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
 export function ReportPage() {
   const { caseId, jobId } = useParams<{ caseId: string; jobId: string }>();
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [captures, setCaptures] = useState<SliceCaptureResponse[]>([]);
+  const [captureNote, setCaptureNote] = useState<string | null>(null);
+  const [captureUrls, setCaptureUrls] = useState<Record<string, string>>({});
+  const [pdfStatus, setPdfStatus] = useState<PdfStatus>("idle");
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfFilename, setPdfFilename] = useState<string | null>(null);
+  const generatingRef = useRef(false);
 
   useEffect(() => {
     if (!jobId) return;
@@ -42,6 +61,96 @@ export function ReportPage() {
     
     load();
   }, [jobId]);
+
+  useEffect(() => {
+    if (!report) return;
+    let cancelled = false;
+    fetchSliceCaptures(report.result_id)
+      .then((body) => {
+        if (cancelled) return;
+        setCaptures(body.captures);
+        setCaptureNote(body.capture_note);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCaptures([]);
+        setCaptureNote(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [report]);
+
+  useEffect(() => {
+    if (!report || captures.length === 0) {
+      setCaptureUrls({});
+      return;
+    }
+    let cancelled = false;
+    const created: string[] = [];
+    (async () => {
+      const next: Record<string, string> = {};
+      for (const capture of captures) {
+        try {
+          const blob = await fetchSliceCaptureImage(report.result_id, capture.capture_id);
+          if (cancelled) return;
+          const url = URL.createObjectURL(blob);
+          created.push(url);
+          next[capture.capture_id] = url;
+        } catch {
+          // The view reference is still shown. The PNG is what the PDF embeds.
+        }
+      }
+      if (cancelled) {
+        for (const url of created) URL.revokeObjectURL(url);
+        return;
+      }
+      setCaptureUrls(next);
+    })();
+    return () => {
+      cancelled = true;
+      for (const url of created) URL.revokeObjectURL(url);
+    };
+  }, [report, captures]);
+
+  useEffect(() => {
+    return () => {
+      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    };
+  }, [pdfUrl]);
+
+  async function generatePdf() {
+    if (generatingRef.current || !report) return;
+    generatingRef.current = true;
+    setPdfStatus("generating");
+    setPdfError(null);
+    try {
+      if (captures.length === 0) {
+        setPdfStatus("error");
+        setPdfError(
+          "Capture at least one MRI view in the viewer before generating a PDF. This report is assembled from those images; the server does not render slices itself.",
+        );
+        return;
+      }
+      const { blob, filename } = await requestReportPdf(
+        report.result_id,
+        captures.map((capture) => capture.capture_id),
+      );
+      const url = URL.createObjectURL(blob);
+      setPdfUrl((current) => {
+        if (current) URL.revokeObjectURL(current);
+        return url;
+      });
+      setPdfFilename(filename);
+      setPdfStatus("ready");
+      downloadUrl(url, filename);
+    } catch (err) {
+      setPdfStatus("error");
+      setPdfError(err instanceof ApiError ? err.message : "The PDF could not be generated.");
+    } finally {
+      generatingRef.current = false;
+    }
+  }
 
   if (error) {
     return (
@@ -81,14 +190,52 @@ export function ReportPage() {
           <ArrowLeft className="h-4 w-4" />
           Back to results
         </Link>
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="inline-flex items-center gap-2 rounded bg-ink-900 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-ink-800 transition-colors"
-        >
-          <Printer className="h-4 w-4" />
-          Print report
-        </button>
+        <div className="flex flex-col items-end gap-2">
+          <button
+            type="button"
+            data-testid="generate-report-pdf"
+            onClick={() => void generatePdf()}
+            disabled={pdfStatus === "generating"}
+            aria-busy={pdfStatus === "generating"}
+            className="inline-flex items-center gap-2 rounded bg-ink-900 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-ink-800 transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {pdfStatus === "generating" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+            {pdfStatus === "generating" ? "Assembling PDF…" : "Generate PDF"}
+          </button>
+          {pdfStatus === "generating" && (
+            <p className="text-xs text-ink-500" data-testid="report-pdf-progress">
+              Assembling the report from the captured views…
+            </p>
+          )}
+          {pdfStatus === "ready" && pdfUrl && pdfFilename && (
+            <div className="flex items-center gap-3 text-xs" data-testid="report-pdf-ready">
+              <span className="text-emerald-700">PDF ready.</span>
+              <button
+                type="button"
+                className="font-medium text-accent-700 hover:underline"
+                onClick={() => downloadUrl(pdfUrl, pdfFilename)}
+              >
+                Download PDF
+              </button>
+              <button
+                type="button"
+                className="font-medium text-accent-700 hover:underline"
+                onClick={() => window.open(pdfUrl, "_blank", "noopener,noreferrer")}
+              >
+                Open PDF
+              </button>
+            </div>
+          )}
+          {pdfStatus === "error" && pdfError && (
+            <p className="max-w-sm text-right text-xs text-red-700" role="alert" data-testid="report-pdf-error">
+              {pdfError}
+            </p>
+          )}
+        </div>
       </div>
 
       <div className="mt-8 rounded-xl border border-slate-200 bg-white p-8 shadow-sm print:border-none print:shadow-none print:p-0">
@@ -144,6 +291,40 @@ export function ReportPage() {
                 </dd>
              </div>
           </dl>
+          <div data-testid="report-captures" className="space-y-3">
+            <h3 className="text-sm font-medium text-ink-500">Captured MRI views</h3>
+            {captureNote && <p className="text-sm text-ink-600">{captureNote}</p>}
+            {captures.length === 0 ? (
+              <p className="text-sm text-ink-500" data-testid="report-captures-empty">
+                No captured slices yet. Capture a view in the viewer to include it in the PDF.
+              </p>
+            ) : (
+              <ul className="space-y-4">
+                {captures.map((capture) => (
+                  <li
+                    key={capture.capture_id}
+                    data-testid={`report-capture-${capture.capture_id}`}
+                    className="space-y-1"
+                  >
+                    <p className="text-sm font-medium text-ink-900">
+                      {capture.modality.toUpperCase()} · {capture.plane} · slice {capture.slice_index}
+                    </p>
+                    <p className="text-xs text-ink-500">
+                      Window {capture.window_p_low}-{capture.window_p_high}% · overlay{" "}
+                      {capture.overlay_visible ? "on" : "off"} · {capture.provenance_verdict}
+                    </p>
+                    {captureUrls[capture.capture_id] && (
+                      <img
+                        src={captureUrls[capture.capture_id]}
+                        alt={`${capture.modality} ${capture.plane} slice ${capture.slice_index}`}
+                        className="max-h-64 w-auto rounded border border-slate-200"
+                      />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </section>
 
         <section aria-labelledby="findings-heading" className="mb-10 space-y-4">
