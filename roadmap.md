@@ -174,7 +174,7 @@ must land before any departmental use.
 | P2 Model-vs-pathology reconciliation | **done** — includes the cohort-premise check |
 | P2 Activity history | **done** — append-only, writes and exports; roles still absent, so not an audit trail |
 | P2 Extent of resection | **done** — per surgery, with the 72-hour window resolved as far as dates allow |
-| P2 Contour correction | **done** — upload path with full provenance; in-viewer brush not built |
+| P2 Contour correction | **done** — upload path with full provenance; the client can now write the NIfTI that upload accepts. In-viewer brush not built |
 | P2 Viewer measurement tools | **done** — distance + region, saved on the case with sequence and slice |
 | P2 Key-image capture | **done** — stored as a view reference, not a picture |
 | P2 Per-sequence window/level + presets | **done** — percentile pairs named by sequence, with a voxel-value readout in arbitrary units |
@@ -182,4 +182,5 @@ must land before any departmental use.
 | P2 Slice capture substrate | **done** — canvas PNG stored beside the view reference with the provenance verdict stamped on it |
 | P2 Tumor board packet | **done** — `POST /api/v1/cases/{case_id}/tumor-board-packet.pdf`, profile `packet-v1` |
 | Structured findings block | **done** — copyable numbers and units from the stored mask measurements, opening with the §7.7 disclaimer. The quoted centroid is the whole-tumour scanner-space position. The voxel-offset centroid is not a scanner coordinate and is not included |
+| Client-side NIfTI writer (target.md item 9) | **done** — `frontend/src/lib/niftiWriter.ts` round-trips little-endian NIfTI-1 and NIfTI-2. Header geometry is copied, not rebuilt. Unchanged voxel bytes are preserved. Correction labels stay `{0, 1, 2, 4}`. A file it writes is accepted by `PUT /api/v1/results/{id}/correction`. The in-viewer brush (item 10) is not built |
 | P2 (remaining) | **roles** · read events |

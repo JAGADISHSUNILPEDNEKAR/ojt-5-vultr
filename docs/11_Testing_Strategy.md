@@ -22,6 +22,14 @@
 
 `frontend/src/pages/TumorBoardPage.test.tsx` checks the section preview, missing-information text, the de-identification notice, the absence of a control that disables it, generate and download, a loading state that ignores a second click, and an API failure that re-enables the button. `SubjectsPage.test.tsx` checks the subject-page entry point.
 
+## Client-side NIfTI writer
+
+`frontend/src/lib/nifti.test.ts` checks that parsing keeps shape, absolute spacing, a non-identity affine and translation, and that `scl_slope` / `scl_inter` are not applied to the voxel values. Gzip is inflated before the header is read. A 2D file and a truncated payload are rejected.
+
+`frontend/src/lib/niftiWriter.test.ts` is the round-trip suite. For each supported datatype it parses a fixture, writes it, and parses the result. Dimensions, spacing, affine, quaternion, qform/sform, srows, units, slope and every voxel must match, and an unchanged payload must be the original bytes. The geometry fixture is not an identity grid: it has a rotation, a translation and anisotropic spacing, and a separate fixture uses qform only, with a negative qfac, so srows are not overwritten from the quaternion. NIfTI-2 is included. uint8, int16, uint16, int32 and float32 are rewritten only when the value survives the float32 view exactly; an int32 value outside that range, and float64, round-trip as the original bytes and an edit is rejected. Gzip is inflated and the inflated bytes are compared to the uncompressed write, then parsed. Correction writes accept `{0, 1, 2, 4}` and reject label 3, label 7 and a non-integer. The writer must not mutate the volume it was given. Invalid dimensions, a short voxel array, an unsupported datatype, big-endian, a 4D volume, a mismatched or singular affine, zero or non-finite spacing, a non-finite offset or srow, a non-finite rewritten voxel, and a truncated or inconsistent header are rejected.
+
+`backend/tests/test_nifti_writer_correction.py` is the cross-runtime check. It builds a case with a non-identity affine, runs the existing mock inference, asks the frontend writer to serialise that segmentation, and submits the file to `PUT /api/v1/results/{id}/correction`. The unchanged write must decompress to the original NIfTI bytes. The edited write must keep the same shape, affine and spacing, use only labels `{0, 1, 2, 4}`, and be stored as submitted. The model's mask bytes, measurements, WHO grade and tumour type stay as they were, and the job stays `COMPLETED`.
+
 ## Structured findings block
 
 `frontend/src/lib/structuredFindings.test.ts` formats the stored composites and derived measures. It checks the §7.7 line is first, each requested field and its unit, a stored zero kept as zero, a null kept as `unavailable`, a missing provenance left as `not recorded`, and that the measurement lines contain no interpretive wording. The voxel-offset centroid is not substituted for a missing scanner-space centroid.

@@ -147,8 +147,12 @@ lost on crash while the DB row stays QUEUED/RUNNING, and there is no retry.
 
 **Phase 4 visualization** — entirely in-browser, with no PACS/Orthanc dependency:
 
-- **Parsing**: `nifti-reader-js` + `pako` decode `.nii.gz` artifacts into Float32
-  arrays, preserving affine and spacing.
+- **Parsing**: `nifti-reader-js` + `pako` decode `.nii` and `.nii.gz` into Float32
+  arrays, preserving affine and spacing, and retain the original header bytes
+  and stored voxel payload for `niftiWriter.ts`.
+- **Writing**: `src/lib/niftiWriter.ts` serialises that parsed volume back to
+  NIfTI. The contract is below. It does not resample and it does not rebuild
+  the affine.
 - **2D multiplanar slicing**: `src/lib/sliceExtraction.ts` extracts arbitrary
   axial/coronal/sagittal slices from the flat array, applies percentile window
   normalization, and composites the overlay into an `ImageData` for canvas.
@@ -160,6 +164,53 @@ lost on crash while the DB row stays QUEUED/RUNNING, and there is no retry.
   rotate / zoom / pan.
 - **Keyboard**: `KeyJ` / `KeyL` step the active plane, `KeyI` / `KeyK` cycle planes
   (`src/hooks/useSliceKeyboard.ts`).
+
+### Client-side NIfTI writing
+
+`writeNifti(volume, options?)` in `src/lib/niftiWriter.ts` returns the file
+bytes. `options.gzip` wraps them with `pako`. `options.role` is `"volume"` or
+`"correction"`. The input volume is not modified.
+
+This is the contract. It is not universal NIfTI support.
+
+| | Supported | Not written |
+|---|---|---|
+| Container | Single-file NIfTI-1 (`n+1`) and NIfTI-2 (`n+2`), little-endian | `.hdr`/`.img` pairs (`ni1`, `ni2`); big-endian |
+| Compression | Uncompressed `.nii`, and `.nii.gz` via `pako` | Anything that is not a valid gzip of those bytes |
+| Datatypes | uint8, int16, uint16, int32, float32. float64 round-trips only when every voxel is still the parsed value | RGB, complex, int8, uint32, int64, float128. An edit of float64, or of an int32 value the float32 view cannot hold, is refused |
+| Rank | 3D, including a trailing axis of length 0 or 1 | A real 4D (or higher) volume |
+
+The header is the byte string the parser retained, from offset 0 through
+`vox_offset`. That includes `dim`, `pixdim` (and qfac), `qform_code`,
+`sform_code`, the quaternion and its offsets, `srow_x` / `srow_y` / `srow_z`,
+`xyzt_units` (spatial units in the low bits, temporal units in the next),
+datatype, bitpix, and `scl_slope` / `scl_inter`. Those fields are not
+recomputed from spacing. A rotation, a translation and an anisotropic `pixdim`
+therefore survive as stored. `scl_slope` is preserved and is not applied; the
+written numbers are the stored voxels, not display-windowed values.
+
+On an unchanged little-endian volume the voxel payload is those original
+bytes. An edited volume is re-encoded into the source datatype
+only when every original value survives that round trip exactly. A value that
+does not fit the datatype is refused.
+
+A correction write (`role: "correction"`) additionally requires every voxel to
+be a finite integer in `{0, 1, 2, 4}`. Those are `BRATS_LABELS` in
+`src/types/viewer.ts`: background, necrotic core, edema, enhancing tumour.
+Label 3 is not remapped to 4. `labelConvention.ts` only explains how an
+uploaded ground truth's numbering was read for scoring; the writer does not
+apply that reading. The correction endpoint's own set is the same
+`{0, 1, 2, 4}`.
+
+The writer also refuses a missing header, a truncated or inconsistent one,
+dimensions that are not positive or do not match the voxel array, a non-finite
+or singular affine, and spacing that is not finite and non-zero. It does not
+resample.
+
+`backend/tests/test_nifti_writer_correction.py` parses a real segmentation with
+this writer, submits the file to `PUT /api/v1/results/{id}/correction`, and
+checks that the endpoint accepts the geometry and the labels. The model's mask
+is not replaced and inference is not run again.
 
 ## Classification boundary
 
@@ -974,6 +1025,13 @@ the resection margin can be segmented as tumour, which inflates the residual.
 A radiologist will not sign off on a contour they cannot change, so a reader's
 corrected segmentation can be stored. Four rules keep it from ever being read as
 model output.
+
+**The browser can write the NIfTI this endpoint already accepts.**
+`frontend/src/lib/niftiWriter.ts` is the client side of that contract. It is
+not a second NIfTI library: `nifti-reader-js` still parses, and the writer
+copies the header that parse retained. Details are under *Client-side NIfTI
+writing* above. The brush that would edit voxels before calling it is not
+built.
 
 **The model's mask is never overwritten.** A correction is written beside it in
 the job's own directory and both stay readable. A test asserts the result's

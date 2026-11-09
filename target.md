@@ -378,6 +378,20 @@ spacing — it resamples nothing, by design.
   validation accept it. Label values are BraTS-convention on the wire
   (`lib/labelConvention.ts`, `tests/test_label_conventions.py`).
 
+**Shipped.** `frontend/src/lib/niftiWriter.ts` writes the volume
+`parseNiftiBuffer` already parsed. The header bytes are copied: NIfTI-1 and
+NIfTI-2, `pixdim`, qform, sform, quaternion, offsets, srows, units, datatype,
+bitpix and `scl_slope` / `scl_inter`. The affine is not rebuilt from spacing.
+Unchanged voxels are the original payload bytes. Little-endian only. Datatypes
+the reader can return exactly are uint8, int16, uint16, int32 and float32;
+float64 and an int32 value float32 cannot hold round-trip only while the
+voxels are untouched, and an edit of those is refused. `.nii.gz` uses the
+existing `pako` dependency. A correction write accepts only `{0, 1, 2, 4}` —
+the wire labels in `BRATS_LABELS`, not a second mapping, and not label 3.
+`PUT /api/v1/results/{id}/correction` accepts a file this writer produced.
+The model's mask, grade and tumour type stay unchanged. The brush (item 10)
+is not built.
+
 ---
 
 #### 10. In-viewer brush and eraser
@@ -849,7 +863,7 @@ Maintain alongside `roadmap.md` §9.
 | 6 | Server-assembled PDF (P0-6) | 2 | M | §7.5 | **done** |
 | 7 | Tumor board packet | 2 | M | §7.6 | **done** |
 | 8 | Structured findings block | 2 | S | §7.7 | **done** |
-| 9 | Client-side NIfTI writer | 3 | S–M | — | not started |
+| 9 | Client-side NIfTI writer | 3 | S–M | — | **done** |
 | 10 | In-viewer brush and eraser | 3 | L | §7.8 | not started |
 | 11 | Non-enhancing / T2-FLAIR disease | 4 | S | — | not started |
 | 12 | RANO 2.0 | 4 | M | §7.9 | not started |
