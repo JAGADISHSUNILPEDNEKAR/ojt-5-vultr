@@ -832,7 +832,7 @@ Maintain alongside `roadmap.md` §9.
 | 4 | 2×2 linked multi-sequence grid | 1 | M | — | **done** |
 | 5 | Slice capture substrate | 1 | M | §7.4 | **done** |
 | 6 | Server-assembled PDF (P0-6) | 2 | M | §7.5 | **done** |
-| 7 | Tumor board packet | 2 | M | §7.6 | not started |
+| 7 | Tumor board packet | 2 | M | §7.6 | **done** |
 | 8 | Structured findings block | 2 | S | §7.7 | not started |
 | 9 | Client-side NIfTI writer | 3 | S–M | — | not started |
 | 10 | In-viewer brush and eraser | 3 | L | §7.8 | not started |

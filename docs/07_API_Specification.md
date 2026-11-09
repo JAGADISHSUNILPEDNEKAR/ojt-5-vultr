@@ -82,6 +82,19 @@ Base path: `/api/v1`
 * **Authorization:** Session-gated
 * **Response (200 OK):** Paginated array of `CaseSummary` objects.
 
+## 6b. Tumor board packet
+
+Session-gated. Another account's case is 404.
+
+* **Preview:** `GET /api/v1/cases/{case_id}/tumor-board-packet`
+* **PDF:** `POST /api/v1/cases/{case_id}/tumor-board-packet.pdf`
+* **Request body:** `{ "capture_ids": ["..."] }` optional. Omit the field to include every stored capture for this case and its subject (at most 16). Identifiers only. There is no field that turns de-identification off; an extra field is 422, and `?deidentify=false` (or `anonymize`) is 422 `PACKET_DEIDENTIFICATION_LOCKED`.
+* **Preview response:** section status (`included`, `partial`, `unavailable`), capture descriptors without paths, and `deidentification` with `profile_id` `packet-v1`, `version` `1`, `enabled: true`, `can_disable: false`. The subject label, account name, email and filenames are not in the body.
+* **PDF response:** `application/pdf`, `Content-Disposition: attachment`, header `X-Deidentification-Profile: packet-v1`.
+* **Errors:** `404` unknown case, other owner, or a capture that is not part of this case; `409` a capture whose provenance no longer matches its result; `422` a bad id or an attempt to disable de-identification; `500` `PACKET_PDF_FAILED` if composition throws. Failed generation does not record `export.tumor_board_packet`.
+
+De-identification here is not anonymisation. Dates and image content remain. See `ARCHITECTURE.md`.
+
 ## 7. Aggregate Dashboard Metrics
 * **Endpoint:** `GET /api/v1/metrics`
 * **Authorization:** Session-gated

@@ -636,6 +636,46 @@ an export or return a filesystem path. The frontend tests in
 `ReportPage.test.tsx` cover the generate action, the capture ids it sends,
 the loading and error states, and that the on-screen sections stay.
 
+Page layout shared with the tumor board packet — the header, footer, tables
+and Latin-1 text mapping — lives in `app/services/pdf_compose.py`. The report
+keeps its own sections and its own §7.5 disclaimer. Moving the layout did not
+change what the report PDF says.
+
+**Tumor board packet.** `GET /api/v1/cases/{case_id}/tumor-board-packet`
+previews the sections. `POST /api/v1/cases/{case_id}/tumor-board-packet.pdf`
+returns the PDF. Both are owner-scoped: another account's case is a 404.
+The body may name capture ids. Omitting it includes the captures stored for
+this case and, when the case belongs to a subject, the other studies of that
+subject, up to 16, newest first. A capture from another case is a 404, the
+same answer as a capture that does not exist. The server does not render a
+slice and does not recompute a stored volume.
+
+The sections are the cover, the stored PNG captures, the longitudinal volume
+**table** (not a chart), RANO criteria and the category calculated from them,
+treatment events, the pathology and molecular record, extent of resection, and
+provenance. A missing record is written as unavailable. A missing measurement
+is not written as zero. RANO categories and resection figures are the
+calculations the subject pages already perform on read. Neither is saved back
+as a new assessment, and neither is attributed to the segmentation model.
+
+**De-identification profile `packet-v1` (version 1)** is applied to every
+packet and cannot be turned off. A query parameter or a JSON field that tries
+to disable it is rejected with 422. The profile is named on the cover, in the
+footer, in the preview, in the `X-Deidentification-Profile` response header,
+and on the `export.tumor_board_packet` activity event. It is de-identification,
+not anonymisation.
+
+What the profile removes, without editing the stored rows: the free-text
+subject label; account display names and email addresses (an entered-by line
+is a `reader-` token from the account id); original filenames and storage
+paths; and emails, telephone numbers, labelled record numbers and long digit
+strings inside timepoint labels, treatment notes, the diagnosis line and
+capture captions. Each removal is listed in the packet. Study dates, treatment
+dates and pathology report dates are kept, because the meeting, the RANO
+window and the 72-hour resection check depend on them. Image pixels are not
+altered. A name typed into free text without one of those patterns is not
+detected. The packet says so.
+
 ## Longitudinal comparison refuses to guess the direction of change
 
 A `SubjectRecord` groups several studies so they can be compared, and `cases`
@@ -682,9 +722,11 @@ attached, rather than silently detaching several — the destructive reading of
 "delete this group" is the one a user would not expect.
 
 **The subject label is a pseudonymous study identifier, not a patient
-identifier.** This application has no PHI story — no de-identification on ingest,
-no audit log, no roles — so a field that invited a name or an MRN would invite
-data it is not built to hold. The form says so where the label is typed.
+identifier.** This application has no de-identification on ingest, no audit
+log and no roles, so a field that invited a name or an MRN would invite data
+it is not built to hold. The form says so where the label is typed. The tumor
+board packet is the exception on the way out: profile `packet-v1` omits the
+label from that document and does not change the stored row.
 
 **The timeline is a table, not a line chart.** A series here is two or three
 sparse acquisitions; a line between them implies the volume took a path it was

@@ -80,7 +80,12 @@ spellings of the same event.
 | Subjects | `subject.created`, `subject.updated`, `subject.deleted` |
 | Clinical records | `pathology.recorded`, `pathology.deleted`, `rano.recorded` |
 | Treatment | `treatment.added`, `treatment.updated`, `treatment.deleted` |
-| Exports | `export.measurements_csv`, `export.segmentation`, `export.capture`, `export.report_pdf` |
+| Exports | `export.measurements_csv`, `export.segmentation`, `export.capture`, `export.report_pdf`, `export.tumor_board_packet` |
+
+`export.tumor_board_packet` is recorded only after a packet PDF has been
+assembled. The detail names the de-identification profile (`packet-v1`), the
+capture count and the result ids. It does not copy a subject label, an account
+name, an email address or a filename. A failed assembly does not record an export.
 
 **Exports are recorded because an export is the moment data leaves the
 application** — the event most worth having a record of. Only the *attachment*

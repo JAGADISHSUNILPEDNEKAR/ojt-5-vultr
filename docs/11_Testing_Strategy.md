@@ -15,3 +15,9 @@
 `backend/tests/test_report_pdf.py` opens the assembled PDF with pypdf. It checks the nine report sections, the stored PNG dimensions, the research-use disclaimer and provenance line on every page, the synthetic and invalid stamps, a verified result with no warning stamp, a missing model identity left as "not recorded", ownership, capture-to-result association, a malformed PNG, a composer failure that returns no path and records no export, and `export.report_pdf`.
 
 `frontend/src/pages/ReportPage.test.tsx` checks the generate action, the capture ids it sends, the loading and ready states, an error that re-enables the button, an empty capture list that does not call the API, and that the on-screen sections still render.
+
+## Tumor board packet
+
+`backend/tests/test_tumor_board_packet.py` opens the assembled PDF with pypdf. It checks section order, the §7.6 cover disclaimer, profile `packet-v1`, an embedded stored PNG, preserved volumes including a null that stays unavailable and a zero that stays zero, RANO criteria version and reader attribution, treatment order, explicit empty treatment / pathology / resection states, identifier leakage, owner scope, a capture from another case, an export recorded only on success, and that the Item 6 report PDF still carries §7.5 and does not carry this profile.
+
+`frontend/src/pages/TumorBoardPage.test.tsx` checks the section preview, missing-information text, the de-identification notice, the absence of a control that disables it, generate and download, a loading state that ignores a second click, and an API failure that re-enables the button. `SubjectsPage.test.tsx` checks the subject-page entry point.

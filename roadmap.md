@@ -109,7 +109,7 @@ In order. Each step is useless without the one before it.
 | **Viewer measurement tools** ✅ **done** — caliper, region with mean±SD, and key images, all saved on the case | W/L presets and a cursor intensity readout still absent. Intensity is labelled arbitrary units |
 | **2×2 linked multi-sequence compare** | Readers compare T1ce / T2 / FLAIR simultaneously; thumbnails are previews, not panes |
 | **Audit trail, roles, de-identification on ingest** | ⚠️ **partly done** — an append-only *activity history* ships (writes + exports, owner-scoped); it is deliberately **not** called an audit trail, because roles and tamper-resistant storage are missing. See [docs/activity_history.md](docs/activity_history.md) §6 |
-| **Tumor board packet** | Anonymised key images + volume table + timeline as one PDF. Low effort, high visibility, no new medical claims |
+| **Tumor board packet** ✅ **done** | De-identified key slices, volume table, RANO criteria and calculated category, treatment chronology, pathology and extent of resection, as one PDF. Profile `packet-v1` is on by default and cannot be switched off. This is de-identification, not anonymisation |
 
 ---
 
@@ -161,7 +161,7 @@ must land before any departmental use.
 | P0-3 ET flag + derived ratios | **done** |
 | P0-4 Centroid fix | **done** |
 | P0-5 Composite Dice / HD95 | **done** |
-| P0-6 Exports | **done** — measurements CSV, segmentation NIfTI, and the server-assembled PDF. The browser renders the slices; `POST /api/v1/results/{id}/report.pdf` composes them with the stored result. Item 7 (tumor board packet) is not part of this |
+| P0-6 Exports | **done** — measurements CSV, segmentation NIfTI, and the server-assembled PDF. The browser renders the slices; `POST /api/v1/results/{id}/report.pdf` composes them with the stored result. The tumor board packet is a separate document |
 | P0-7 Worklist | **done** |
 | P0-8 Deletion + retention | **partly done** — owner-scoped delete with files removed and a 409 guard while a job is active; no scheduled retention sweep yet |
 | P0-9 Domain-shift flag | **done** — shipped as the input-similarity check; see [docs/input_domain_check.md](docs/input_domain_check.md) |
@@ -180,4 +180,5 @@ must land before any departmental use.
 | P2 Per-sequence window/level + presets | **done** — percentile pairs named by sequence, with a voxel-value readout in arbitrary units |
 | P2 Multi-sequence reading grid | **done** — 2×2 linked panes, one plane, per-pane window and overlay |
 | P2 Slice capture substrate | **done** — canvas PNG stored beside the view reference with the provenance verdict stamped on it |
-| P2 (remaining) | **roles** · read events · tumor board packet |
+| P2 Tumor board packet | **done** — `POST /api/v1/cases/{case_id}/tumor-board-packet.pdf`, profile `packet-v1` |
+| P2 (remaining) | **roles** · read events |
