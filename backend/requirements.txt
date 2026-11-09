@@ -14,3 +14,9 @@ scipy>=1.11.0,<2.0.0
 torch>=2.2.0
 pytest>=8.3.0,<9.0.0
 httpx>=0.27.0,<1.0.0
+# Item 6. fpdf2 composes the report PDF from result data and browser-captured
+# PNGs. It does not render MRI. No cairo and no pango. Pillow is a dependency
+# of fpdf2 and is used only to embed those PNGs.
+fpdf2>=2.8.2,<2.9
+# Test-only reader for page text, embedded images and PDF metadata.
+pypdf>=5.1,<6

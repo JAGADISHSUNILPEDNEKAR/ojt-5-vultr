@@ -10,3 +10,5 @@ numpy>=2.0.0,<3.0.0
 scipy>=1.11.0,<2.0.0
 torch>=2.2.0
 httpx>=0.27.0,<1.0.0
+# Item 6. Pure-Python PDF composition. No cairo and no pango.
+fpdf2>=2.8.2,<2.9
