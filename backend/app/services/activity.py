@@ -65,6 +65,7 @@ ACTIONS: frozenset[str] = frozenset(
         "export.segmentation",
         "export.capture",
         "export.report_pdf",
+        "export.tumor_board_packet",
     }
 )
 

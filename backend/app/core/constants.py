@@ -212,6 +212,11 @@ class ErrorCode(StrEnum):
     REPORT_PROVENANCE_UNAVAILABLE = "REPORT_PROVENANCE_UNAVAILABLE"
     REPORT_CAPTURES_REQUIRED = "REPORT_CAPTURES_REQUIRED"
 
+    # Tumor board packet (item 7). De-identification is mandatory; the composer
+    # serialises stored records and stored PNGs.
+    PACKET_PDF_FAILED = "PACKET_PDF_FAILED"
+    PACKET_DEIDENTIFICATION_LOCKED = "PACKET_DEIDENTIFICATION_LOCKED"
+
     # Input content (hardening)
     EMPTY_VOLUME = "EMPTY_VOLUME"
 
