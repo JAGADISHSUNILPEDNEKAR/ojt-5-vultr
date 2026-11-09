@@ -12,16 +12,74 @@
 
 // ─── NIfTI Volume ────────────────────────────────────────────────────────────
 
+/**
+ * Header fields and the stored voxel payload retained from a parsed NIfTI.
+ *
+ * `NiftiVolume.data` is a float32 view for display. It is not a safe thing to
+ * write back on its own: the original datatype, endianness, qform/sform,
+ * quaternion, srows and scaling fields are not recoverable from that view.
+ * The writer copies `headerBytes` and, when the voxels are unchanged,
+ * `voxelBytes`.
+ */
+export interface NiftiSource {
+  /** 1 for `n+1`, 2 for `n+2`. */
+  version: 1 | 2;
+  littleEndian: boolean;
+  datatypeCode: number;
+  bitsPerVoxel: number;
+  /**
+   * Uncompressed bytes from file offset 0 through `voxOffset`. This is the
+   * header, the extension flag and any extensions. It is not rebuilt.
+   */
+  headerBytes: Uint8Array;
+  /**
+   * Stored voxel payload in file order. `scl_slope` / `scl_inter` are not
+   * applied. These are not display-windowed values.
+   */
+  voxelBytes: Uint8Array;
+  /** Full `dim` array, including `dim[0]` and the trailing entries. */
+  dims: readonly number[];
+  /** Full `pixdim`, including `pixdim[0]` (qfac). */
+  pixDims: readonly number[];
+  voxOffset: number;
+  sclSlope: number;
+  sclInter: number;
+  /** Spatial units in the low 3 bits, temporal units in the next 3. */
+  xyztUnits: number;
+  qformCode: number;
+  sformCode: number;
+  quaternionB: number;
+  quaternionC: number;
+  quaternionD: number;
+  qoffsetX: number;
+  qoffsetY: number;
+  qoffsetZ: number;
+  srowX: readonly [number, number, number, number];
+  srowY: readonly [number, number, number, number];
+  srowZ: readonly [number, number, number, number];
+  /**
+   * Affine the parser exposed, copied so a later edit of `volume.affine`
+   * cannot be mistaken for the header.
+   */
+  affine: Float64Array;
+}
+
 /** Parsed NIfTI volume with geometry preserved. */
 export interface NiftiVolume {
-  /** Raw voxel data as a typed array. */
+  /** Voxel values as float32. Scaling fields are not applied. */
   data: Float32Array;
   /** 3D shape [dim0, dim1, dim2]. */
   shape: [number, number, number];
   /** 4×4 affine matrix (row-major, 16 floats). */
   affine: Float64Array;
-  /** Voxel spacing in mm [sx, sy, sz]. */
+  /** Voxel spacing in mm [sx, sy, sz]. Absolute `pixdim`, not a rebuilt grid. */
   spacing: [number, number, number];
+  /**
+   * Present when this volume was parsed from a NIfTI file. Volumes built in
+   * memory for display tests do not have it, and the writer rejects those
+   * rather than inventing a header.
+   */
+  source?: NiftiSource;
 }
 
 /** Subset of volume geometry needed for alignment checks. */
