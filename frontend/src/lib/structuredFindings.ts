@@ -9,6 +9,9 @@
  * Field sources, all on the model's own composites and derived measures:
  *
  * - WT / TC / ET volume: `volume_cm3`, cm³.
+ * - NE volume, diameter and product: `non_enhancing`, the stored labels 1+2
+ *   measurement. A missing object is `unavailable`, not zero. The T2/FLAIR
+ *   specificity sentence is the measurement's label, not an impression.
  * - Maximal diameter: `extent.max_3d_mm`, the longest voxel-centre distance, mm.
  * - Bidimensional product: `extent.bidimensional_product_mm2`, mm². This is
  *   the stored product. It is not recomputed from the in-plane axes, and it
@@ -32,7 +35,12 @@ import type {
   CompositeRegionKey,
   CompositeRegionMeasurement,
   DerivedMeasures,
+  NonEnhancingMeasurement,
 } from "../types/api";
+
+/** Required beside the non-enhancing measurement. Not an impression. */
+export const T2_FLAIR_CAVEAT =
+  "T2/FLAIR signal is not specific to tumour. It may include treatment effect and gliosis.";
 
 /** §7.7, with the two provenance slots left for the stored result. */
 export const STRUCTURED_FINDINGS_DISCLAIMER_TEMPLATE =
@@ -51,6 +59,11 @@ export interface StructuredFindingsProvenance {
 export interface StructuredFindingsSource {
   composites: readonly CompositeRegionMeasurement[] | null | undefined;
   derived: DerivedMeasures | null | undefined;
+  /**
+   * Stored non-enhancing measurement. Omitted on results that predate it.
+   * The formatter does not invent a volume for that case.
+   */
+  nonEnhancing?: NonEnhancingMeasurement | null;
   provenance?: StructuredFindingsProvenance | null;
 }
 
@@ -87,16 +100,18 @@ function quantity(
   return unit ? `${formatted} ${unit}` : formatted;
 }
 
-function volumeLine(region: CompositeRegionMeasurement | null): string {
+function volumeLine(region: { volume_cm3: number } | null): string {
   if (!region) return FINDINGS_UNAVAILABLE;
   return quantity(region.volume_cm3, 2, "cm\u00b3");
 }
 
-function diameterLine(region: CompositeRegionMeasurement | null): string {
+function diameterLine(region: { extent: { max_3d_mm: number } | null } | null): string {
   return quantity(region?.extent?.max_3d_mm, 1, "mm");
 }
 
-function productLine(region: CompositeRegionMeasurement | null): string {
+function productLine(
+  region: { extent: { bidimensional_product_mm2: number } | null } | null,
+): string {
   return quantity(region?.extent?.bidimensional_product_mm2, 0, "mm\u00b2");
 }
 
@@ -146,6 +161,10 @@ export function formatStructuredFindings(source: StructuredFindingsSource): stri
     `WT bidimensional product: ${productLine(regions.WT)}`,
     `TC bidimensional product: ${productLine(regions.TC)}`,
     `ET bidimensional product: ${productLine(regions.ET)}`,
+    `NE volume: ${volumeLine(source.nonEnhancing ?? null)}`,
+    `NE maximal diameter: ${diameterLine(source.nonEnhancing ?? null)}`,
+    `NE bidimensional product: ${productLine(source.nonEnhancing ?? null)}`,
+    T2_FLAIR_CAVEAT,
     `ET presence: ${presenceLine(source.derived)}`,
     `Necrotic fraction: ${percentLine(source.derived?.necrotic_fraction_of_core)}`,
     `Edema-to-core ratio: ${quantity(source.derived?.edema_to_core_ratio, 2, "")}`,

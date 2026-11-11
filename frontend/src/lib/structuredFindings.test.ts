@@ -10,11 +10,16 @@
 import { describe, expect, it } from "vitest";
 
 import { realMeasurements } from "../test/measurementFixtures";
-import type { CompositeRegionMeasurement, DerivedMeasures } from "../types/api";
+import type {
+  CompositeRegionMeasurement,
+  DerivedMeasures,
+  NonEnhancingMeasurement,
+} from "../types/api";
 import {
   FINDINGS_NOT_RECORDED,
   FINDINGS_UNAVAILABLE,
   STRUCTURED_FINDINGS_DISCLAIMER_TEMPLATE,
+  T2_FLAIR_CAVEAT,
   formatStructuredFindings,
   structuredFindingsDisclaimer,
   type StructuredFindingsSource,
@@ -61,6 +66,10 @@ const FIELD_LABELS = [
   "WT bidimensional product",
   "TC bidimensional product",
   "ET bidimensional product",
+  "NE volume",
+  "NE maximal diameter",
+  "NE bidimensional product",
+  "T2/FLAIR signal is not specific to tumour. It may include treatment effect and gliosis.",
   "ET presence",
   "Necrotic fraction",
   "Edema-to-core ratio",
@@ -320,5 +329,54 @@ describe("formatStructuredFindings", () => {
       expect(body).not.toMatch(/\b(impression|assessment|diagnosis)\b/);
       expect(lines(text)[0]).toContain("no interpretation, impression or comparison");
     }
+  });
+
+  it("copies the stored non-enhancing measurement and keeps a missing one unavailable", () => {
+    const missing = block();
+    expect(field(missing, "NE volume")).toBe(FINDINGS_UNAVAILABLE);
+    expect(field(missing, "NE maximal diameter")).toBe(FINDINGS_UNAVAILABLE);
+    expect(field(missing, "NE bidimensional product")).toBe(FINDINGS_UNAVAILABLE);
+    expect(missing).not.toContain("NE volume: 0.00");
+    expect(missing).toContain(T2_FLAIR_CAVEAT);
+    expect(field(missing, "WT volume")).toBe(`${composite("WT").volume_cm3.toFixed(2)} cm³`);
+
+    const measured: NonEnhancingMeasurement = {
+      key: "NE",
+      region: "NE (Non-enhancing / T2-FLAIR signal)",
+      labels: [1, 2],
+      source: "segmentation_mask",
+      voxel_count: 1250,
+      volume_mm3: 1250,
+      volume_cm3: 1.25,
+      present: true,
+      bounding_box: null,
+      centroid_voxel_mm_offset: null,
+      centroid_scanner_mm: null,
+      extent: {
+        max_3d_mm: 6,
+        major_axis_mm: 6,
+        minor_axis_mm: 0,
+        bidimensional_product_mm2: 0,
+        reference_slice_index: 2,
+        reference_slice_axis: 2,
+      },
+      caveat: T2_FLAIR_CAVEAT,
+    };
+    const text = block({ nonEnhancing: measured });
+    expect(field(text, "NE volume")).toBe("1.25 cm³");
+    expect(field(text, "NE maximal diameter")).toBe("6.0 mm");
+    expect(field(text, "NE bidimensional product")).toBe("0 mm²");
+    const empty: NonEnhancingMeasurement = {
+      ...measured,
+      voxel_count: 0,
+      volume_mm3: 0,
+      volume_cm3: 0,
+      present: false,
+      extent: null,
+    };
+    expect(field(block({ nonEnhancing: empty }), "NE volume")).toBe("0.00 cm³");
+    expect(field(block({ nonEnhancing: empty }), "NE maximal diameter")).toBe(FINDINGS_UNAVAILABLE);
+    expect(text).toContain(T2_FLAIR_CAVEAT);
+    expect(text).not.toMatch(/confirmed non-enhancing tumour|active tumour volume|true infiltrative/i);
   });
 });

@@ -229,6 +229,21 @@ function summariseMeasurements(m: Measurements) {
       "WT contains TC contains ET, so these volumes are not additive. " +
       "Extents are automated mask measurements between voxel centres, not " +
       "caliper readings, and no RANO response category is computed.",
+    nonEnhancing: m.non_enhancing
+      ? {
+          key: m.non_enhancing.key,
+          labels: m.non_enhancing.labels,
+          source: m.non_enhancing.source,
+          present: m.non_enhancing.present,
+          volumeCm3: m.non_enhancing.volume_cm3,
+          maxExtentMm: m.non_enhancing.extent?.max_3d_mm ?? null,
+          bidimensionalProductMm2: m.non_enhancing.extent?.bidimensional_product_mm2 ?? null,
+          caveat: m.non_enhancing.caveat,
+        }
+      : null,
+    nonEnhancingNote:
+      "Separate from WT, TC and ET. Not a tumour diagnosis. " +
+      "T2/FLAIR signal is not specific to tumour. It may include treatment effect and gliosis.",
     derived: m.derived
       ? {
           enhancingTumorPresent: m.derived.enhancing_tumor_present,

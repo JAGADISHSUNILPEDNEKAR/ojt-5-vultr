@@ -189,6 +189,28 @@ export interface RegionMeasurement {
   extent: ExtentStats | null;
 }
 
+/**
+ * Non-enhancing / T2-FLAIR signal: stored labels 1 and 2, excluding label 4.
+ *
+ * Reported beside WT, TC and ET. Not one of those regions, and not a tumour
+ * diagnosis. `caveat` is the specificity limit that travels with the number.
+ */
+export interface NonEnhancingMeasurement {
+  key: "NE";
+  region: string;
+  labels: number[];
+  source: "segmentation_mask";
+  voxel_count: number;
+  volume_mm3: number;
+  volume_cm3: number;
+  present: boolean;
+  bounding_box: { min: number[]; max: number[] } | null;
+  centroid_voxel_mm_offset: number[] | null;
+  centroid_scanner_mm: number[] | null;
+  extent: ExtentStats | null;
+  caveat: string;
+}
+
 /** A nested region: the union of several BraTS labels, with no single label. */
 export interface CompositeRegionMeasurement {
   key: CompositeRegionKey;
@@ -224,6 +246,11 @@ export interface Measurements {
   foreground_volume_cm3: number;
   regions: RegionMeasurement[] | null;
   composites: CompositeRegionMeasurement[] | null;
+  /**
+   * Absent on results stored before this measurement existed. Missing stays
+   * null and must not be shown as 0.
+   */
+  non_enhancing?: NonEnhancingMeasurement | null;
   derived: DerivedMeasures | null;
 }
 
