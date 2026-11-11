@@ -881,9 +881,13 @@ sets `measurement_source` to `automated_extent` and every assessment computed
 from it carries a reason saying it is not a RANO assessment. `criteria_version`
 names the rule set behind every result. RANO 2010 is
 `RANO 2010 (high-grade glioma)`. RANO 2.0 is `RANO 2.0 (2023)`, a separate
-calculator and a separate stored row. A null version on a historical
-`rano_assessments` row is RANO 2010 and is not rewritten. See
-[docs/rano_response_assessment.md](docs/rano_response_assessment.md) for both
+calculator and a separate stored row. RANO-LGG is `RANO-LGG (2011)`, a third
+calculator in `app/services/rano_lgg.py` and a third stored row,
+`rano_lgg_assessments`. Its measurement is the reader-entered T2/FLAIR product,
+not the automated NE measurement and not the enhancing SPD. A null version on a
+historical `rano_assessments` row is RANO 2010 and is not rewritten. The model's
+WHO grade does not select any of the three. See
+[docs/rano_response_assessment.md](docs/rano_response_assessment.md) for the
 rule sets, their sources and their limits.
 
 ## Side by side makes the registration caveat literal

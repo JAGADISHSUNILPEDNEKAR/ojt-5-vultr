@@ -475,8 +475,8 @@ specific to tumour. It may include treatment effect and gliosis." Label 1
 still conflates necrosis with the former non-enhancing tumour label; this
 measurement does not split them and does not call the signal tumour. A reader
 correction is measured by the same service and stored beside the model
-measurements. RANO 2.0 does not call a category from `NE`. RANO-LGG is not
-implemented here.
+measurements. RANO 2.0 does not call a category from `NE`. RANO-LGG does not
+either: its target-lesion product is entered by the reader.
 
 ---
 
@@ -540,6 +540,27 @@ Without this, half the model's declared cohort has no response pathway at all.
 * **Acceptance:** the criteria set is selected by the reader, never inferred from
   the model's grade output — the model's group is not a diagnosis and must not
   silently pick a response standard.
+
+**Shipped.** RANO-LGG is a third calculator, version `RANO-LGG (2011)`, stored
+in `rano_lgg_assessments`. It does not write `rano_assessments` or
+`rano_2_assessments`, and a row stored under another version string is not
+recategorised. The reader selects the version. A WHO grade group of `2-3` or
+`4`, a numeric grade, and a recorded pathology grade do not.
+
+The rules are the 2011 low-grade criteria (van den Bent et al., *Lancet Oncol*
+2011;12(6):583-593), taken from the reproduction published with permission from
+that paper and from the comparison point in Kim et al., *Semin Radiat Oncol*
+2015, Table 1. Partial response is a ≥50% decrease from baseline, sustained
+≥4 weeks. Minor response is a decrease of ≥25% and <50% from baseline, with no
+duration. Progression is a ≥25% increase from the smallest prior reader-entered
+product, on a stable or increasing corticosteroid dose, or a new lesion, new or
+increased enhancement, clinical deterioration, or unequivocal progression of
+non-measurable disease. Complete response requires a recorded corticosteroid
+dose of zero. The T2/FLAIR product is entered by the reader. The stored `NE`
+measurement is not used. This is a subset: physiologic steroid replacement, an
+automatic radiotherapy window, and volumetric thresholds are not implemented.
+The panel shows every entered criteria set for a timepoint, including when they
+disagree, and shows the §7.9 wording.
 
 ---
 
@@ -937,7 +958,7 @@ Maintain alongside `roadmap.md` §9.
 | 10 | In-viewer brush and eraser | 3 | L | §7.8 | **done** |
 | 11 | Non-enhancing / T2-FLAIR disease | 4 | S | — | **done** |
 | 12 | RANO 2.0 | 4 | M | §7.9 | **done** |
-| 13 | RANO-LGG | 4 | M | §7.9 | not started |
+| 13 | RANO-LGG | 4 | M | §7.9 | **done** |
 | 14 | Demographic / clinical context record | 4 | S | §7.10 | not started |
 | 15 | Reference-sequence viewing | 4 | M | §7.11 | not started |
 | 16 | Roles + read events → audit trail | 5 | L | §7.12 | not started |

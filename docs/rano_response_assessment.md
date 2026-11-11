@@ -1,7 +1,7 @@
 # RANO response assessment
 
-**Status:** shipped as a calculator. RANO 2010 built 2026-10-03. RANO 2.0 added 2026-11-11.
-**Criteria:** `RANO 2010 (high-grade glioma)` and, separately, `RANO 2.0 (2023)`.
+**Status:** shipped as a calculator. RANO 2010 built 2026-10-03. RANO 2.0 added 2026-11-11. RANO-LGG added 2026-11-11.
+**Criteria:** `RANO 2010 (high-grade glioma)`, `RANO 2.0 (2023)`, and, separately, `RANO-LGG (2011)`.
 **What it is:** published thresholds applied to criteria a reader enters.
 **What it is not:** a measurement, a prediction, or an automated RANO assessment.
 
@@ -138,6 +138,11 @@ omission is visible. This is the same rule the volume timeline applies.
   was written only by the RANO 2010 path. The null is not backfilled. Categories
   are still computed on read, each series from its own rows. One study can hold
   both. Editing one does not write the other.
+- **RANO-LGG (2011) is a third calculator.** Version string `RANO-LGG (2011)`.
+  Inputs are stored in `rano_lgg_assessments`. Saving or editing that row does
+  not write `rano_assessments` or `rano_2_assessments`. A row whose stored
+  version is not `RANO-LGG (2011)` is not recategorised under the current
+  rules. The model's WHO grade does not select it.
 - **Treatment detail is free text.** Dose, fractionation and regimen live in a
   label and nothing computes on them. Only a radiotherapy course's end changes an
   assessment.
@@ -181,7 +186,8 @@ treated as stable. A measured increase or a measured response in that case stays
 
 - Volumetric thresholds (65% decrease, 40% increase). Mask volumes are not RANO
   measurements.
-- Minor response, and RANO-LGG as a non-enhancing-primary criteria set (item 13).
+- Minor response. RANO-LGG is a separate criteria set (section 8) and is not
+  applied by this calculator.
 - iRANO. Confirmation is not extended for immunotherapy.
 - KPS, ECOG and NANO numeric thresholds. Clinical status is the entered value.
 - A physiologic corticosteroid replacement dose, as distinct from any dose above
@@ -195,11 +201,80 @@ treated as stable. A measured increase or a measured response in that case stays
   product. T2/FLAIR signal is not specific to tumour. It may include treatment
   effect and gliosis.
 
-The panel states the §7.9 wording and, when both versions have a result and
-they differ, shows both. It does not choose.
+The panel states the §7.9 wording and, when more than one version has a result
+and they differ, shows each of them. It does not choose.
+
+## 8. RANO-LGG, as implemented
+
+**Source.** van den Bent MJ, Wefel JS, Schiff D, et al. Response assessment in
+neuro-oncology (a report of the RANO group): assessment of outcome in trials of
+diffuse low-grade gliomas. *Lancet Oncol.* 2011;12(6):583-593.
+doi:10.1016/S1470-2045(11)70057-2.
+
+The Lancet table is not available as open full text in this repository. The
+thresholds below are those reproduced with permission from that paper in
+Chukwueke UN, Wen PY. Use of the Response Assessment in Neuro-Oncology (RANO)
+criteria in clinical trials and clinical practice. *CNS Oncol.* 2019;8(1):CNS28.
+Table 3. doi:10.2217/cns-2018-0007. The comparison point for progression, and
+the requirement that a size increase be on a stable or increasing corticosteroid
+dose, are the working-group criteria restated by Kim MM, Lawrence TS, Cao Y.
+*Semin Radiat Oncol.* 2015;25(3):172-180. Table 1, which cites van den Bent 2011.
+The minor-response bounds follow van den Bent MJ, et al. *Neuro-Oncology.* 2025.
+doi:10.1093/neuonc/noaf173: at least a 25% and less than a 50% reduction. That
+matches the 2019 table, where stable disease is a decrease of less than 25% and
+partial response is at least 50%. The 2019 prose also says ">25% but <50%".
+Exactly 25% is implemented as minor response because stable disease in the table
+excludes it, and the 2025 paper by the original first author says "at least 25%".
+
+This is a supported subset. It is not complete compliance with the 2011 paper.
+
+**What is implemented.**
+
+| Rule | Implementation |
+|---|---|
+| Measurement | Reader-entered product of perpendicular diameters of the T2/FLAIR target lesion. Stored as `t2_flair_spd_mm2`. The automated `NE` measurement is not accepted as that product. An `automated_extent` source is `not_evaluable` and is not the baseline |
+| Baseline | The earliest reader-entered RANO-LGG study. The baseline itself is `not_evaluable` |
+| Complete response | Product of 0, no new lesion, no new or increased enhancement, reader confirms residual enhancement is absent, recorded corticosteroid dose of 0, clinical status stable or improved. No four-week hold: the reproduced table states that duration for partial response only |
+| Partial response | At least 50% decrease from baseline, same or lower corticosteroid dose than baseline, clinical status stable or improved, no new lesion and no new or increased enhancement, still present on a study at least 28 days later. Until then the category is `not_evaluable` with provisional `PR` |
+| Minor response | Decrease of at least 25% and less than 50% from baseline, with the same steroid, clinical, and lesion conditions as partial response. No duration is applied |
+| Stable disease | None of the response or progression categories, corticosteroid dose same or lower than baseline, clinical status stable or improved, and the product has not increased by 25% or more |
+| Progression | Any of: a new lesion the reader does not attribute to radiation effect; new or increased enhancement; clinical deterioration as entered; unequivocal progression of non-measurable disease; or a product at least 25% above the smallest prior reader-entered product (baseline or best response) on a corticosteroid dose stable or higher than the dose at that nadir |
+| Non-measurable disease | Percentage thresholds are not applied. Stable disease or progression then depends on the entered clinical, steroid, and unequivocal-progression findings |
+| Missing values | A missing product is not zero. A missing corticosteroid dose is not zero and is not stable. Either leaves the affected category `not_evaluable` |
+
+Progression is compared with the nadir. Partial response, minor response, and
+complete response are compared with baseline. A size increase on a reduced
+corticosteroid dose is not called progression. An increase in corticosteroids
+alone is not progression.
+
+**What is not implemented.**
+
+- A physiologic corticosteroid replacement dose. Complete response requires a
+  recorded dose of zero. Any dose above zero is not treated as "off
+  corticosteroids".
+- An automatic post-radiotherapy window. Whether new T2/FLAIR signal is
+  radiation effect is the reader's judgement. The radiation field is not known.
+- Failure to return for evaluation, death, and attribution of deterioration to
+  a comorbid event. Clinical status is the entered value.
+- KPS, cognition, seizure control, and patient-reported outcomes.
+- Volumetric thresholds and growth-rate kinetics, including those discussed in
+  the 2025 RANO perspective. Those are not the 2011 criteria.
+- A numeric minimum diameter. The reader marks the lesion measurable or not.
+- iRANO.
+- Using `NE` (BraTS labels `{1, 2}`) as the T2/FLAIR target-lesion product.
+  T2/FLAIR signal is not specific to tumour. It may include treatment effect
+  and gliosis.
+
+The reader's selection is the only way a study is assessed under this version.
+A predicted WHO grade of 2, 3, or 4, a missing grade, and a recorded pathology
+grade do not create or change a RANO-LGG row.
 
 ## Sources
 
+- [Response assessment in neuro-oncology (a report of the RANO group): assessment of outcome in trials of diffuse low-grade gliomas](https://doi.org/10.1016/S1470-2045(11)70057-2) — van den Bent et al., *Lancet Oncol* 2011. Primary RANO-LGG paper
+- [Use of the Response Assessment in Neuro-Oncology (RANO) criteria in clinical trials and clinical practice](https://doi.org/10.2217/cns-2018-0007) — Chukwueke and Wen, *CNS Oncol* 2019. Table 3 reproduces the 2011 criteria with permission
+- [Advances in MR and PET imaging: assessing response in the treatment of low grade glioma](https://doi.org/10.1016/j.semradonc.2015.02.003) — Kim, Lawrence, and Cao, *Semin Radiat Oncol* 2015. Table 1 cites van den Bent 2011
+- [The use of minor response, volumetric assessment and growth rate kinetics as endpoints in grade 1–3 glioma clinical trials: A RANO perspective](https://doi.org/10.1093/neuonc/noaf173) — van den Bent et al., *Neuro-Oncology* 2025. Clarifies the 25% to <50% minor-response bounds. Volumetric proposals in that paper are not implemented
 - [Updated Response Assessment Criteria for High-Grade Gliomas: Response Assessment in Neuro-Oncology Working Group](https://pubmed.ncbi.nlm.nih.gov/20231676/) — Wen et al., RANO 2010
 - [RANO 2.0: Update to the Response Assessment in Neuro-Oncology Criteria for High- and Low-Grade Gliomas in Adults](https://pmc.ncbi.nlm.nih.gov/articles/PMC10860967/) — Wen et al., *J Clin Oncol* 2023
 - [A Neuroradiologist's Guide to Operationalizing the Response Assessment in Neuro-Oncology (RANO) Criteria Version 2.0 for Gliomas in Adults](https://www.ajnr.org/content/45/12/1846) — Ellingson et al., AJNR 2024
