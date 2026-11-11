@@ -30,6 +30,7 @@ from app.db.models import (
     PathologyRecord,
     Rano2AssessmentRecord,
     RanoAssessmentRecord,
+    RanoLggAssessmentRecord,
     ResultRecord,
     SubjectRecord,
     TreatmentEventRecord,
@@ -56,7 +57,7 @@ from app.schemas.subjects import (
     TreatmentEventListResponse,
     TreatmentEventResponse,
 )
-from app.services import pathology, rano, resection
+from app.services import pathology, rano, rano_lgg, resection
 from app.services.activity import ActivityService, changed_field_names
 
 logger = logging.getLogger(__name__)
@@ -525,27 +526,89 @@ class SubjectService:
         )
         return record
 
+    def upsert_rano_lgg(
+        self, case: CaseRecord, payload: RanoAssessmentInput
+    ) -> RanoLggAssessmentRecord:
+        """Store RANO-LGG inputs. Does not write RANO 2010 or RANO 2.0."""
+        record = case.rano_lgg_assessment
+        if record is None:
+            record = RanoLggAssessmentRecord(
+                case_id=case.case_id,
+                user_id=self.owner_id,
+                criteria_version=rano_lgg.CRITERIA_VERSION_RANO_LGG,
+                clinical_status=payload.clinical_status,
+            )
+            self.session.add(record)
+
+        record.criteria_version = rano_lgg.CRITERIA_VERSION_RANO_LGG
+        record.t2_flair_spd_mm2 = payload.t2_flair_spd_mm2
+        record.measurement_source = payload.measurement_source
+        record.measurable_disease = payload.measurable_disease
+        record.new_lesion = payload.new_lesion
+        record.new_or_increased_enhancement = payload.new_or_increased_enhancement
+        record.unequivocal_nonmeasurable_progression = (
+            payload.unequivocal_nonmeasurable_progression
+        )
+        record.residual_enhancement = payload.residual_enhancement
+        record.steroid_dose_mg = payload.steroid_dose_mg
+        record.clinical_status = payload.clinical_status
+        self.session.flush()
+        logger.info("rano_lgg_assessment_saved", extra={"case_id": case.case_id})
+        self.activity.record(
+            "rano.recorded",
+            entity_type="case",
+            entity_id=case.case_id,
+            changed_fields=sorted(payload.model_dump().keys()),
+            detail=rano_lgg.CRITERIA_VERSION_RANO_LGG,
+        )
+        return record
+
     def rano_record_response(
-        self, record: RanoAssessmentRecord | Rano2AssessmentRecord
+        self, record: RanoAssessmentRecord | Rano2AssessmentRecord | RanoLggAssessmentRecord
     ) -> RanoAssessmentRecordResponse:
+        if isinstance(record, RanoLggAssessmentRecord):
+            return RanoAssessmentRecordResponse(
+                case_id=record.case_id,
+                spd_mm2=None,
+                measurement_source=record.measurement_source,  # type: ignore[arg-type]
+                measurable_disease=record.measurable_disease,
+                new_lesion=record.new_lesion,
+                non_enhancing_progression=False,
+                steroid_dose_mg=record.steroid_dose_mg,
+                clinical_status=record.clinical_status,  # type: ignore[arg-type]
+                criteria_version=record.criteria_version,
+                clinical_setting=None,
+                antiangiogenic_assessment=False,
+                t2_flair_spd_mm2=record.t2_flair_spd_mm2,
+                new_or_increased_enhancement=record.new_or_increased_enhancement,
+                unequivocal_nonmeasurable_progression=(
+                    record.unequivocal_nonmeasurable_progression
+                ),
+                residual_enhancement=record.residual_enhancement,
+                updated_at=record.updated_at,
+            )
         if isinstance(record, Rano2AssessmentRecord):
             version = record.criteria_version
             setting = record.clinical_setting
             antiangiogenic = record.antiangiogenic_assessment
+            non_enhancing = record.non_enhancing_progression
+            spd = record.spd_mm2
         else:
             version = rano.resolved_legacy_rano_2010_version(record.criteria_version)
             setting = None
             antiangiogenic = False
+            non_enhancing = record.non_enhancing_progression
+            spd = record.spd_mm2
         return RanoAssessmentRecordResponse(
             case_id=record.case_id,
-            spd_mm2=record.spd_mm2,
+            spd_mm2=spd,
             measurement_source=record.measurement_source,  # type: ignore[arg-type]
             measurable_disease=record.measurable_disease,
             new_lesion=record.new_lesion,
-            non_enhancing_progression=record.non_enhancing_progression,
+            non_enhancing_progression=non_enhancing,
             steroid_dose_mg=record.steroid_dose_mg,
             clinical_status=record.clinical_status,  # type: ignore[arg-type]
-            criteria_version=version,  # type: ignore[arg-type]
+            criteria_version=version,
             clinical_setting=setting,  # type: ignore[arg-type]
             antiangiogenic_assessment=antiangiogenic,
             updated_at=record.updated_at,
@@ -593,8 +656,20 @@ class SubjectService:
             calculator_note=rano.RANO_2_CALCULATOR_NOTE,
             limitations=list(rano.RANO_2_LIMITATIONS),
         )
+
+        lgg_inputs, excluded_lgg, missing_lgg = self._rano_lgg_inputs(subject)
+        assessed_lgg = rano_lgg.assess_series_rano_lgg(lgg_inputs)
+        lgg_set = RanoCriteriaSet(
+            criteria_version=rano_lgg.CRITERIA_VERSION_RANO_LGG,
+            assessments=[_timepoint_response(item) for item in assessed_lgg],
+            excluded_undated_case_ids=sorted(excluded_lgg),
+            missing_assessment_case_ids=sorted(missing_lgg),
+            calculator_note=rano_lgg.RANO_LGG_CALCULATOR_NOTE,
+            limitations=list(rano_lgg.RANO_LGG_LIMITATIONS),
+        )
         version_label = (
-            f"{rano.CRITERIA_VERSION} and {rano.CRITERIA_VERSION_RANO_2_0}"
+            f"{rano.CRITERIA_VERSION}, {rano.CRITERIA_VERSION_RANO_2_0}, and "
+            f"{rano_lgg.CRITERIA_VERSION_RANO_LGG}"
         )
 
         return SubjectRanoResponse(
@@ -606,7 +681,7 @@ class SubjectService:
             radiotherapy_end_dates=course_ends,
             radiotherapy_window_source=window_source,
             calculator_note=CALCULATOR_NOTE,
-            criteria_sets=[legacy_set, rano2_set],
+            criteria_sets=[legacy_set, rano2_set, lgg_set],
             disclaimer=rano.rano_disclaimer(version_label),
         )
 
@@ -655,6 +730,42 @@ class SubjectService:
                     antiangiogenic_assessment=getattr(
                         record, "antiangiogenic_assessment", False
                     ),
+                )
+            )
+        return inputs, excluded_undated, missing_assessment
+
+    def _rano_lgg_inputs(
+        self, subject: SubjectRecord
+    ) -> tuple[list[rano_lgg.RanoLggTimepointInput], list[str], list[str]]:
+        """Dated studies with a stored RANO-LGG row. Other criteria tables are not read."""
+        excluded_undated: list[str] = []
+        missing_assessment: list[str] = []
+        inputs: list[rano_lgg.RanoLggTimepointInput] = []
+        for case in subject.cases:
+            if case.study_date is None:
+                excluded_undated.append(case.case_id)
+                continue
+            record = case.rano_lgg_assessment
+            if record is None:
+                missing_assessment.append(case.case_id)
+                continue
+            inputs.append(
+                rano_lgg.RanoLggTimepointInput(
+                    case_id=case.case_id,
+                    study_date=case.study_date,
+                    criteria_version=record.criteria_version,
+                    t2_flair_spd_mm2=record.t2_flair_spd_mm2,
+                    measurement_source=record.measurement_source,
+                    measurable_disease=record.measurable_disease,
+                    new_lesion=record.new_lesion,
+                    new_or_increased_enhancement=record.new_or_increased_enhancement,
+                    unequivocal_nonmeasurable_progression=(
+                        record.unequivocal_nonmeasurable_progression
+                    ),
+                    residual_enhancement=record.residual_enhancement,
+                    steroid_dose_mg=record.steroid_dose_mg,
+                    clinical_status=record.clinical_status,
+                    timepoint_label=case.timepoint_label,
                 )
             )
         return inputs, excluded_undated, missing_assessment

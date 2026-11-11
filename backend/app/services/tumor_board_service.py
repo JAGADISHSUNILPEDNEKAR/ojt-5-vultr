@@ -26,6 +26,7 @@ from app.db.models import (
     PathologyRecord,
     Rano2AssessmentRecord,
     RanoAssessmentRecord,
+    RanoLggAssessmentRecord,
     ResultRecord,
     SliceCaptureRecord,
 )
@@ -36,7 +37,7 @@ from app.schemas.tumor_board import (
     SectionPreview,
     TumorBoardPreview,
 )
-from app.services import rano
+from app.services import rano, rano_lgg
 from app.services.deidentify import (
     PROFILE_ID,
     PROFILE_LABEL,
@@ -121,6 +122,11 @@ class RanoRow:
     category_note: str
     clinical_setting: str | None = None
     antiangiogenic_assessment: bool = False
+    # RANO-LGG. None on a RANO 2010 or RANO 2.0 row.
+    t2_flair_spd_mm2: float | None = None
+    new_or_increased_enhancement: bool | None = None
+    unequivocal_nonmeasurable_progression: bool | None = None
+    residual_enhancement: bool | None = None
 
 
 @dataclass
@@ -648,10 +654,11 @@ class TumorBoardService:
     ) -> tuple[list[RanoRow], list[str]]:
         calculated: dict[str, rano.TimepointAssessment] = {}
         calculated_2: dict[str, rano.TimepointAssessment] = {}
+        calculated_lgg: dict[str, rano.TimepointAssessment] = {}
         if case.subject_id is not None:
             series = self.subjects.rano_series(case.subject_id)
             # Top-level assessments are the RANO 2010 set. They are not recomputed
-            # under RANO 2.0.
+            # under RANO 2.0 or RANO-LGG.
             calculated = {
                 item.case_id: _assessment_from_response(item) for item in series.assessments
             }
@@ -667,10 +674,22 @@ class TumorBoardService:
                 calculated_2 = {
                     item.case_id: _assessment_from_response(item) for item in rano2.assessments
                 }
+            lgg = next(
+                (
+                    item
+                    for item in series.criteria_sets
+                    if item.criteria_version == rano_lgg.CRITERIA_VERSION_RANO_LGG
+                ),
+                None,
+            )
+            if lgg is not None:
+                calculated_lgg = {
+                    item.case_id: _assessment_from_response(item) for item in lgg.assessments
+                }
             missing = [
                 case_id
                 for case_id in series.missing_assessment_case_ids
-                if case_id not in calculated_2
+                if case_id not in calculated_2 and case_id not in calculated_lgg
             ]
         else:
             missing = []
@@ -690,7 +709,14 @@ class TumorBoardService:
                 )
                 if assessed_2:
                     calculated_2[case.case_id] = assessed_2[0]
-            if record is None and record_2 is None:
+            record_lgg = case.rano_lgg_assessment
+            if record_lgg is not None and case.study_date is not None:
+                assessed_lgg = rano_lgg.assess_series_rano_lgg(
+                    [_lgg_timepoint_input(case, record_lgg)]
+                )
+                if assessed_lgg:
+                    calculated_lgg[case.case_id] = assessed_lgg[0]
+            if record is None and record_2 is None and record_lgg is None:
                 missing = [case.case_id]
 
         rows: list[RanoRow] = []
@@ -698,7 +724,8 @@ class TumorBoardService:
         for item in allowed:
             legacy = item.rano_assessment
             current = item.rano_2_assessment
-            if legacy is None and current is None:
+            low_grade = item.rano_lgg_assessment
+            if legacy is None and current is None and low_grade is None:
                 if item.case_id not in seen_missing:
                     seen_missing.add(item.case_id)
                 continue
@@ -711,6 +738,12 @@ class TumorBoardService:
             if current is not None:
                 rows.append(
                     _rano_packet_row(item, current, label.text, calculated_2.get(item.case_id))
+                )
+            if low_grade is not None:
+                rows.append(
+                    _rano_packet_row(
+                        item, low_grade, label.text, calculated_lgg.get(item.case_id)
+                    )
                 )
         return rows, sorted(seen_missing)
 
@@ -859,6 +892,26 @@ class TumorBoardService:
         return list(by_result.values())
 
 
+def _lgg_timepoint_input(
+    case: CaseRecord, record: RanoLggAssessmentRecord
+) -> rano_lgg.RanoLggTimepointInput:
+    return rano_lgg.RanoLggTimepointInput(
+        case_id=case.case_id,
+        study_date=case.study_date,  # type: ignore[arg-type]
+        criteria_version=record.criteria_version,
+        t2_flair_spd_mm2=record.t2_flair_spd_mm2,
+        measurement_source=record.measurement_source,
+        measurable_disease=record.measurable_disease,
+        new_lesion=record.new_lesion,
+        new_or_increased_enhancement=record.new_or_increased_enhancement,
+        unequivocal_nonmeasurable_progression=record.unequivocal_nonmeasurable_progression,
+        residual_enhancement=record.residual_enhancement,
+        steroid_dose_mg=record.steroid_dose_mg,
+        clinical_status=record.clinical_status,
+        timepoint_label=case.timepoint_label,
+    )
+
+
 def _timepoint_input(
     case: CaseRecord, record: RanoAssessmentRecord | Rano2AssessmentRecord
 ) -> rano.TimepointInput:
@@ -902,12 +955,13 @@ def _assessment_from_response(item) -> rano.TimepointAssessment:
         measurement_source=item.measurement_source,
         reasons=list(item.reasons),
         criteria_version=item.criteria_version,
+        measurement_basis=item.measurement_basis,
     )
 
 
 def _rano_packet_row(
     case: CaseRecord,
-    record: RanoAssessmentRecord | Rano2AssessmentRecord,
+    record: RanoAssessmentRecord | Rano2AssessmentRecord | RanoLggAssessmentRecord,
     label: str | None,
     assessment: rano.TimepointAssessment | None,
 ) -> RanoRow:
@@ -933,34 +987,58 @@ def _rano_packet_row(
 
 def _rano_row(
     case: CaseRecord,
-    record: RanoAssessmentRecord | Rano2AssessmentRecord,
+    record: RanoAssessmentRecord | Rano2AssessmentRecord | RanoLggAssessmentRecord,
     label: str | None,
     assessment: rano.TimepointAssessment | None,
     note: str,
 ) -> RanoRow:
     entered_on = record.updated_at.date() if record.updated_at is not None else None
+    if isinstance(record, RanoLggAssessmentRecord):
+        spd_mm2 = None
+        non_enhancing = False
+        t2_flair = record.t2_flair_spd_mm2
+        increased = record.new_or_increased_enhancement
+        nonmeasurable = record.unequivocal_nonmeasurable_progression
+        residual = record.residual_enhancement
+        setting = None
+        antiangiogenic = False
+    else:
+        spd_mm2 = record.spd_mm2
+        non_enhancing = record.non_enhancing_progression
+        t2_flair = None
+        increased = None
+        nonmeasurable = None
+        residual = None
+        setting = getattr(record, "clinical_setting", None)
+        antiangiogenic = bool(getattr(record, "antiangiogenic_assessment", False))
     return RanoRow(
         case_id=case.case_id,
         study_date=case.study_date,
         timepoint_label=label,
-        spd_mm2=record.spd_mm2,
+        spd_mm2=spd_mm2,
         measurement_source=record.measurement_source,
         measurable_disease=record.measurable_disease,
         new_lesion=record.new_lesion,
-        non_enhancing_progression=record.non_enhancing_progression,
+        non_enhancing_progression=non_enhancing,
         steroid_dose_mg=record.steroid_dose_mg,
         clinical_status=record.clinical_status,
         entered_by=reader_token(record.user_id),
         entered_on=entered_on,
         category=None if assessment is None else assessment.category,
         provisional_category=None if assessment is None else assessment.provisional_category,
-        criteria_version=None if assessment is None else assessment.criteria_version,
+        criteria_version=(
+            record.criteria_version if assessment is None else assessment.criteria_version
+        ),
         reasons=[] if assessment is None else list(assessment.reasons),
         pseudoprogression=False if assessment is None else assessment.pseudoprogression,
         confirmation_required=False if assessment is None else assessment.confirmation_required,
         category_note=note,
-        clinical_setting=getattr(record, "clinical_setting", None),
-        antiangiogenic_assessment=bool(getattr(record, "antiangiogenic_assessment", False)),
+        clinical_setting=setting,
+        antiangiogenic_assessment=antiangiogenic,
+        t2_flair_spd_mm2=t2_flair,
+        new_or_increased_enhancement=increased,
+        unequivocal_nonmeasurable_progression=nonmeasurable,
+        residual_enhancement=residual,
     )
 
 

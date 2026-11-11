@@ -302,11 +302,44 @@ def _write_rano(pdf: FlowDocument, packet: TumorBoardPacket) -> None:
         if row.antiangiogenic_assessment:
             pdf.field("Antiangiogenic assessment", "yes")
         pdf.paragraph("Entered criteria", size=10, style="B")
-        pdf.field("SPD (mm2)", _optional_number(row.spd_mm2))
+        if row.t2_flair_spd_mm2 is not None or (
+            row.criteria_version and "RANO-LGG" in row.criteria_version
+        ):
+            pdf.field(
+                "Reader-entered T2/FLAIR product (mm2)",
+                _optional_number(row.t2_flair_spd_mm2),
+            )
+            pdf.paragraph(
+                "This product was entered by the reader for RANO-LGG. It is not "
+                "the automated NE measurement, and it is not an enhancing SPD.",
+                size=9,
+            )
+        else:
+            pdf.field("SPD (mm2)", _optional_number(row.spd_mm2))
         pdf.field("Measurement source", _source_gloss(row.measurement_source))
         pdf.field("Measurable disease", _yes_no(row.measurable_disease))
         pdf.field("New lesion", _yes_no(row.new_lesion))
-        pdf.field("Non-enhancing progression", _yes_no(row.non_enhancing_progression))
+        if row.criteria_version and "RANO-LGG" in row.criteria_version:
+            pdf.field(
+                "New or increased enhancement",
+                "not recorded"
+                if row.new_or_increased_enhancement is None
+                else _yes_no(row.new_or_increased_enhancement),
+            )
+            pdf.field(
+                "Unequivocal progression of non-measurable disease",
+                "not recorded"
+                if row.unequivocal_nonmeasurable_progression is None
+                else _yes_no(row.unequivocal_nonmeasurable_progression),
+            )
+            pdf.field(
+                "Residual enhancement",
+                "not recorded"
+                if row.residual_enhancement is None
+                else _yes_no(row.residual_enhancement),
+            )
+        else:
+            pdf.field("Non-enhancing progression", _yes_no(row.non_enhancing_progression))
         pdf.field("Steroid dose (mg)", _optional_number(row.steroid_dose_mg))
         pdf.field("Clinical status", row.clinical_status)
         pdf.paragraph("Calculated category", size=10, style="B")

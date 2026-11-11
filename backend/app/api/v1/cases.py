@@ -22,6 +22,7 @@ from app.schemas.cases import CaseCreateResponse, CaseListResponse, CaseResponse
 from app.core.constants import ErrorCode
 from app.core.errors import AppError
 from app.services.rano import CRITERIA_VERSION_RANO_2_0
+from app.services.rano_lgg import CRITERIA_VERSION_RANO_LGG
 from app.schemas.subjects import (
     CaseTimepointUpdate,
     RanoAssessmentInput,
@@ -195,13 +196,16 @@ def save_rano_assessment(
 ) -> RanoAssessmentRecordResponse:
     """Store the reader's RANO criteria for this study.
 
-    The criteria version in the body chooses the row. RANO 2010 and RANO 2.0
-    are stored separately, and saving one does not replace the other. The
-    category is computed when the series is read and is never stored.
+    The criteria version in the body chooses the row. RANO 2010, RANO 2.0 and
+    RANO-LGG are stored separately, and saving one does not replace the others.
+    The category is computed when the series is read and is never stored. The
+    model's WHO grade is not read.
     """
     case = service.get_case(case_id)
     if payload.criteria_version == CRITERIA_VERSION_RANO_2_0:
         record = subjects.upsert_rano_2(case, payload)
+    elif payload.criteria_version == CRITERIA_VERSION_RANO_LGG:
+        record = subjects.upsert_rano_lgg(case, payload)
     else:
         record = subjects.upsert_rano(case, payload)
     return subjects.rano_record_response(record)
@@ -213,17 +217,25 @@ def get_rano_assessment(
     service: CaseService = Depends(get_case_service),
     subjects: SubjectService = Depends(get_subject_service),
     criteria_version: (
-        Literal["RANO 2010 (high-grade glioma)", "RANO 2.0 (2023)"] | None
+        Literal[
+            "RANO 2010 (high-grade glioma)",
+            "RANO 2.0 (2023)",
+            "RANO-LGG (2011)",
+        ]
+        | None
     ) = Query(default=None),
 ) -> RanoAssessmentRecordResponse | None:
     """The reader's stored criteria for this study, or null if none were entered.
 
     With no query, this is the RANO 2010 row, including a historical row whose
-    version column is null. RANO 2.0 is returned only when its version is named.
+    version column is null. RANO 2.0 and RANO-LGG are returned only when that
+    version is named. The model's WHO grade does not choose the row.
     """
     case = service.get_case(case_id)
     if criteria_version == CRITERIA_VERSION_RANO_2_0:
         record = case.rano_2_assessment
+    elif criteria_version == CRITERIA_VERSION_RANO_LGG:
+        record = case.rano_lgg_assessment
     else:
         record = case.rano_assessment
     return subjects.rano_record_response(record) if record is not None else None
