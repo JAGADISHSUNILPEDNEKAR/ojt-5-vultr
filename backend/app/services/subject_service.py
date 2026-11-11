@@ -28,6 +28,7 @@ from app.db.models import (
     CaseRecord,
     JobRecord,
     PathologyRecord,
+    Rano2AssessmentRecord,
     RanoAssessmentRecord,
     ResultRecord,
     SubjectRecord,
@@ -39,6 +40,7 @@ from app.schemas.subjects import (
     PathologyResponse,
     RanoAssessmentInput,
     RanoAssessmentRecordResponse,
+    RanoCriteriaSet,
     RanoTimepointAssessment,
     SubjectListResponse,
     RegionResectionResponse,
@@ -88,6 +90,18 @@ CALCULATOR_NOTE = (
     "assessment that used one says so. Studies without an acquisition date are "
     "excluded, because a response category describes a change over time."
 )
+
+
+def _timepoint_response(assessment: rano.TimepointAssessment) -> RanoTimepointAssessment:
+    """Copy a calculator result onto the API model.
+
+    `imaging_confirmation_pending` is internal to the RANO 2.0 confirmation
+    pass. The category, the provisional category and the reasons are what a
+    reader sees.
+    """
+    payload = vars(assessment)
+    payload.pop("imaging_confirmation_pending", None)
+    return RanoTimepointAssessment(**payload)
 
 _UNDATED_REASON = (
     "No change is stated because this study has no acquisition date. Without one "
@@ -462,6 +476,7 @@ class SubjectService:
         record.non_enhancing_progression = payload.non_enhancing_progression
         record.steroid_dose_mg = payload.steroid_dose_mg
         record.clinical_status = payload.clinical_status
+        record.criteria_version = rano.CRITERIA_VERSION
         self.session.flush()
         logger.info("rano_assessment_saved", extra={"case_id": case.case_id})
         self.activity.record(
@@ -469,21 +484,70 @@ class SubjectService:
             entity_type="case",
             entity_id=case.case_id,
             changed_fields=sorted(payload.model_dump().keys()),
+            detail=rano.CRITERIA_VERSION,
+        )
+        return record
+
+    def upsert_rano_2(
+        self, case: CaseRecord, payload: RanoAssessmentInput
+    ) -> Rano2AssessmentRecord:
+        """Store RANO 2.0 inputs beside any RANO 2010 row. Does not touch it."""
+        if payload.clinical_setting is None:
+            raise ValueError("RANO 2.0 requires a clinical setting.")
+        record = case.rano_2_assessment
+        if record is None:
+            record = Rano2AssessmentRecord(
+                case_id=case.case_id,
+                user_id=self.owner_id,
+                criteria_version=rano.CRITERIA_VERSION_RANO_2_0,
+                clinical_setting=payload.clinical_setting,
+            )
+            self.session.add(record)
+
+        record.criteria_version = rano.CRITERIA_VERSION_RANO_2_0
+        record.spd_mm2 = payload.spd_mm2
+        record.measurement_source = payload.measurement_source
+        record.measurable_disease = payload.measurable_disease
+        record.new_lesion = payload.new_lesion
+        record.non_enhancing_progression = payload.non_enhancing_progression
+        record.steroid_dose_mg = payload.steroid_dose_mg
+        record.clinical_status = payload.clinical_status
+        record.clinical_setting = payload.clinical_setting
+        record.antiangiogenic_assessment = payload.antiangiogenic_assessment
+        self.session.flush()
+        logger.info("rano_2_assessment_saved", extra={"case_id": case.case_id})
+        self.activity.record(
+            "rano.recorded",
+            entity_type="case",
+            entity_id=case.case_id,
+            changed_fields=sorted(payload.model_dump().keys()),
+            detail=rano.CRITERIA_VERSION_RANO_2_0,
         )
         return record
 
     def rano_record_response(
-        self, record: RanoAssessmentRecord
+        self, record: RanoAssessmentRecord | Rano2AssessmentRecord
     ) -> RanoAssessmentRecordResponse:
+        if isinstance(record, Rano2AssessmentRecord):
+            version = record.criteria_version
+            setting = record.clinical_setting
+            antiangiogenic = record.antiangiogenic_assessment
+        else:
+            version = rano.resolved_legacy_rano_2010_version(record.criteria_version)
+            setting = None
+            antiangiogenic = False
         return RanoAssessmentRecordResponse(
             case_id=record.case_id,
             spd_mm2=record.spd_mm2,
-            measurement_source=record.measurement_source,
+            measurement_source=record.measurement_source,  # type: ignore[arg-type]
             measurable_disease=record.measurable_disease,
             new_lesion=record.new_lesion,
             non_enhancing_progression=record.non_enhancing_progression,
             steroid_dose_mg=record.steroid_dose_mg,
-            clinical_status=record.clinical_status,
+            clinical_status=record.clinical_status,  # type: ignore[arg-type]
+            criteria_version=version,  # type: ignore[arg-type]
+            clinical_setting=setting,  # type: ignore[arg-type]
+            antiangiogenic_assessment=antiangiogenic,
             updated_at=record.updated_at,
         )
 
@@ -496,19 +560,85 @@ class SubjectService:
         omission is visible rather than silent.
         """
         subject = self.get_subject(subject_id)
+        course_ends, window_source = self._radiotherapy_end_dates(subject)
 
+        legacy_inputs, excluded_undated, missing_legacy = self._rano_inputs(
+            subject, lambda case: case.rano_assessment, rano_2=False
+        )
+        assessed = rano.assess_series_for_version(
+            rano.CRITERIA_VERSION,
+            legacy_inputs,
+            radiotherapy_end_dates=course_ends,
+            legacy_null_is_rano_2010=True,
+        )
+        legacy_set = RanoCriteriaSet(
+            criteria_version=rano.CRITERIA_VERSION,
+            assessments=[_timepoint_response(assessment) for assessment in assessed],
+            excluded_undated_case_ids=sorted(excluded_undated),
+            missing_assessment_case_ids=sorted(missing_legacy),
+            calculator_note=CALCULATOR_NOTE,
+        )
+
+        rano2_inputs, excluded_2, missing_2 = self._rano_inputs(
+            subject, lambda case: case.rano_2_assessment, rano_2=True
+        )
+        assessed_2 = rano.assess_series_rano_2(
+            rano2_inputs, radiotherapy_end_dates=course_ends
+        )
+        rano2_set = RanoCriteriaSet(
+            criteria_version=rano.CRITERIA_VERSION_RANO_2_0,
+            assessments=[_timepoint_response(item) for item in assessed_2],
+            excluded_undated_case_ids=sorted(excluded_2),
+            missing_assessment_case_ids=sorted(missing_2),
+            calculator_note=rano.RANO_2_CALCULATOR_NOTE,
+            limitations=list(rano.RANO_2_LIMITATIONS),
+        )
+        version_label = (
+            f"{rano.CRITERIA_VERSION} and {rano.CRITERIA_VERSION_RANO_2_0}"
+        )
+
+        return SubjectRanoResponse(
+            subject=self.to_response(subject),
+            criteria_version=rano.CRITERIA_VERSION,
+            assessments=legacy_set.assessments,
+            excluded_undated_case_ids=legacy_set.excluded_undated_case_ids,
+            missing_assessment_case_ids=legacy_set.missing_assessment_case_ids,
+            radiotherapy_end_dates=course_ends,
+            radiotherapy_window_source=window_source,
+            calculator_note=CALCULATOR_NOTE,
+            criteria_sets=[legacy_set, rano2_set],
+            disclaimer=rano.rano_disclaimer(version_label),
+        )
+
+    def _rano_inputs(
+        self,
+        subject: SubjectRecord,
+        record_for,
+        *,
+        rano_2: bool,
+    ) -> tuple[list[rano.TimepointInput], list[str], list[str]]:
+        """Dated studies with a stored row for one criteria table.
+
+        The two tables are not mixed. A missing row is listed, not treated as a
+        zero measurement.
+        """
         excluded_undated: list[str] = []
         missing_assessment: list[str] = []
         inputs: list[rano.TimepointInput] = []
-
         for case in subject.cases:
             if case.study_date is None:
                 excluded_undated.append(case.case_id)
                 continue
-            record = case.rano_assessment
+            record = record_for(case)
             if record is None:
                 missing_assessment.append(case.case_id)
                 continue
+            if not rano_2:
+                stored = rano.resolved_legacy_rano_2010_version(record.criteria_version)
+                if stored != rano.CRITERIA_VERSION:
+                    # A row that names another version is not run through RANO 2010.
+                    missing_assessment.append(case.case_id)
+                    continue
             inputs.append(
                 rano.TimepointInput(
                     case_id=case.case_id,
@@ -521,24 +651,13 @@ class SubjectService:
                     clinical_status=record.clinical_status,
                     measurement_source=record.measurement_source,
                     timepoint_label=case.timepoint_label,
+                    clinical_setting=getattr(record, "clinical_setting", None),
+                    antiangiogenic_assessment=getattr(
+                        record, "antiangiogenic_assessment", False
+                    ),
                 )
             )
-
-        course_ends, window_source = self._radiotherapy_end_dates(subject)
-        assessed = rano.assess_series(inputs, radiotherapy_end_dates=course_ends)
-
-        return SubjectRanoResponse(
-            subject=self.to_response(subject),
-            criteria_version=rano.CRITERIA_VERSION,
-            assessments=[
-                RanoTimepointAssessment(**vars(assessment)) for assessment in assessed
-            ],
-            excluded_undated_case_ids=sorted(excluded_undated),
-            missing_assessment_case_ids=sorted(missing_assessment),
-            radiotherapy_end_dates=course_ends,
-            radiotherapy_window_source=window_source,
-            calculator_note=CALCULATOR_NOTE,
-        )
+        return inputs, excluded_undated, missing_assessment
 
     # ── Treatment events ─────────────────────────────────────────────────────
 

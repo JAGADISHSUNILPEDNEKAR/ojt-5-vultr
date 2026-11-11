@@ -24,6 +24,7 @@ from app.core.errors import AppError
 from app.db.models import (
     CaseRecord,
     PathologyRecord,
+    Rano2AssessmentRecord,
     RanoAssessmentRecord,
     ResultRecord,
     SliceCaptureRecord,
@@ -118,6 +119,8 @@ class RanoRow:
     pseudoprogression: bool
     confirmation_required: bool
     category_note: str
+    clinical_setting: str | None = None
+    antiangiogenic_assessment: bool = False
 
 
 @dataclass
@@ -644,10 +647,31 @@ class TumorBoardService:
         omissions: list[str],
     ) -> tuple[list[RanoRow], list[str]]:
         calculated: dict[str, rano.TimepointAssessment] = {}
+        calculated_2: dict[str, rano.TimepointAssessment] = {}
         if case.subject_id is not None:
             series = self.subjects.rano_series(case.subject_id)
-            calculated = {item.case_id: _assessment_from_response(item) for item in series.assessments}
-            missing = list(series.missing_assessment_case_ids)
+            # Top-level assessments are the RANO 2010 set. They are not recomputed
+            # under RANO 2.0.
+            calculated = {
+                item.case_id: _assessment_from_response(item) for item in series.assessments
+            }
+            rano2 = next(
+                (
+                    item
+                    for item in series.criteria_sets
+                    if item.criteria_version == rano.CRITERIA_VERSION_RANO_2_0
+                ),
+                None,
+            )
+            if rano2 is not None:
+                calculated_2 = {
+                    item.case_id: _assessment_from_response(item) for item in rano2.assessments
+                }
+            missing = [
+                case_id
+                for case_id in series.missing_assessment_case_ids
+                if case_id not in calculated_2
+            ]
         else:
             missing = []
             record = case.rano_assessment
@@ -658,39 +682,36 @@ class TumorBoardService:
                 )
                 if assessed:
                     calculated[case.case_id] = assessed[0]
-            elif record is None:
+            record_2 = case.rano_2_assessment
+            if record_2 is not None and case.study_date is not None:
+                assessed_2 = rano.assess_series_rano_2(
+                    [_timepoint_input(case, record_2)],
+                    radiotherapy_end_dates=(),
+                )
+                if assessed_2:
+                    calculated_2[case.case_id] = assessed_2[0]
+            if record is None and record_2 is None:
                 missing = [case.case_id]
 
         rows: list[RanoRow] = []
         seen_missing = set(missing)
         for item in allowed:
-            record = item.rano_assessment
-            if record is None:
+            legacy = item.rano_assessment
+            current = item.rano_2_assessment
+            if legacy is None and current is None:
                 if item.case_id not in seen_missing:
                     seen_missing.add(item.case_id)
                 continue
             label = scrub_free_text(item.timepoint_label, field_name="timepoint label")
             omissions.extend(label.omissions)
-            assessment = calculated.get(item.case_id)
-            if assessment is None:
-                note = (
-                    "Not calculated. This study has no acquisition date, so it has "
-                    "no verifiable place in a response series. The entered criteria "
-                    "are shown and were not turned into a category."
-                    if item.study_date is None
-                    else (
-                        "Not calculated. The entered criteria are shown. No category "
-                        "was produced for this study."
-                    )
+            if legacy is not None:
+                rows.append(
+                    _rano_packet_row(item, legacy, label.text, calculated.get(item.case_id))
                 )
-                rows.append(_rano_row(item, record, label.text, None, note))
-                continue
-            note = (
-                "Calculated from the entered criteria under "
-                f"{assessment.criteria_version}. This is threshold arithmetic, "
-                "not a model prediction."
-            )
-            rows.append(_rano_row(item, record, label.text, assessment, note))
+            if current is not None:
+                rows.append(
+                    _rano_packet_row(item, current, label.text, calculated_2.get(item.case_id))
+                )
         return rows, sorted(seen_missing)
 
     def _treatments(self, case: CaseRecord, omissions: list[str]) -> list[TreatmentRow]:
@@ -838,7 +859,9 @@ class TumorBoardService:
         return list(by_result.values())
 
 
-def _timepoint_input(case: CaseRecord, record: RanoAssessmentRecord) -> rano.TimepointInput:
+def _timepoint_input(
+    case: CaseRecord, record: RanoAssessmentRecord | Rano2AssessmentRecord
+) -> rano.TimepointInput:
     return rano.TimepointInput(
         case_id=case.case_id,
         study_date=case.study_date,  # type: ignore[arg-type]
@@ -850,6 +873,8 @@ def _timepoint_input(case: CaseRecord, record: RanoAssessmentRecord) -> rano.Tim
         clinical_status=record.clinical_status,
         measurement_source=record.measurement_source,
         timepoint_label=case.timepoint_label,
+        clinical_setting=getattr(record, "clinical_setting", None),
+        antiangiogenic_assessment=getattr(record, "antiangiogenic_assessment", False),
     )
 
 
@@ -880,9 +905,35 @@ def _assessment_from_response(item) -> rano.TimepointAssessment:
     )
 
 
+def _rano_packet_row(
+    case: CaseRecord,
+    record: RanoAssessmentRecord | Rano2AssessmentRecord,
+    label: str | None,
+    assessment: rano.TimepointAssessment | None,
+) -> RanoRow:
+    if assessment is None:
+        note = (
+            "Not calculated. This study has no acquisition date, so it has "
+            "no verifiable place in a response series. The entered criteria "
+            "are shown and were not turned into a category."
+            if case.study_date is None
+            else (
+                "Not calculated. The entered criteria are shown. No category "
+                "was produced for this study."
+            )
+        )
+    else:
+        note = (
+            "Calculated from the entered criteria under "
+            f"{assessment.criteria_version}. This is threshold arithmetic, "
+            "not a model prediction."
+        )
+    return _rano_row(case, record, label, assessment, note)
+
+
 def _rano_row(
     case: CaseRecord,
-    record: RanoAssessmentRecord,
+    record: RanoAssessmentRecord | Rano2AssessmentRecord,
     label: str | None,
     assessment: rano.TimepointAssessment | None,
     note: str,
@@ -908,6 +959,8 @@ def _rano_row(
         pseudoprogression=False if assessment is None else assessment.pseudoprogression,
         confirmation_required=False if assessment is None else assessment.confirmation_required,
         category_note=note,
+        clinical_setting=getattr(record, "clinical_setting", None),
+        antiangiogenic_assessment=bool(getattr(record, "antiangiogenic_assessment", False)),
     )
 
 

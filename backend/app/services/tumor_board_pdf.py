@@ -297,6 +297,10 @@ def _write_rano(pdf: FlowDocument, packet: TumorBoardPacket) -> None:
         pdf.field("Entered by", row.entered_by)
         pdf.field("Entered on", format_date(row.entered_on))
         pdf.field("Criteria version", row.criteria_version or "not applied")
+        if row.clinical_setting:
+            pdf.field("Clinical setting", row.clinical_setting)
+        if row.antiangiogenic_assessment:
+            pdf.field("Antiangiogenic assessment", "yes")
         pdf.paragraph("Entered criteria", size=10, style="B")
         pdf.field("SPD (mm2)", _optional_number(row.spd_mm2))
         pdf.field("Measurement source", _source_gloss(row.measurement_source))
@@ -516,7 +520,8 @@ def _derived_cell(row: VolumeRow, name: str) -> str:
 
 def _rano_heading(row: RanoRow) -> str:
     label = row.timepoint_label or "unlabelled"
-    return f"{label} {row.case_id}"
+    version = f" — {row.criteria_version}" if row.criteria_version else ""
+    return f"{label} {row.case_id}{version}"
 
 
 def _timepoint_cell(row: VolumeRow) -> str:
