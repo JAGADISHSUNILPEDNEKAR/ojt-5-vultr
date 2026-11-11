@@ -143,6 +143,26 @@ def test_corrected_measurements_are_reported_beside_the_originals(
     body = client.get(f"/api/v1/results/{created['result_id']}").json()
     assert body["measurements"]["foreground_voxels"] > 0
     assert body["correction"]["measurements"]["foreground_voxels"] == 0
+    # The corrected mask is measured by the same service, beside the model
+    # measurements. Erasing it is a measured empty mask, not a missing field,
+    # and it does not become a new model prediction.
+    assert [item["key"] for item in body["measurements"]["composites"]] == ["WT", "TC", "ET"]
+    corrected = body["correction"]["measurements"]
+    assert corrected["description"] == "Recomputed from a reader-corrected segmentation."
+    signal = corrected["non_enhancing"]
+    assert signal["key"] == "NE"
+    assert signal["labels"] == [1, 2]
+    assert signal["source"] == "segmentation_mask"
+    assert signal["voxel_count"] == 0
+    assert signal["volume_cm3"] == 0.0
+    assert signal["present"] is False
+    assert signal["extent"] is None
+    assert signal["caveat"] == (
+        "T2/FLAIR signal is not specific to tumour. "
+        "It may include treatment effect and gliosis."
+    )
+    assert body["measurements"]["non_enhancing"]["voxel_count"] > 0
+    assert body["correction"]["grade_and_type_recomputed"] is False
 
 
 def test_the_grade_and_tumour_type_are_not_recomputed(

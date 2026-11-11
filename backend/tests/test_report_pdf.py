@@ -20,15 +20,18 @@ import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
-from app.core.constants import ErrorCode
+from app.core.constants import NON_ENHANCING_CAVEAT, ErrorCode
 from app.db.models import ResultRecord, SliceCaptureRecord
 from app.db.session import SessionLocal
 from app.schemas.classification import ClassificationInfo, UnsupportedTask
 from app.schemas.grade import WhoGradeInfo
 from app.schemas.results import (
+    CompositeRegionStats,
     EvaluationInfo,
+    ExtentStats,
     InputSimilarityInfo,
     MeasurementsInfo,
+    NonEnhancingMeasurement,
     ProvenanceInfo,
     RegionStats,
     ReportResponse,
@@ -197,6 +200,75 @@ def test_a_missing_model_identity_is_not_filled_in() -> None:
     assert _reader(data).metadata is not None
     assert _reader(data).metadata.subject == "synthetic"
     assert _images(data) == [(40, 20)]
+
+
+def test_report_pdf_prints_the_stored_non_enhancing_measurement() -> None:
+    report = _minimal_report(
+        measurements=MeasurementsInfo(
+            synthetic=True,
+            description="Stored measurements.",
+            composites=[
+                CompositeRegionStats(
+                    key="WT",
+                    region="WT (Whole Tumor)",
+                    labels=[1, 2, 4],
+                    voxel_count=10,
+                    volume_mm3=3500.0,
+                    volume_cm3=3.5,
+                    present=True,
+                    extent=ExtentStats(
+                        max_3d_mm=20.0,
+                        major_axis_mm=16.0,
+                        minor_axis_mm=8.0,
+                        bidimensional_product_mm2=128.0,
+                        reference_slice_index=4,
+                        reference_slice_axis=2,
+                    ),
+                )
+            ],
+            non_enhancing=NonEnhancingMeasurement(
+                region="NE (Non-enhancing / T2-FLAIR signal)",
+                labels=[1, 2],
+                voxel_count=4,
+                volume_mm3=7770.0,
+                volume_cm3=7.77,
+                present=True,
+                extent=ExtentStats(
+                    max_3d_mm=11.0,
+                    major_axis_mm=9.0,
+                    minor_axis_mm=3.0,
+                    bidimensional_product_mm2=27.0,
+                    reference_slice_index=4,
+                    reference_slice_axis=2,
+                ),
+                caveat=NON_ENHANCING_CAVEAT,
+            ),
+        )
+    )
+    flat = _flat(" ".join(_pages(report_pdf(report, [_one_capture()], generated_at=datetime(2026, 3, 4, tzinfo=timezone.utc)))))
+    assert "3.50 cm3" in flat
+    assert "7.77 cm3" in flat
+    assert "11.0 mm" in flat
+    assert NON_ENHANCING_CAVEAT in flat
+    assert "Not an additional model prediction." in flat
+
+
+def test_report_pdf_leaves_a_missing_non_enhancing_measurement_unavailable() -> None:
+    flat = _flat(
+        " ".join(
+            _pages(
+                report_pdf(
+                    _minimal_report(),
+                    [_one_capture()],
+                    generated_at=datetime(2026, 3, 4, tzinfo=timezone.utc),
+                )
+            )
+        )
+    )
+    assert "Non-enhancing / T2-FLAIR signal" in flat
+    assert NON_ENHANCING_CAVEAT in flat
+    assert "Volume unavailable" in flat or "unavailable" in flat
+    assert "7.77" not in flat
 
 
 def test_an_invalid_verdict_is_stamped_on_every_page_and_not_promoted() -> None:
