@@ -7,28 +7,51 @@
  * offered as a starting point, and choosing it sets `measurement_source` so the
  * computed assessment can disclaim being a RANO assessment. The provenance
  * travels with the number instead of being lost at the point of entry.
+ *
+ * The criteria version is a separate choice. Switching it loads that version's
+ * stored criteria, or an empty form. It does not reinterpret values typed for
+ * the other version, and the model's WHO grade does not make the choice.
  */
 
 import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { fetchCaseRano, saveCaseRano } from "../../lib/api";
-import { ApiError, type ClinicalStatus, type MeasurementSource } from "../../types/api";
+import { T2_FLAIR_CAVEAT } from "../../lib/structuredFindings";
+import {
+  ApiError,
+  RANO_2010_VERSION,
+  RANO_2_VERSION,
+  type ClinicalStatus,
+  type CriteriaVersion,
+  type MeasurementSource,
+  type RanoAssessmentRecordResponse,
+  type RanoClinicalSetting,
+} from "../../types/api";
 
 interface RanoDialogProps {
   caseId: string;
   /** Automated bidimensional product for this study, when one exists, in mm². */
   automatedProductMm2?: number | null;
+  /** Version to open, when the reader started from one stored assessment. */
+  initialCriteriaVersion?: CriteriaVersion | null;
   onCancel: () => void;
   onSaved: () => void;
 }
 
+const VERSIONS: { value: CriteriaVersion; label: string }[] = [
+  { value: RANO_2010_VERSION, label: "RANO 2010 (high-grade glioma)" },
+  { value: RANO_2_VERSION, label: "RANO 2.0 (2023)" },
+];
+
 export function RanoDialog({
   caseId,
   automatedProductMm2,
+  initialCriteriaVersion = null,
   onCancel,
   onSaved,
 }: RanoDialogProps) {
+  const [version, setVersion] = useState<CriteriaVersion | "">(initialCriteriaVersion ?? "");
   const [loaded, setLoaded] = useState(false);
   const [spd, setSpd] = useState("");
   const [source, setSource] = useState<MeasurementSource>("reader_entered");
@@ -37,36 +60,57 @@ export function RanoDialog({
   const [nonEnhancing, setNonEnhancing] = useState(false);
   const [steroid, setSteroid] = useState("");
   const [clinical, setClinical] = useState<ClinicalStatus>("stable");
+  const [setting, setSetting] = useState<RanoClinicalSetting | "">("");
+  const [antiangiogenic, setAntiangiogenic] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!version) {
+      applyRecord(null);
+      setLoaded(true);
+      return;
+    }
     let cancelled = false;
-    fetchCaseRano(caseId)
+    setLoaded(false);
+    fetchCaseRano(caseId, version)
       .then((record) => {
-        if (cancelled || !record) {
-          if (!cancelled) setLoaded(true);
-          return;
-        }
-        setSpd(record.spd_mm2 == null ? "" : String(record.spd_mm2));
-        setSource(record.measurement_source);
-        setMeasurable(record.measurable_disease);
-        setNewLesion(record.new_lesion);
-        setNonEnhancing(record.non_enhancing_progression);
-        setSteroid(record.steroid_dose_mg == null ? "" : String(record.steroid_dose_mg));
-        setClinical(record.clinical_status);
+        if (cancelled) return;
+        applyRecord(record);
         setLoaded(true);
       })
       .catch(() => {
-        if (!cancelled) setLoaded(true);
+        if (!cancelled) {
+          applyRecord(null);
+          setLoaded(true);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [caseId]);
+
+    function applyRecord(record: RanoAssessmentRecordResponse | null) {
+      setSpd(record?.spd_mm2 == null ? "" : String(record.spd_mm2));
+      setSource(record?.measurement_source ?? "reader_entered");
+      setMeasurable(record?.measurable_disease ?? true);
+      setNewLesion(record?.new_lesion ?? false);
+      setNonEnhancing(record?.non_enhancing_progression ?? false);
+      setSteroid(record?.steroid_dose_mg == null ? "" : String(record.steroid_dose_mg));
+      setClinical(record?.clinical_status ?? "stable");
+      setSetting(record?.clinical_setting ?? "");
+      setAntiangiogenic(record?.antiangiogenic_assessment ?? false);
+    }
+  }, [caseId, version]);
+
+  const needsSetting = version === RANO_2_VERSION && setting === "";
+  const canSave = version !== "" && !needsSetting && !busy;
 
   async function handleSave(event: React.FormEvent) {
     event.preventDefault();
+    if (!version || needsSetting) {
+      setError("Choose a criteria version before saving. The model grade does not choose it.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -78,6 +122,9 @@ export function RanoDialog({
         non_enhancing_progression: nonEnhancing,
         steroid_dose_mg: steroid === "" ? null : Number(steroid),
         clinical_status: clinical,
+        criteria_version: version,
+        clinical_setting: version === RANO_2_VERSION ? setting || null : null,
+        antiangiogenic_assessment: version === RANO_2_VERSION ? antiangiogenic : false,
       });
       onSaved();
     } catch (err) {
@@ -104,7 +151,33 @@ export function RanoDialog({
           <p className="mt-1 text-xs leading-relaxed text-ink-500">
             These are the reader&apos;s own findings. The response category is
             computed from them and is never stored, so correcting a value here
-            re-derives every category that depended on it.
+            re-derives every category that depended on it. The criteria version
+            is your selection. The model&apos;s WHO grade does not choose it.
+          </p>
+        </div>
+
+        <div className="space-y-1">
+          <label htmlFor="rano-version" className="block text-sm font-medium text-ink-900">
+            Criteria version
+          </label>
+          <select
+            id="rano-version"
+            data-testid="criteria-version-select"
+            value={version}
+            onChange={(event) => setVersion(event.target.value as CriteriaVersion | "")}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-ink-900 focus:border-accent-700 focus:outline-none"
+          >
+            <option value="">Select a criteria version</option>
+            {VERSIONS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs leading-relaxed text-ink-500">
+            Each criteria version stores its own criteria. Choosing the other
+            version loads that version&apos;s saved criteria, or an empty form.
+            It does not reinterpret what was entered for the version you left.
           </p>
         </div>
 
@@ -115,6 +188,58 @@ export function RanoDialog({
           </div>
         ) : (
           <>
+            {version === RANO_2_VERSION && (
+              <fieldset className="space-y-2" data-testid="rano-2-setting">
+                <legend className="text-sm font-medium text-ink-900">Clinical setting</legend>
+                <label className="flex items-start gap-2 text-sm text-ink-700">
+                  <input
+                    type="radio"
+                    name="clinical-setting"
+                    value="newly_diagnosed_radiotherapy"
+                    checked={setting === "newly_diagnosed_radiotherapy"}
+                    onChange={() => setSetting("newly_diagnosed_radiotherapy")}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Newly diagnosed, treated with radiotherapy. The baseline is the
+                    first MRI on or after the recorded end of radiotherapy, not the
+                    pre-radiotherapy scan.
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-sm text-ink-700">
+                  <input
+                    type="radio"
+                    name="clinical-setting"
+                    value="pretreatment"
+                    checked={setting === "pretreatment"}
+                    onChange={() => setSetting("pretreatment")}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Pretreatment baseline. Newly diagnosed without radiotherapy, or
+                    recurrent disease. The first measured study is the baseline.
+                  </span>
+                </label>
+                <p className="text-xs leading-relaxed text-ink-500" data-testid="ne-caveat">
+                  {T2_FLAIR_CAVEAT} The stored NE measurement is not a RANO
+                  target-lesion product and is not used.
+                </p>
+                <label className="flex items-start gap-2 text-sm text-ink-700">
+                  <input
+                    type="checkbox"
+                    checked={antiangiogenic}
+                    onChange={(event) => setAntiangiogenic(event.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Assessing an antiangiogenic agent. Only then does a recorded
+                    unequivocal non-enhancing progression count. It is your
+                    judgement, not the NE measurement.
+                  </span>
+                </label>
+              </fieldset>
+            )}
+
             <div className="space-y-1">
               <label htmlFor="rano-spd" className="block text-sm font-medium text-ink-900">
                 Sum of products of perpendicular diameters (mm²)
@@ -127,8 +252,6 @@ export function RanoDialog({
                 value={spd}
                 onChange={(event) => {
                   setSpd(event.target.value);
-                  // Typing over a prefilled automated value makes it the
-                  // reader's measurement again.
                   setSource("reader_entered");
                 }}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-ink-900 focus:border-accent-700 focus:outline-none"
@@ -252,7 +375,7 @@ export function RanoDialog({
               </button>
               <button
                 type="submit"
-                disabled={busy}
+                disabled={!canSave}
                 className="inline-flex items-center gap-2 rounded-lg bg-accent-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-accent-600 disabled:opacity-60"
               >
                 {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}

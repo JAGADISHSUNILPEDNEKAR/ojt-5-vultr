@@ -12,6 +12,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { RanoPanel } from "./RanoPanel";
+import { ranoDisclaimer } from "../../lib/ranoDisclaimer";
+import { T2_FLAIR_CAVEAT } from "../../lib/structuredFindings";
 import {
   CALCULATOR_NOTE,
   CRITERIA_VERSION,
@@ -19,12 +21,25 @@ import {
   ranoSeries,
   withheldProgressionSeries,
 } from "../../test/timelineFixtures";
+import { RANO_2_VERSION } from "../../types/api";
 
 describe("RanoPanel", () => {
   it("names the criteria version it applied", () => {
     render(<RanoPanel rano={ranoSeries()} />);
 
     expect(screen.getByTestId("criteria-version")).toHaveTextContent(CRITERIA_VERSION);
+  });
+
+  it("shows the section 7.9 disclaimer without paraphrasing it", () => {
+    render(<RanoPanel rano={ranoSeries()} />);
+
+    expect(screen.getByTestId("rano-disclaimer")).toHaveTextContent(
+      ranoDisclaimer(CRITERIA_VERSION),
+    );
+    expect(screen.getByTestId("rano-disclaimer")).toHaveTextContent(
+      /not a model prediction and not a response assessment/,
+    );
+    expect(screen.getByTestId("rano-disclaimer")).toHaveTextContent(/never recategorised/);
   });
 
   it("states that it is a calculator over entered criteria", () => {
@@ -185,5 +200,125 @@ describe("RanoPanel", () => {
     render(<RanoPanel rano={series} />);
 
     expect(screen.getByText(/not a reader-drawn RANO measurement/i)).toBeInTheDocument();
+  });
+
+  it("shows both criteria versions when they disagree and does not pick one", async () => {
+    const followup2010 = ranoAssessment({
+      case_id: "case-followup",
+      study_date: "2026-06-01",
+      timepoint_label: "follow-up",
+      category: "PR",
+      is_baseline: false,
+      spd_mm2: 600,
+      percent_change_from_baseline: -70,
+      percent_change_from_nadir: -40,
+      reasons: ["Partial response under RANO 2010."],
+    });
+    const followup2 = ranoAssessment({
+      case_id: "case-followup",
+      study_date: "2026-06-01",
+      timepoint_label: "follow-up",
+      category: "SD",
+      is_baseline: false,
+      criteria_version: RANO_2_VERSION,
+      spd_mm2: 600,
+      percent_change_from_baseline: -40,
+      percent_change_from_nadir: -40,
+      reasons: ["Stable disease under RANO 2.0."],
+    });
+    const onEdit = vi.fn();
+    render(
+      <RanoPanel
+        onEdit={onEdit}
+        rano={ranoSeries({
+          criteria_sets: [
+            {
+              criteria_version: CRITERIA_VERSION,
+              assessments: [followup2010],
+              excluded_undated_case_ids: [],
+              missing_assessment_case_ids: [],
+              calculator_note: CALCULATOR_NOTE,
+              limitations: [],
+            },
+            {
+              criteria_version: RANO_2_VERSION,
+              assessments: [followup2],
+              excluded_undated_case_ids: [],
+              missing_assessment_case_ids: [],
+              calculator_note: "RANO 2.0 subset.",
+              limitations: ["Volumetric thresholds are not applied."],
+            },
+          ],
+        })}
+      />,
+    );
+
+    const entry = within(screen.getByTestId("rano-entry-case-followup"));
+    expect(screen.getByTestId("rano-disagreement-case-followup")).toHaveTextContent(
+      /both are shown/i,
+    );
+    expect(entry.getByTestId("rano-chip-case-followup-rano-2010-high-grade-glioma")).toHaveTextContent(
+      "Partial response",
+    );
+    expect(entry.getByTestId("rano-chip-case-followup-rano-2-0-2023")).toHaveTextContent(
+      "Stable disease",
+    );
+    expect(screen.queryByText(/preferred/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/winner/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("ne-caveat-case-followup")).toHaveTextContent(T2_FLAIR_CAVEAT);
+    expect(screen.getByTestId("rano-2-limitations")).toHaveTextContent(
+      /volumetric thresholds are not applied/i,
+    );
+    expect(screen.getByTestId("rano-disclaimer")).toHaveTextContent(
+      ranoDisclaimer(`${CRITERIA_VERSION} and ${RANO_2_VERSION}`),
+    );
+
+    await userEvent.click(
+      entry.getByRole("button", { name: /edit RANO 2.0 \(2023\) criteria/i }),
+    );
+    expect(onEdit).toHaveBeenCalledWith("case-followup", RANO_2_VERSION);
+  });
+
+  it("says when one criteria version has not been entered", () => {
+    render(
+      <RanoPanel
+        rano={ranoSeries({
+          criteria_sets: [
+            {
+              criteria_version: CRITERIA_VERSION,
+              assessments: [
+                ranoAssessment({
+                  case_id: "case-followup",
+                  study_date: "2026-06-01",
+                  category: "SD",
+                  is_baseline: false,
+                }),
+              ],
+              excluded_undated_case_ids: [],
+              missing_assessment_case_ids: [],
+              calculator_note: CALCULATOR_NOTE,
+              limitations: [],
+            },
+            {
+              criteria_version: RANO_2_VERSION,
+              assessments: [],
+              excluded_undated_case_ids: [],
+              missing_assessment_case_ids: ["case-followup"],
+              calculator_note: "RANO 2.0 subset.",
+              limitations: [],
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByTestId("rano-chip-case-followup-rano-2010-high-grade-glioma")).toHaveAttribute(
+      "data-category",
+      "SD",
+    );
+    expect(screen.getByTestId("rano-missing-rano-2-0-2023-case-followup")).toHaveTextContent(
+      /no RANO 2.0 \(2023\) assessment has been entered/i,
+    );
+    expect(screen.queryByTestId("rano-disagreement-case-followup")).not.toBeInTheDocument();
   });
 });

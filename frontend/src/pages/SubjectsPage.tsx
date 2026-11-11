@@ -229,7 +229,10 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [editingCaseId, setEditingCaseId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{
+    caseId: string;
+    criteriaVersion?: string;
+  } | null>(null);
   const [eventDialog, setEventDialog] = useState<
     { event: TreatmentEventResponse | null } | null
   >(null);
@@ -425,15 +428,26 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
         />
       )}
 
-      {rano && <RanoPanel rano={rano} onEdit={setEditingCaseId} />}
+      {rano && (
+        <RanoPanel
+          rano={rano}
+          onEdit={(caseId, criteriaVersion) => setEditing({ caseId, criteriaVersion })}
+        />
+      )}
 
-      {editingCaseId && (
+      {editing && (
         <RanoDialog
-          caseId={editingCaseId}
+          caseId={editing.caseId}
+          initialCriteriaVersion={
+            editing.criteriaVersion === "RANO 2010 (high-grade glioma)" ||
+            editing.criteriaVersion === "RANO 2.0 (2023)"
+              ? editing.criteriaVersion
+              : null
+          }
           automatedProductMm2={null}
-          onCancel={() => setEditingCaseId(null)}
+          onCancel={() => setEditing(null)}
           onSaved={() => {
-            setEditingCaseId(null);
+            setEditing(null);
             void load();
           }}
         />

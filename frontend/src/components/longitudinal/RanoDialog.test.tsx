@@ -18,7 +18,7 @@ vi.mock("../../lib/api", () => ({
 
 import { RanoDialog } from "./RanoDialog";
 import { fetchCaseRano, saveCaseRano } from "../../lib/api";
-import { ApiError } from "../../types/api";
+import { ApiError, RANO_2010_VERSION, RANO_2_VERSION } from "../../types/api";
 
 function renderDialog(automatedProductMm2: number | null = null) {
   const onSaved = vi.fn();
@@ -32,6 +32,11 @@ function renderDialog(automatedProductMm2: number | null = null) {
     />,
   );
   return { onSaved, onCancel };
+}
+
+async function chooseVersion(version: string = RANO_2010_VERSION) {
+  await userEvent.selectOptions(await screen.findByLabelText(/criteria version/i), version);
+  await waitFor(() => expect(fetchCaseRano).toHaveBeenCalled());
 }
 
 describe("RanoDialog", () => {
@@ -49,10 +54,20 @@ describe("RanoDialog", () => {
     expect(screen.getByText(/at least 10 mm in both/i)).toBeInTheDocument();
   });
 
+  it("does not preselect a criteria version", async () => {
+    renderDialog();
+
+    const select = await screen.findByLabelText(/criteria version/i);
+    expect(select).toHaveValue("");
+    expect(screen.getByText(/WHO grade does not choose it/i)).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /iRANO/i })).not.toBeInTheDocument();
+  });
+
   it("saves the entered criteria as reader-entered", async () => {
     const { onSaved } = renderDialog();
+    await chooseVersion();
 
-    await userEvent.type(await screen.findByLabelText(/sum of products/i), "1200");
+    await userEvent.type(screen.getByLabelText(/sum of products/i), "1200");
     await userEvent.type(screen.getByLabelText(/corticosteroid dose/i), "4");
     await userEvent.selectOptions(screen.getByLabelText(/clinical status/i), "worse");
     await userEvent.click(screen.getByRole("button", { name: /save criteria/i }));
@@ -66,6 +81,9 @@ describe("RanoDialog", () => {
         non_enhancing_progression: false,
         steroid_dose_mg: 4,
         clinical_status: "worse",
+        criteria_version: RANO_2010_VERSION,
+        clinical_setting: null,
+        antiangiogenic_assessment: false,
       }),
     );
     expect(onSaved).toHaveBeenCalled();
@@ -73,6 +91,7 @@ describe("RanoDialog", () => {
 
   it("records the findings checkboxes", async () => {
     renderDialog();
+    await chooseVersion();
 
     await userEvent.click(await screen.findByLabelText(/a new lesion is present/i));
     await userEvent.click(screen.getByLabelText(/non-enhancing/i));
@@ -93,6 +112,7 @@ describe("RanoDialog", () => {
 
   it("marks the measurement as automated when the extent is taken", async () => {
     renderDialog(552);
+    await chooseVersion();
 
     await userEvent.click(await screen.findByTestId("use-automated-extent"));
 
@@ -113,8 +133,9 @@ describe("RanoDialog", () => {
 
   it("returns the measurement to reader-entered when it is typed over", async () => {
     renderDialog(552);
+    await chooseVersion();
 
-    await userEvent.click(await screen.findByTestId("use-automated-extent"));
+    await userEvent.click(screen.getByTestId("use-automated-extent"));
     expect(screen.getByTestId("automated-source-warning")).toBeInTheDocument();
 
     await userEvent.type(screen.getByLabelText(/sum of products/i), "8");
@@ -139,8 +160,7 @@ describe("RanoDialog", () => {
 
   it("sends nulls rather than zeroes for blank numbers", async () => {
     renderDialog();
-
-    await screen.findByLabelText(/sum of products/i);
+    await chooseVersion();
     await userEvent.click(screen.getByRole("button", { name: /save criteria/i }));
 
     // A blank measurement is "not measured", not "zero".
@@ -163,10 +183,14 @@ describe("RanoDialog", () => {
       steroid_dose_mg: 2,
       clinical_status: "improved",
       updated_at: "2026-01-01T00:00:00Z",
+      criteria_version: RANO_2010_VERSION,
+      clinical_setting: null,
+      antiangiogenic_assessment: false,
     });
     renderDialog();
+    await chooseVersion();
 
-    expect(await screen.findByLabelText(/sum of products/i)).toHaveValue(900);
+    expect(screen.getByLabelText(/sum of products/i)).toHaveValue(900);
     expect(screen.getByLabelText(/corticosteroid dose/i)).toHaveValue(2);
     expect(screen.getByLabelText(/clinical status/i)).toHaveValue("improved");
     expect(screen.getByLabelText(/a new lesion is present/i)).toBeChecked();
@@ -185,11 +209,35 @@ describe("RanoDialog", () => {
       new ApiError("No case exists for the given identifier.", 404, "CASE_NOT_FOUND"),
     );
     const { onSaved } = renderDialog();
+    await chooseVersion();
 
-    await screen.findByLabelText(/sum of products/i);
     await userEvent.click(screen.getByRole("button", { name: /save criteria/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/no case exists/i);
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it("does not carry typed values across a criteria-version change", async () => {
+    renderDialog();
+    await chooseVersion(RANO_2010_VERSION);
+    await userEvent.type(screen.getByLabelText(/sum of products/i), "1200");
+
+    vi.mocked(fetchCaseRano).mockResolvedValue(null);
+    await userEvent.selectOptions(screen.getByLabelText(/criteria version/i), RANO_2_VERSION);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(/sum of products/i)).toHaveValue(null),
+    );
+    expect(screen.getByTestId("ne-caveat")).toHaveTextContent(/not specific to tumour/i);
+    expect(saveCaseRano).not.toHaveBeenCalled();
+  });
+
+  it("does not save RANO 2.0 until the reader selects a setting", async () => {
+    renderDialog();
+    await chooseVersion(RANO_2_VERSION);
+
+    expect(screen.getByRole("button", { name: /save criteria/i })).toBeDisabled();
+    await userEvent.click(screen.getByLabelText(/pretreatment baseline/i));
+    expect(screen.getByRole("button", { name: /save criteria/i })).toBeEnabled();
   });
 });
