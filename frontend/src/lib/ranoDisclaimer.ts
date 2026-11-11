@@ -20,5 +20,9 @@ export function displayedCriteriaVersions(versions: readonly string[]): string {
   if (unique.length === 1) {
     return unique[0] ?? `${RANO_2010_VERSION} and ${RANO_2_VERSION}`;
   }
-  return unique.join(" and ");
+  if (unique.length === 2) {
+    return `${unique[0]} and ${unique[1]}`;
+  }
+  const rest = unique.slice(0, -1).join(", ");
+  return `${rest}, and ${unique[unique.length - 1]}`;
 }

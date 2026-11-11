@@ -885,12 +885,16 @@ export interface SubjectTimelineResponse {
 
 // ─── RANO response assessment ───────────────────────────────────────────────
 
-export type RanoCategory = "CR" | "PR" | "SD" | "PD" | "not_evaluable";
+export type RanoCategory = "CR" | "PR" | "MR" | "SD" | "PD" | "not_evaluable";
 export type ClinicalStatus = "improved" | "stable" | "worse";
 export type MeasurementSource = "reader_entered" | "automated_extent";
 export const RANO_2010_VERSION = "RANO 2010 (high-grade glioma)";
 export const RANO_2_VERSION = "RANO 2.0 (2023)";
-export type CriteriaVersion = typeof RANO_2010_VERSION | typeof RANO_2_VERSION;
+export const RANO_LGG_VERSION = "RANO-LGG (2011)";
+export type CriteriaVersion =
+  | typeof RANO_2010_VERSION
+  | typeof RANO_2_VERSION
+  | typeof RANO_LGG_VERSION;
 export type RanoClinicalSetting = "newly_diagnosed_radiotherapy" | "pretreatment";
 
 /** What a reader enters for one study. Inputs only; the category is computed. */
@@ -903,9 +907,19 @@ export interface RanoAssessmentInput {
   steroid_dose_mg: number | null;
   clinical_status: ClinicalStatus;
   criteria_version: CriteriaVersion;
-  /** RANO 2.0 baseline rule. Null for RANO 2010. */
+  /** RANO 2.0 baseline rule. Null for RANO 2010 and RANO-LGG. */
   clinical_setting: RanoClinicalSetting | null;
   antiangiogenic_assessment: boolean;
+  /**
+   * RANO-LGG only. Reader-entered product of perpendicular diameters of the
+   * T2/FLAIR target lesion. Not the enhancing SPD and not the automated NE
+   * measurement. Omitted by RANO 2010 and RANO 2.0 saves.
+   */
+  t2_flair_spd_mm2?: number | null;
+  new_or_increased_enhancement?: boolean;
+  unequivocal_nonmeasurable_progression?: boolean;
+  /** Null when the reader did not say. Not the same as false. */
+  residual_enhancement?: boolean | null;
 }
 
 export interface RanoAssessmentRecordResponse extends RanoAssessmentInput {
@@ -941,6 +955,8 @@ export interface RanoTimepointAssessment {
   measurement_source: string;
   reasons: string[];
   criteria_version: string;
+  /** `reader_entered_t2_flair_product` for RANO-LGG. */
+  measurement_basis?: string;
   clinical_setting?: string | null;
   pre_baseline?: boolean;
   antiangiogenic_assessment?: boolean;
