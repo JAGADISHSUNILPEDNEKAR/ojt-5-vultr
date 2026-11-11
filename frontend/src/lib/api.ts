@@ -672,6 +672,17 @@ export function downloadCorrectedSegmentation(resultId: string): Promise<void> {
   );
 }
 
+/** Bytes of the stored reader correction. The model segmentation is a different artifact. */
+export async function fetchCorrectedSegmentation(resultId: string): Promise<ArrayBuffer> {
+  const response = await apiFetch(
+    `/api/v1/results/${encodeURIComponent(resultId)}/artifacts/segmentation-corrected`,
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+  return response.arrayBuffer();
+}
+
 export function fetchMeasurementsForCase(
   caseId: string,
 ): Promise<ReaderMeasurementListResponse> {
