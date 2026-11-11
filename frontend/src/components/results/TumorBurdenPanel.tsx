@@ -22,16 +22,26 @@
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 
-import { formatStructuredFindings, type StructuredFindingsProvenance } from "../../lib/structuredFindings";
+import {
+  T2_FLAIR_CAVEAT,
+  formatStructuredFindings,
+  type StructuredFindingsProvenance,
+} from "../../lib/structuredFindings";
 import { REGION_SCHEMES } from "../../lib/tumorRegions";
 import type {
   CompositeRegionKey,
   CompositeRegionMeasurement,
   DerivedMeasures,
+  NonEnhancingMeasurement,
 } from "../../types/api";
 
 interface TumorBurdenPanelProps {
   composites: CompositeRegionMeasurement[] | null | undefined;
+  /**
+   * Stored non-enhancing / T2-FLAIR measurement. Omitted on older results.
+   * Missing is unavailable, not zero, and it is not drawn inside WT/TC/ET.
+   */
+  nonEnhancing?: NonEnhancingMeasurement | null;
   derived: DerivedMeasures | null | undefined;
   /**
    * Stored result provenance. Model version and checkpoint id are read from
@@ -65,6 +75,7 @@ function formatRatio(value: number | null | undefined): string {
 
 export function TumorBurdenPanel({
   composites,
+  nonEnhancing = null,
   derived,
   provenance = null,
   variant = "results",
@@ -161,6 +172,8 @@ export function TumorBurdenPanel({
         </table>
       </div>
 
+      <NonEnhancingSignal measurement={nonEnhancing} />
+
       {derived && (
         <dl className="grid gap-x-6 gap-y-2 border-t border-slate-100 pt-4 text-sm sm:grid-cols-3">
           <div className="flex justify-between gap-3 sm:flex-col sm:justify-start sm:gap-1">
@@ -192,6 +205,7 @@ export function TumorBurdenPanel({
 
       <StructuredFindings
         composites={ordered}
+        nonEnhancing={nonEnhancing}
         derived={derived}
         provenance={provenance}
       />
@@ -205,16 +219,103 @@ export function TumorBurdenPanel({
  * The dictation block. The text in the frame is the text that is copied,
  * including the §7.7 disclaimer on the first line.
  */
+function NonEnhancingSignal({
+  measurement,
+}: {
+  measurement: NonEnhancingMeasurement | null;
+}) {
+  const extent = measurement?.present ? measurement.extent : null;
+  const stored = measurement != null;
+
+  return (
+    <div
+      className="space-y-2 border-t border-slate-100 pt-4"
+      data-testid="non-enhancing-measurement"
+    >
+      <div className="space-y-1">
+        <h4 className="text-sm font-medium text-ink-500">
+          Non-enhancing / T2-FLAIR signal
+          <span className="ml-2 font-mono text-xs font-normal">NE</span>
+        </h4>
+        <p className="text-xs text-ink-500">
+          Union of the stored NCR label (1) and edema label (2). Enhancing
+          tumour (label 4) is excluded. Reported separately from WT, TC and ET.
+          Not an additional model prediction.
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="min-w-full text-left text-sm">
+          <thead>
+            <tr className="text-ink-500">
+              <th scope="col" className="pb-2 pr-4 font-medium">Region</th>
+              <th scope="col" className="pb-2 pr-4 font-medium">Volume</th>
+              <th scope="col" className="pb-2 pr-4 font-medium">Max 3D extent</th>
+              <th scope="col" className="pb-2 pr-4 font-medium">Major × minor</th>
+              <th scope="col" className="pb-2 font-medium">Product</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-testid="non-enhancing-row">
+              <th scope="row" className="py-2.5 pr-4 text-left font-medium text-ink-900">
+                Non-enhancing / T2-FLAIR signal
+              </th>
+              <td className="py-2.5 pr-4 tabular-nums text-ink-700" data-testid="non-enhancing-volume">
+                {!stored ? (
+                  <span className="text-ink-500">Unavailable</span>
+                ) : measurement.present ? (
+                  <>
+                    {measurement.volume_cm3.toFixed(2)}{" "}
+                    <span className="text-xs text-ink-500">cm³</span>
+                  </>
+                ) : (
+                  <span className="text-ink-500">Not present</span>
+                )}
+              </td>
+              <td className="py-2.5 pr-4 tabular-nums text-ink-700" data-testid="non-enhancing-diameter">
+                {!stored ? "Unavailable" : extent ? `${extent.max_3d_mm.toFixed(1)} mm` : "—"}
+              </td>
+              <td className="py-2.5 pr-4 tabular-nums text-ink-700">
+                {!stored
+                  ? "Unavailable"
+                  : extent
+                    ? `${extent.major_axis_mm.toFixed(1)} × ${extent.minor_axis_mm.toFixed(1)} mm`
+                    : "—"}
+              </td>
+              <td className="py-2.5 tabular-nums text-ink-700" data-testid="non-enhancing-product">
+                {!stored
+                  ? "Unavailable"
+                  : extent
+                    ? `${extent.bidimensional_product_mm2.toFixed(0)} mm²`
+                    : "—"}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs leading-relaxed text-ink-700" data-testid="non-enhancing-caveat">
+        {T2_FLAIR_CAVEAT}
+      </p>
+    </div>
+  );
+}
+
 function StructuredFindings({
   composites,
+  nonEnhancing,
   derived,
   provenance,
 }: {
   composites: CompositeRegionMeasurement[];
+  nonEnhancing: NonEnhancingMeasurement | null;
   derived: DerivedMeasures | null | undefined;
   provenance: StructuredFindingsProvenance | null;
 }) {
-  const block = formatStructuredFindings({ composites, derived, provenance });
+  const block = formatStructuredFindings({
+    composites,
+    nonEnhancing,
+    derived,
+    provenance,
+  });
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   async function copyBlock() {

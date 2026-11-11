@@ -10,22 +10,52 @@
 import { describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
+import { T2_FLAIR_CAVEAT } from "../../lib/structuredFindings";
 import { TumorBurdenPanel } from "./TumorBurdenPanel";
 import { realMeasurements } from "../../test/measurementFixtures";
-import type { CompositeRegionMeasurement, DerivedMeasures } from "../../types/api";
+import type {
+  CompositeRegionMeasurement,
+  DerivedMeasures,
+  NonEnhancingMeasurement,
+} from "../../types/api";
 
 const composites = realMeasurements.composites!;
 const derived = realMeasurements.derived!;
+
+const measuredSignal: NonEnhancingMeasurement = {
+  key: "NE",
+  region: "NE (Non-enhancing / T2-FLAIR signal)",
+  labels: [1, 2],
+  source: "segmentation_mask",
+  voxel_count: 40,
+  volume_mm3: 40,
+  volume_cm3: 0.04,
+  present: true,
+  bounding_box: null,
+  centroid_voxel_mm_offset: null,
+  centroid_scanner_mm: null,
+  extent: {
+    max_3d_mm: 12.5,
+    major_axis_mm: 10,
+    minor_axis_mm: 4,
+    bidimensional_product_mm2: 40,
+    reference_slice_index: 3,
+    reference_slice_axis: 2,
+  },
+  caveat: T2_FLAIR_CAVEAT,
+};
 
 function renderPanel(
   overrides: {
     composites?: CompositeRegionMeasurement[] | null;
     derived?: DerivedMeasures | null;
+    nonEnhancing?: NonEnhancingMeasurement | null;
   } = {},
 ) {
   return render(
     <TumorBurdenPanel
       composites={overrides.composites === undefined ? composites : overrides.composites}
+      nonEnhancing={overrides.nonEnhancing === undefined ? null : overrides.nonEnhancing}
       derived={overrides.derived === undefined ? derived : overrides.derived}
     />,
   );
@@ -172,5 +202,57 @@ describe("TumorBurdenPanel", () => {
 
     expect(screen.getByTestId("tumor-burden-panel")).toBeInTheDocument();
     expect(screen.queryByTestId("derived-necrotic-fraction")).not.toBeInTheDocument();
+  });
+
+  it("shows the non-enhancing measurement beside WT, TC and ET, with the T2/FLAIR caveat", () => {
+    renderPanel({ nonEnhancing: measuredSignal });
+
+    expect(screen.getAllByTestId(/^burden-row-/).map((row) => row.getAttribute("data-testid"))).toEqual([
+      "burden-row-WT",
+      "burden-row-TC",
+      "burden-row-ET",
+    ]);
+    const signal = within(screen.getByTestId("non-enhancing-measurement"));
+    expect(signal.getByTestId("non-enhancing-volume")).toHaveTextContent("0.04");
+    expect(signal.getByTestId("non-enhancing-volume")).toHaveTextContent("cm³");
+    expect(signal.getByTestId("non-enhancing-diameter")).toHaveTextContent("12.5 mm");
+    expect(signal.getByTestId("non-enhancing-product")).toHaveTextContent("40 mm²");
+    expect(signal.getByTestId("non-enhancing-caveat")).toHaveTextContent(T2_FLAIR_CAVEAT);
+    expect(signal.getByText(/not an additional model prediction/i)).toBeInTheDocument();
+    expect(signal.queryByText(/confirmed non-enhancing tumour/i)).not.toBeInTheDocument();
+    expect(signal.queryByText(/active tumour volume/i)).not.toBeInTheDocument();
+    expect(signal.queryByText(/true infiltrative/i)).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("burden-row-WT")).getByText("Whole tumor")).toBeInTheDocument();
+  });
+
+  it("leaves a historical result without the field unavailable, not zero", () => {
+    renderPanel();
+
+    const signal = within(screen.getByTestId("non-enhancing-measurement"));
+    expect(signal.getByTestId("non-enhancing-volume")).toHaveTextContent("Unavailable");
+    expect(signal.getByTestId("non-enhancing-diameter")).toHaveTextContent("Unavailable");
+    expect(signal.getByTestId("non-enhancing-product")).toHaveTextContent("Unavailable");
+    expect(signal.getByTestId("non-enhancing-volume")).not.toHaveTextContent("0.00");
+    expect(signal.getByTestId("non-enhancing-caveat")).toHaveTextContent(T2_FLAIR_CAVEAT);
+    expect(screen.getByTestId("burden-row-WT")).toBeInTheDocument();
+  });
+
+  it("marks an empty non-enhancing mask as not present", () => {
+    renderPanel({
+      nonEnhancing: {
+        ...measuredSignal,
+        voxel_count: 0,
+        volume_mm3: 0,
+        volume_cm3: 0,
+        present: false,
+        extent: null,
+      },
+    });
+
+    const signal = within(screen.getByTestId("non-enhancing-measurement"));
+    expect(signal.getByTestId("non-enhancing-volume")).toHaveTextContent("Not present");
+    expect(signal.getByTestId("non-enhancing-volume")).not.toHaveTextContent("0.00");
+    expect(signal.getByTestId("non-enhancing-diameter")).toHaveTextContent("—");
+    expect(signal.getByTestId("non-enhancing-product")).toHaveTextContent("—");
   });
 });

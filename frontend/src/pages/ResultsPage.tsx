@@ -412,6 +412,7 @@ export function ResultsPage() {
               >
                 <TumorBurdenPanel
                   composites={result.measurements?.composites}
+                  nonEnhancing={result.measurements?.non_enhancing}
                   derived={result.measurements?.derived}
                   provenance={
                     result.provenance

@@ -362,6 +362,7 @@ export function ReportPage() {
            >
              <TumorBurdenPanel
                composites={report.measurements?.composites}
+               nonEnhancing={report.measurements?.non_enhancing}
                derived={report.measurements?.derived}
                provenance={{
                  modelVersion: report.provenance.model_version,
