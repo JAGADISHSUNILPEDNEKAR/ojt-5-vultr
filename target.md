@@ -120,9 +120,11 @@ that terminates in that existing endpoint. Item 9 is the browser writer it
 uses, and item 10 now paints a working copy and sends it through that writer.
 
 ### 3.5 RANO 2.0 is additive, not a rewrite
-`services/rano.py:46` already carries `CRITERIA_VERSION` and the module docstring
-already names RANO 2.0 as unimplemented and version-tagged. A second rule set
+`services/rano.py` carries `CRITERIA_VERSION` for RANO 2010. A second rule set
 lands beside the first. No migration, no reinterpretation of stored assessments.
+Item 12 did that: `assess_series_rano_2` sits beside `assess_series`, historical
+rows with a null `criteria_version` remain RANO 2010, and a RANO 2.0 row is a
+separate record.
 
 ### 3.6 RBAC is additive onto an isolation model that already exists
 `auth/models.py` has **no `role` column** — that part is real work. But
@@ -473,7 +475,8 @@ specific to tumour. It may include treatment effect and gliosis." Label 1
 still conflates necrosis with the former non-enhancing tumour label; this
 measurement does not split them and does not call the signal tumour. A reader
 correction is measured by the same service and stored beside the model
-measurements. RANO 2.0 and RANO-LGG are not implemented here.
+measurements. RANO 2.0 does not call a category from `NE`. RANO-LGG is not
+implemented here.
 
 ---
 
@@ -494,6 +497,34 @@ and already version-tags its output (§3.5).
   to enforce — progression from nadir, partial response from baseline — carries
   over. Still a calculator over entered criteria, never a prediction.
 * **iRANO** (immunotherapy) is **deferred** — see §5.
+
+**Shipped.** RANO 2.0 is a second calculator beside RANO 2010. The version
+strings are `RANO 2010 (high-grade glioma)` and `RANO 2.0 (2023)`. A historical
+`rano_assessments` row with a null `criteria_version` stays RANO 2010, because
+that table was written only by the RANO 2010 path; the null is not backfilled
+and the row is not recalculated under RANO 2.0. RANO 2.0 inputs live in
+`rano_2_assessments`. Both rows can exist for one study. Categories are still
+computed on read, each from its own inputs.
+
+The RANO 2.0 path follows Wen et al., *J Clin Oncol* 2023;41(33):5187-5199, for
+the rules this data model can represent. Partial response is a ≥50% decrease
+from baseline. Progression is a ≥25% increase from the nadir. For a reader
+setting of newly diagnosed glioma treated with radiotherapy, the baseline is
+the first MRI on or after the recorded radiotherapy end, not a pre-radiotherapy
+scan; a missing radiotherapy date does not become "no radiotherapy" and does
+not make the earliest scan the baseline. Inside 12 weeks (84 days) of a
+recorded radiotherapy end, imaging progression stays provisional until a later
+scan shows an additional ≥25% increase against that scan. Non-enhancing
+progression is not applied for contrast-enhancing disease unless the reader
+selects antiangiogenic assessment. The stored `NE` measurement is not used.
+The reader selects the criteria version and the clinical setting. The model's
+WHO grade does not.
+
+This is a subset. Volumetric 65%/40% thresholds, minor response, RANO-LGG,
+iRANO, KPS/ECOG/NANO thresholds, a physiologic steroid replacement dose, the
+radiation field, histopathology, and leptomeningeal disease are not represented.
+The panel shows both results when both exist, including when they disagree, and
+shows the §7.9 wording.
 
 ---
 
@@ -905,7 +936,7 @@ Maintain alongside `roadmap.md` §9.
 | 9 | Client-side NIfTI writer | 3 | S–M | — | **done** |
 | 10 | In-viewer brush and eraser | 3 | L | §7.8 | **done** |
 | 11 | Non-enhancing / T2-FLAIR disease | 4 | S | — | **done** |
-| 12 | RANO 2.0 | 4 | M | §7.9 | not started |
+| 12 | RANO 2.0 | 4 | M | §7.9 | **done** |
 | 13 | RANO-LGG | 4 | M | §7.9 | not started |
 | 14 | Demographic / clinical context record | 4 | S | §7.10 | not started |
 | 15 | Reference-sequence viewing | 4 | M | §7.11 | not started |

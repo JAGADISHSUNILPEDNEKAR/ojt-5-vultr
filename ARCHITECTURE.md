@@ -537,8 +537,8 @@ on the result provenance, as they do for every other mask measurement.
 `source` is `segmentation_mask`. A reader correction is measured by the same
 function and stored on the correction, beside the model's measurements; the
 model mask, the WHO grade and the tumour type are not recomputed. Exports
-serialise the stored object. They do not measure the mask again. RANO 2.0
-and RANO-LGG are not computed from it.
+serialise the stored object. They do not measure the mask again. RANO 2.0 does
+not call a category from `NE`. RANO-LGG is not computed from it.
 
 The two means are both reported and never conflated. `mean_dice` / `mean_hd95`
 keep their existing meaning — the mean over the per-label classes — and
@@ -878,10 +878,13 @@ the nadir may have moved. A stored category would go stale silently.
 
 An automated extent may be taken as a starting point in the entry form; doing so
 sets `measurement_source` to `automated_extent` and every assessment computed
-from it carries a reason saying it is not a RANO assessment. RANO 2.0 is not
-implemented and `criteria_version` names the rule set behind every result. See
-[docs/rano_response_assessment.md](docs/rano_response_assessment.md) for the
-full rule set, its sources and its limits.
+from it carries a reason saying it is not a RANO assessment. `criteria_version`
+names the rule set behind every result. RANO 2010 is
+`RANO 2010 (high-grade glioma)`. RANO 2.0 is `RANO 2.0 (2023)`, a separate
+calculator and a separate stored row. A null version on a historical
+`rano_assessments` row is RANO 2010 and is not rewritten. See
+[docs/rano_response_assessment.md](docs/rano_response_assessment.md) for both
+rule sets, their sources and their limits.
 
 ## Side by side makes the registration caveat literal
 

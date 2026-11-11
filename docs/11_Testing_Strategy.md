@@ -22,6 +22,16 @@
 
 `frontend/src/pages/TumorBoardPage.test.tsx` checks the section preview, missing-information text, the de-identification notice, the absence of a control that disables it, generate and download, a loading state that ignores a second click, and an API failure that re-enables the button. `SubjectsPage.test.tsx` checks the subject-page entry point.
 
+## RANO criteria versions
+
+`backend/tests/test_rano.py` is the RANO 2010 regression suite: nadir versus baseline, the 25% and 50% cuts, corticosteroid gating, the 12-week withhold, retrospective pseudoprogression, and an automated extent that is not a RANO measurement.
+
+`backend/tests/test_rano_2.py` is the RANO 2.0 suite. Each test names the Wen et al., JCO 2023 rule it checks: post-radiotherapy baseline, a missing radiotherapy date, partial response from baseline, progression from nadir, non-enhancing disease only when antiangiogenic assessment is selected, unavailable corticosteroid doses, and confirmation by an additional 25% increase inside 12 weeks. RANO 2010 is not run through those rules.
+
+`backend/tests/test_rano_versions.py` checks that a new RANO 2010 row stores `RANO 2010 (high-grade glioma)`, that a null historical version stays null and is still calculated as RANO 2010, that both rows can exist for one study, that editing one leaves the other, that a case from another subject is not a comparison point, and that deleting a case removes both rows.
+
+`frontend/src/components/longitudinal/RanoPanel.test.tsx` checks the §7.9 wording, a single RANO 2010 series, and both results when the categories disagree, with no preferred result. `RanoDialog.test.tsx` checks that the criteria version starts unselected, that the WHO grade does not choose it, and that switching version does not keep values typed for the other version.
+
 ## Client-side NIfTI writer
 
 `frontend/src/lib/nifti.test.ts` checks that parsing keeps shape, absolute spacing, a non-identity affine and translation, and that `scl_slope` / `scl_inter` are not applied to the voxel values. Gzip is inflated before the header is read. A 2D file and a truncated payload are rejected.

@@ -1,7 +1,7 @@
 # RANO response assessment
 
-**Status:** shipped as a calculator. Built 2026-10-03.
-**Criteria:** RANO 2010 for high-grade glioma.
+**Status:** shipped as a calculator. RANO 2010 built 2026-10-03. RANO 2.0 added 2026-11-11.
+**Criteria:** `RANO 2010 (high-grade glioma)` and, separately, `RANO 2.0 (2023)`.
 **What it is:** published thresholds applied to criteria a reader enters.
 **What it is not:** a measurement, a prediction, or an automated RANO assessment.
 
@@ -131,9 +131,13 @@ omission is visible. This is the same rule the volume timeline applies.
 
 ## 6. Limits worth stating plainly
 
-- **RANO 2.0 (2023) is not implemented.** It revises the baseline for newly
-  diagnosed glioblastoma, the handling of non-enhancing tumour, and confirmation
-  requirements. `criteria_version` names the rule set that produced every result.
+- **RANO 2.0 (2023) is a second calculator, not a replacement.** Version string
+  `RANO 2.0 (2023)`. RANO 2010 remains `RANO 2010 (high-grade glioma)`. Inputs
+  for RANO 2.0 are stored in `rano_2_assessments`. A historical
+  `rano_assessments.criteria_version` of null is RANO 2010, because that table
+  was written only by the RANO 2010 path. The null is not backfilled. Categories
+  are still computed on read, each series from its own rows. One study can hold
+  both. Editing one does not write the other.
 - **Treatment detail is free text.** Dose, fractionation and regimen live in a
   label and nothing computes on them. Only a radiotherapy course's end changes an
   assessment.
@@ -147,8 +151,58 @@ omission is visible. This is the same rule the volume timeline applies.
 - A single reader entering values is not a reviewed assessment, and nothing here
   records who entered them — there is no audit trail in this application yet.
 
+## 7. RANO 2.0, as implemented
+
+**Source.** Wen PY, van den Bent M, Youssef G, et al. RANO 2.0: Update to the
+Response Assessment in Neuro-Oncology Criteria for High- and Low-Grade Gliomas
+in Adults. *J Clin Oncol.* 2023;41(33):5187-5199. doi:10.1200/JCO.23.01059.
+Where the primary paper states the requirement and the operational guide states
+the residual category, the guide is Ellingson BM, Sanvito F, Cloughesy TF, et al.
+*AJNR Am J Neuroradiol.* 2024;45(12):1846-1856, coauthored by the RANO 2.0 group.
+
+**What is implemented, from Wen 2023.**
+
+| Rule | Implementation |
+|---|---|
+| Partial response | ≥50% decrease in the reader-entered SPD **from baseline**, stable or decreasing corticosteroids, clinically stable or improved, sustained ≥4 weeks |
+| Progression | ≥25% increase in SPD **from the nadir** (smallest SPD at baseline or afterwards), on a stable or increasing corticosteroid dose; or a new lesion; or clinical deterioration as entered |
+| Newly diagnosed, radiotherapy | Reader selects this setting. Baseline is the first MRI on or after the recorded radiotherapy end. Pre-radiotherapy scans are not the baseline and not the nadir. The recommended 21–35 day window is reported; a scan outside it is still used if it is the first post-radiotherapy scan, and the reason says so |
+| No radiotherapy date | Not treated as "radiotherapy did not occur". No baseline is chosen |
+| Pretreatment / recurrent | Reader selects this setting. The first measured study is the baseline. The ≤14 day pre-treatment interval is not checked |
+| 12-week confirmation | Inside 84 days of a recorded radiotherapy end, imaging progression is provisional until a scan ≥4 weeks later shows an **additional** ≥25% increase against that scan. The date of progression stays on the earlier scan. Outside 12 weeks, confirmation is not required |
+| Non-enhancing disease | Not a progression criterion for contrast-enhancing disease unless the reader selects antiangiogenic assessment. Then the reader's unequivocal-progression flag counts. The stored `NE` measurement is not used |
+| Complete response | Enhancing SPD of 0, recorded corticosteroid dose of 0, clinically stable or improved, sustained ≥4 weeks. A dose above zero that is stable or lower than baseline is a partial response, not a complete response |
+
+A missing corticosteroid dose is unavailable. It is not treated as zero and not
+treated as stable. A measured increase or a measured response in that case stays
+`not_evaluable` with a provisional category.
+
+**What is not implemented.**
+
+- Volumetric thresholds (65% decrease, 40% increase). Mask volumes are not RANO
+  measurements.
+- Minor response, and RANO-LGG as a non-enhancing-primary criteria set (item 13).
+- iRANO. Confirmation is not extended for immunotherapy.
+- KPS, ECOG and NANO numeric thresholds. Clinical status is the entered value.
+- A physiologic corticosteroid replacement dose, as distinct from any dose above
+  zero.
+- Radiation field, histopathology, and leptomeningeal disease. They cannot waive
+  the 12-week confirmation.
+- A new response baseline after re-irradiation. The baseline stays the first
+  post-radiotherapy scan after the earliest recorded radiotherapy end, or the
+  pretreatment scan when the reader selected that setting.
+- Using `NE` (union of BraTS labels `{1, 2}`) as a T2/FLAIR target-lesion
+  product. T2/FLAIR signal is not specific to tumour. It may include treatment
+  effect and gliosis.
+
+The panel states the §7.9 wording and, when both versions have a result and
+they differ, shows both. It does not choose.
+
 ## Sources
 
+- [Updated Response Assessment Criteria for High-Grade Gliomas: Response Assessment in Neuro-Oncology Working Group](https://pubmed.ncbi.nlm.nih.gov/20231676/) — Wen et al., RANO 2010
+- [RANO 2.0: Update to the Response Assessment in Neuro-Oncology Criteria for High- and Low-Grade Gliomas in Adults](https://pmc.ncbi.nlm.nih.gov/articles/PMC10860967/) — Wen et al., *J Clin Oncol* 2023
+- [A Neuroradiologist's Guide to Operationalizing the Response Assessment in Neuro-Oncology (RANO) Criteria Version 2.0 for Gliomas in Adults](https://www.ajnr.org/content/45/12/1846) — Ellingson et al., AJNR 2024
 - [RANO 2.0: critical updates and practical considerations for radiological assessment in neuro-oncology](https://link.springer.com/article/10.1007/s11604-025-01821-6)
 - [Summary of Key Points of the Response Assessment in Neuro-Oncology (RANO) 2.0](https://kjronline.org/DOIx.php?id=10.3348%2Fkjr.2024.0016)
 - [Determining Progressive Disease Using RANO 2.0 — Further Clarifications and Explanations](https://kjronline.org/DOIx.php?id=10.3348%2Fkjr.2024.0476)

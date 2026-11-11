@@ -168,7 +168,7 @@ must land before any departmental use.
 | P1-1 Subject + study date + timepoint | **done** |
 | P1-2 Longitudinal volume panel | **done** |
 | P1-3 Prior/current side-by-side viewer | **done** — linked panes with grid-aware slice linking; see `frontend/src/lib/comparison.ts` |
-| P1-4 RANO calculator | **done** — RANO 2010 HGG; see [docs/rano_response_assessment.md](docs/rano_response_assessment.md) |
+| P1-4 RANO calculator | **done** — RANO 2010 (`RANO 2010 (high-grade glioma)`) and RANO 2.0 (`RANO 2.0 (2023)`) as separate calculators. Stored inputs keep the version they were entered under. See [docs/rano_response_assessment.md](docs/rano_response_assessment.md) |
 | P1-5 Treatment timeline | **done** — merged treatment/imaging chronology; multi-course radiotherapy now drives the RANO window per study |
 | P2 Pathology + molecular record | **done** |
 | P2 Model-vs-pathology reconciliation | **done** — includes the cohort-premise check |
@@ -182,6 +182,7 @@ must land before any departmental use.
 | P2 Slice capture substrate | **done** — canvas PNG stored beside the view reference with the provenance verdict stamped on it |
 | P2 Tumor board packet | **done** — `POST /api/v1/cases/{case_id}/tumor-board-packet.pdf`, profile `packet-v1` |
 | Structured findings block | **done** — copyable numbers and units from the stored mask measurements, opening with the §7.7 disclaimer. The quoted centroid is the whole-tumour scanner-space position. The voxel-offset centroid is not a scanner coordinate and is not included |
-| Non-enhancing / T2-FLAIR signal (target.md item 11) | **done** — `measurements.non_enhancing` (`NE`), labels 1 and 2, reported beside WT/TC/ET and not folded into them. T2/FLAIR signal is not specific to tumour; it may include treatment effect and gliosis. RANO 2.0 and RANO-LGG are not started |
+| Non-enhancing / T2-FLAIR signal (target.md item 11) | **done** — `measurements.non_enhancing` (`NE`), labels 1 and 2, reported beside WT/TC/ET and not folded into them. T2/FLAIR signal is not specific to tumour; it may include treatment effect and gliosis. RANO 2.0 does not call a category from `NE`. RANO-LGG is not started |
+| RANO 2.0 (target.md item 12) | **done** — second criteria set, version `RANO 2.0 (2023)`, stored separately from `RANO 2010 (high-grade glioma)`. Historical null versions stay RANO 2010 and are not recategorised. Both results can be shown for one timepoint. Progression from nadir, partial response from baseline. Post-radiotherapy baseline and the 12-week confirmation rule follow Wen et al., JCO 2023. Subset only: not RANO-LGG, not iRANO, not volumetric thresholds |
 | Client-side NIfTI writer (target.md item 9) | **done** — `frontend/src/lib/niftiWriter.ts` round-trips little-endian NIfTI-1 and NIfTI-2. Header geometry is copied, not rebuilt. Unchanged voxel bytes are preserved. Correction labels stay `{0, 1, 2, 4}`. A file it writes is accepted by `PUT /api/v1/results/{id}/correction`. Item 10 reuses this writer for the working correction |
 | P2 (remaining) | **roles** · read events |
