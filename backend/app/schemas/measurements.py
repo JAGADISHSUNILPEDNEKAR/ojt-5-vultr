@@ -4,6 +4,10 @@ A reader's measurement is a different kind of claim from an automated mask
 extent: it is attributable to a person and a time, and it is the one a reader
 would quote. These types carry enough to redraw it exactly and enough to say what
 each number is.
+
+Automated tumour-burden measurements, including the non-enhancing / T2-FLAIR
+signal composite, are ``app.schemas.results.MeasurementsInfo``. They are mask
+measurements, not reader measurements, and they are not stored in this module.
 """
 
 from datetime import datetime

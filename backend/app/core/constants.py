@@ -107,6 +107,20 @@ COMPOSITE_REGION_NAMES: dict[str, str] = {
     "ET": "ET (Enhancing Tumor)",
 }
 
+# Non-enhancing / T2-FLAIR signal. Not a BraTS evaluation region and not a
+# member of COMPOSITE_REGIONS. The stored labels that are not enhancing tumour
+# are 1 (NCR; BraTS merged necrotic core with the former non-enhancing tumour
+# label, and this project does not split them) and 2 (peritumoral edema).
+# Label 4 is excluded. This is mask-derived signal, not a tumour diagnosis.
+NON_ENHANCING_KEY = "NE"
+NON_ENHANCING_LABELS: tuple[int, ...] = (BRATS_NCR, BRATS_ED)
+NON_ENHANCING_REGION_NAME = "NE (Non-enhancing / T2-FLAIR signal)"
+NON_ENHANCING_CAVEAT = (
+    "T2/FLAIR signal is not specific to tumour. "
+    "It may include treatment effect and gliosis."
+)
+NON_ENHANCING_SOURCE = "segmentation_mask"
+
 ALLOWED_NIFTI_EXTENSIONS: tuple[str, ...] = (".nii", ".nii.gz")
 
 # Controlled viewer artifacts. Keys are the only values accepted in the URL.

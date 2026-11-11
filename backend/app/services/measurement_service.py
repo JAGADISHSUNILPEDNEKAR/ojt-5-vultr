@@ -8,6 +8,11 @@ from app.core.constants import (
     BRATS_NCR,
     COMPOSITE_REGION_NAMES,
     COMPOSITE_REGIONS,
+    NON_ENHANCING_CAVEAT,
+    NON_ENHANCING_KEY,
+    NON_ENHANCING_LABELS,
+    NON_ENHANCING_REGION_NAME,
+    NON_ENHANCING_SOURCE,
     REGION_NAMES,
 )
 from app.schemas.results import (
@@ -15,6 +20,7 @@ from app.schemas.results import (
     DerivedMeasures,
     ExtentStats,
     MeasurementsInfo,
+    NonEnhancingMeasurement,
     RegionStats,
 )
 from app.services import geometry
@@ -103,6 +109,37 @@ class MeasurementService:
                 )
             )
 
+        # Labels 1 and 2 only. Not added to WT, TC or ET, and not a new label.
+        # The same mask, spacing and affine path as the composites above.
+        non_enhancing_mask = np.isin(segmentation, NON_ENHANCING_LABELS)
+        non_enhancing_voxels = int(np.sum(non_enhancing_mask))
+        non_enhancing_volume_mm3 = float(non_enhancing_voxels * voxel_volume_mm3)
+        non_enhancing_present = non_enhancing_voxels > 0
+        non_enhancing_shape = (
+            self._mask_shape(non_enhancing_mask, spacing, slice_axis, affine)
+            if non_enhancing_present
+            else None
+        )
+        non_enhancing = NonEnhancingMeasurement(
+            key=NON_ENHANCING_KEY,
+            region=NON_ENHANCING_REGION_NAME,
+            labels=list(NON_ENHANCING_LABELS),
+            source=NON_ENHANCING_SOURCE,
+            voxel_count=non_enhancing_voxels,
+            volume_mm3=non_enhancing_volume_mm3,
+            volume_cm3=non_enhancing_volume_mm3 / 1000.0,
+            present=non_enhancing_present,
+            bounding_box=non_enhancing_shape["bounding_box"] if non_enhancing_shape else None,
+            centroid_voxel_mm_offset=(
+                non_enhancing_shape["centroid_offset"] if non_enhancing_shape else None
+            ),
+            centroid_scanner_mm=(
+                non_enhancing_shape["centroid_scanner"] if non_enhancing_shape else None
+            ),
+            extent=non_enhancing_shape["extent"] if non_enhancing_shape else None,
+            caveat=NON_ENHANCING_CAVEAT,
+        )
+
         foreground_volume_mm3 = float(total_foreground_voxels * voxel_volume_mm3)
 
         return MeasurementsInfo(
@@ -115,6 +152,7 @@ class MeasurementService:
             foreground_volume_cm3=foreground_volume_mm3 / 1000.0,
             regions=regions,
             composites=composites,
+            non_enhancing=non_enhancing,
             derived=self._derive(volume_cm3_by_label, volume_cm3_by_key),
         )
 

@@ -3,6 +3,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.constants import (
+    NON_ENHANCING_CAVEAT,
+    NON_ENHANCING_LABELS,
+    NON_ENHANCING_SOURCE,
+)
 from app.schemas.classification import ClassificationInfo
 from app.schemas.grade import WhoGradeInfo
 
@@ -73,6 +78,45 @@ class CompositeRegionStats(BaseModel):
     extent: ExtentStats | None = None
 
 
+class NonEnhancingMeasurement(BaseModel):
+    """Non-enhancing / T2-FLAIR signal: labels 1 and 2, excluding label 4.
+
+    Reported beside WT, TC and ET, never as one of them. The mask is the
+    union of the stored necrotic-core and edema labels. It is not a tumour
+    diagnosis, and it is not an additional model class. ``source`` names the
+    segmentation mask; model version and checkpoint stay on the result
+    provenance, which is where every other mask measurement records them.
+    """
+
+    key: Literal["NE"] = "NE"
+    region: str
+    labels: list[int]
+    source: Literal["segmentation_mask"] = NON_ENHANCING_SOURCE
+    voxel_count: int
+    volume_mm3: float
+    volume_cm3: float
+    present: bool
+    bounding_box: dict[str, list[int]] | None = None
+    centroid_voxel_mm_offset: list[float] | None = None
+    centroid_scanner_mm: list[float] | None = None
+    extent: ExtentStats | None = None
+    caveat: str
+
+    @field_validator("labels")
+    @classmethod
+    def _labels_are_the_non_enhancing_set(cls, value: list[int]) -> list[int]:
+        if tuple(value) != NON_ENHANCING_LABELS:
+            raise ValueError("Non-enhancing / T2-FLAIR signal is labels 1 and 2 only.")
+        return value
+
+    @field_validator("caveat")
+    @classmethod
+    def _caveat_is_the_specificity_limit(cls, value: str) -> str:
+        if value != NON_ENHANCING_CAVEAT:
+            raise ValueError("The T2/FLAIR specificity caveat cannot be replaced.")
+        return value
+
+
 class DerivedMeasures(BaseModel):
     """Ratios read straight off the volumes above.
 
@@ -97,6 +141,9 @@ class MeasurementsInfo(BaseModel):
     foreground_volume_cm3: float = 0.0
     regions: list[RegionStats] | None = None
     composites: list[CompositeRegionStats] | None = None
+    # Absent on results stored before this measurement existed. Missing stays
+    # null; it is not filled in as a zero volume.
+    non_enhancing: NonEnhancingMeasurement | None = None
     derived: DerivedMeasures | None = None
 
 
