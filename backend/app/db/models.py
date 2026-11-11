@@ -89,6 +89,9 @@ class CaseRecord(Base):
     rano_2_assessment: Mapped["Rano2AssessmentRecord | None"] = relationship(
         back_populates="case", uselist=False, cascade="all, delete-orphan"
     )
+    rano_lgg_assessment: Mapped["RanoLggAssessmentRecord | None"] = relationship(
+        back_populates="case", uselist=False, cascade="all, delete-orphan"
+    )
     measurements: Mapped[list[ReaderMeasurementRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
@@ -495,6 +498,52 @@ class Rano2AssessmentRecord(Base):
     )
 
     case: Mapped[CaseRecord] = relationship(back_populates="rano_2_assessment")
+
+
+class RanoLggAssessmentRecord(Base):
+    """Reader inputs for one study under RANO-LGG.
+
+    A third row. The same case may also hold a RANO 2010 row and a RANO 2.0
+    row. Saving this one does not write the others. The category is computed
+    on read by `assess_series_rano_lgg` from these inputs only.
+    """
+
+    __tablename__ = "rano_lgg_assessments"
+
+    assessment_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    case_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("cases.case_id"), nullable=False, unique=True, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    criteria_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Reader-entered product of perpendicular diameters of the T2/FLAIR target
+    # lesion, mm². Not the automated NE measurement. Null means not entered.
+    t2_flair_spd_mm2: Mapped[float | None] = mapped_column(Float, nullable=True)
+    measurement_source: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="reader_entered"
+    )
+    measurable_disease: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    new_lesion: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    new_or_increased_enhancement: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    unequivocal_nonmeasurable_progression: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    # Null when the reader did not say. Not a substitute for zero.
+    residual_enhancement: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    steroid_dose_mg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    clinical_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    case: Mapped[CaseRecord] = relationship(back_populates="rano_lgg_assessment")
 
 
 class CaseFileRecord(Base):

@@ -37,6 +37,9 @@ RANO 2.0 (Wen et al., J Clin Oncol 2023) is a second calculator in this module,
 says which rule set produced a result. A null version on a historical
 `rano_assessments` row is RANO 2010, because that table was written only by
 this path; that rule is not applied to any other table.
+
+RANO-LGG is not this calculator. It lives in `app/services/rano_lgg.py` and
+reads `rano_lgg_assessments` only.
 """
 
 from __future__ import annotations
@@ -124,6 +127,9 @@ class TimepointAssessment:
     measurement_source: str = "reader_entered"
     reasons: list[str] = field(default_factory=list)
     criteria_version: str = CRITERIA_VERSION
+    # What the number in `spd_mm2` is. RANO-LGG sets the T2/FLAIR product.
+    # The default is the enhancing sum this module already used.
+    measurement_basis: str = "reader_enhancing_spd"
     # RANO 2.0 only. Defaults keep a RANO 2010 assessment unchanged.
     clinical_setting: str | None = None
     pre_baseline: bool = False
@@ -539,9 +545,10 @@ RANO_2_CALCULATOR_NOTE = (
     "This applies published RANO 2.0 thresholds (Wen et al., J Clin Oncol 2023) "
     "to criteria a reader entered. It produces no measurement and no prediction. "
     "It is a subset of that standard: reader-entered two-dimensional sums only. "
-    "Volumetric thresholds, RANO-LGG and iRANO are not implemented. Studies "
-    "without an acquisition date are excluded, because a response category "
-    "describes a change over time."
+    "Volumetric thresholds and iRANO are not implemented. RANO-LGG is a separate "
+    "criteria set and is not applied by this calculator. Studies without an "
+    "acquisition date are excluded, because a response category describes a "
+    "change over time."
 )
 
 RANO_2_LIMITATIONS: tuple[str, ...] = (
@@ -555,8 +562,8 @@ RANO_2_LIMITATIONS: tuple[str, ...] = (
     "category. " + T2_FLAIR_CAVEAT,
     "For contrast-enhancing disease, non-enhancing progression is not a "
     "progression criterion unless the reader selects antiangiogenic assessment. "
-    "Minor response and a non-enhancing-primary criteria set (RANO-LGG) are not "
-    "implemented.",
+    "Minor response is not a category of this calculator. RANO-LGG is a separate "
+    "criteria set and its rules are not applied here.",
     "iRANO is not implemented. Confirmation of imaging progression is required "
     "only inside 12 weeks after a recorded radiotherapy end.",
     "KPS, ECOG and NANO thresholds are not represented. Clinical status is the "

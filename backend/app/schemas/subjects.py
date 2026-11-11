@@ -11,6 +11,7 @@ from app.services.rano import (
     CRITERIA_VERSION,
     CRITERIA_VERSION_RANO_2_0,
 )
+from app.services.rano_lgg import CRITERIA_VERSION_RANO_LGG
 
 # A pseudonymous study identifier, never a patient identifier. See
 # SubjectRecord: this application has no PHI story, so the field is constrained
@@ -173,17 +174,26 @@ class RanoAssessmentInput(BaseModel):
     non_enhancing_progression: bool = False
     steroid_dose_mg: float | None = Field(default=None, ge=0)
     clinical_status: Literal["improved", "stable", "worse"] = "stable"
-    criteria_version: Literal["RANO 2010 (high-grade glioma)", "RANO 2.0 (2023)"] = (
-        CRITERIA_VERSION
-    )
+    criteria_version: Literal[
+        "RANO 2010 (high-grade glioma)",
+        "RANO 2.0 (2023)",
+        "RANO-LGG (2011)",
+    ] = CRITERIA_VERSION
     # RANO 2.0 baseline rule. Ignored by the RANO 2010 calculator.
     clinical_setting: (
         Literal["newly_diagnosed_radiotherapy", "pretreatment"] | None
     ) = None
     antiangiogenic_assessment: bool = False
+    # RANO-LGG only. The reader-entered T2/FLAIR product. Not the enhancing SPD
+    # and not the automated NE measurement. Null means not entered.
+    t2_flair_spd_mm2: float | None = Field(default=None, ge=0)
+    new_or_increased_enhancement: bool = False
+    unequivocal_nonmeasurable_progression: bool = False
+    # Null when the reader did not say. Not converted to false or to zero.
+    residual_enhancement: bool | None = None
 
     @model_validator(mode="after")
-    def _rano_2_needs_a_setting(self) -> "RanoAssessmentInput":
+    def _version_requirements(self) -> "RanoAssessmentInput":
         if (
             self.criteria_version == CRITERIA_VERSION_RANO_2_0
             and self.clinical_setting
@@ -196,6 +206,14 @@ class RanoAssessmentInput(BaseModel):
                 "RANO 2.0 requires a clinical setting: newly diagnosed glioma "
                 "treated with radiotherapy, or a pretreatment baseline. It is not "
                 "inferred from the tumour grade."
+            )
+        if (
+            self.criteria_version == CRITERIA_VERSION_RANO_LGG
+            and "clinical_status" not in self.model_fields_set
+        ):
+            raise ValueError(
+                "RANO-LGG requires a clinical status. It is not assumed stable, "
+                "and it is not taken from the model's WHO grade."
             )
         return self
 
@@ -210,6 +228,9 @@ class RanoAssessmentRecordResponse(RanoAssessmentInput):
 
     case_id: str
     updated_at: datetime
+    # The stored version string. A historical value is echoed, not rewritten
+    # to the current calculator's version.
+    criteria_version: str
 
 
 class RanoTimepointAssessment(BaseModel):
@@ -223,8 +244,8 @@ class RanoTimepointAssessment(BaseModel):
     case_id: str
     study_date: date
     timepoint_label: str | None = None
-    category: Literal["CR", "PR", "SD", "PD", "not_evaluable"]
-    provisional_category: Literal["CR", "PR", "SD", "PD"] | None = None
+    category: Literal["CR", "PR", "MR", "SD", "PD", "not_evaluable"]
+    provisional_category: Literal["CR", "PR", "MR", "SD", "PD"] | None = None
     confirmation_required: bool = False
     confirmed: bool | None = None
     pseudoprogression: bool = False
@@ -242,6 +263,9 @@ class RanoTimepointAssessment(BaseModel):
     measurement_source: str = "reader_entered"
     reasons: list[str] = Field(default_factory=list)
     criteria_version: str
+    # `reader_enhancing_spd` for RANO 2010 and RANO 2.0.
+    # `reader_entered_t2_flair_product` for RANO-LGG.
+    measurement_basis: str = "reader_enhancing_spd"
     # RANO 2.0. Absent on a RANO 2010 result.
     clinical_setting: str | None = None
     pre_baseline: bool = False
