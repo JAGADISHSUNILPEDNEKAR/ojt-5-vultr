@@ -140,6 +140,28 @@ def measurements_csv(response: ResultResponse) -> str:
             }
         )
 
+    # Beside the nested regions, not one of them. Omitted when the stored
+    # result has no non-enhancing measurement — a missing row, not a zero.
+    non_enhancing = measurements.non_enhancing
+    if non_enhancing is not None:
+        writer.writerow(
+            {
+                **common,
+                "region_kind": "non_enhancing",
+                "region": non_enhancing.region,
+                "label": "",
+                "composite_key": non_enhancing.key,
+                "member_labels": " ".join(str(value) for value in non_enhancing.labels),
+                "present": non_enhancing.present,
+                "voxel_count": non_enhancing.voxel_count,
+                "volume_mm3": round(non_enhancing.volume_mm3, 4),
+                "volume_cm3": round(non_enhancing.volume_cm3, 6),
+                "dice": "",
+                "hd95_mm": "",
+                **_extent_columns(non_enhancing.extent),
+            }
+        )
+
     for region in measurements.regions or []:
         writer.writerow(
             {

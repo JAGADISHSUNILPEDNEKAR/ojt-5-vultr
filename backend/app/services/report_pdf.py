@@ -19,11 +19,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from io import BytesIO
 
-from app.core.constants import ErrorCode
+from app.core.constants import NON_ENHANCING_CAVEAT, ErrorCode
 from app.core.errors import AppError
 from app.schemas.results import (
     CompositeRegionStats,
     EvaluationInfo,
+    MeasurementsInfo,
     ProvenanceInfo,
     RegionStats,
     ReportResponse,
@@ -384,6 +385,8 @@ def _write_measurements(pdf: _ReportDocument, report: ReportResponse) -> None:
             pdf.field("Edema : core ratio", _num(derived.edema_to_core_ratio, 2))
             _write_extent_note(pdf, composites)
 
+    _write_non_enhancing(pdf, measurements)
+
     pdf.subheading("Per-label breakdown")
     regions = list(measurements.regions or [])
     pdf.write_table(
@@ -674,6 +677,35 @@ def _write_extent_note(pdf: _ReportDocument, composites: list[CompositeRegionSta
         "category is computed anywhere in this application.",
         size=8,
     )
+
+
+def _write_non_enhancing(pdf: _ReportDocument, measurements: MeasurementsInfo) -> None:
+    """Serialise the stored non-enhancing measurement. Does not measure a mask."""
+    pdf.subheading("Non-enhancing / T2-FLAIR signal")
+    pdf.paragraph(
+        "Reported beside WT, TC and ET, not as one of them. Union of stored "
+        "labels 1 (NCR) and 2 (edema). Enhancing tumour (label 4) is excluded. "
+        "Not an additional model prediction.",
+        size=9,
+    )
+    region = measurements.non_enhancing
+    if region is None:
+        pdf.field("Volume", "unavailable")
+        pdf.field("Max 3D extent", "unavailable")
+        pdf.field("Bidimensional product", "unavailable")
+    else:
+        extent = region.extent
+        if region.present:
+            pdf.field("Volume", f"{_num(region.volume_cm3, 2)} cm3")
+        else:
+            pdf.field("Volume", "Not present")
+        if extent is None:
+            pdf.field("Max 3D extent", "-")
+            pdf.field("Bidimensional product", "-")
+        else:
+            pdf.field("Max 3D extent", f"{_num(extent.max_3d_mm, 1)} mm")
+            pdf.field("Bidimensional product", f"{extent.bidimensional_product_mm2:.0f} mm2")
+    pdf.paragraph(NON_ENHANCING_CAVEAT, size=9)
 
 
 def _composite_row(region: CompositeRegionStats) -> list[str]:

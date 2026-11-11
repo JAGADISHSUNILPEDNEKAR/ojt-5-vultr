@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timezone
 from io import BytesIO
 
+from app.core.constants import NON_ENHANCING_CAVEAT
 from app.schemas.slice_captures import CAPTURE_NOTE
 from app.services.deidentify import (
     PROFILE_LABEL,
@@ -217,6 +218,28 @@ def _write_volumes(pdf: FlowDocument, packet: TumorBoardPacket) -> None:
                 size=8,
                 height=4,
             )
+    pdf.subheading("Non-enhancing / T2-FLAIR signal")
+    pdf.paragraph(
+        "Stored beside WT, TC and ET, and not included in those columns. "
+        "Not recomputed for this packet. " + NON_ENHANCING_CAVEAT,
+        size=9,
+    )
+    if packet.volume_rows:
+        pdf.write_table(
+            ["Timepoint", "NE cm3"],
+            [
+                [
+                    _timepoint_cell(row),
+                    format_measurement(
+                        None
+                        if row.measurements is None
+                        else row.measurements.non_enhancing_cm3
+                    ),
+                ]
+                for row in packet.volume_rows
+            ],
+            (90.0, 92.0),
+        )
     if packet.region_columns:
         pdf.subheading("Other stored region volumes")
         pdf.paragraph(

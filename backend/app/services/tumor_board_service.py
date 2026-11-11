@@ -83,6 +83,7 @@ class StoredMeasurements:
     regions_cm3: dict[str, float | None]
     derived: dict[str, float | None]
     legacy_foreground_only: bool
+    non_enhancing_cm3: float | None
 
 
 @dataclass
@@ -272,10 +273,22 @@ def parse_stored_measurements(raw: str | None) -> StoredMeasurements | None:
             if key in derived_raw:
                 derived[label] = _number(derived_raw.get(key))
 
+    # A missing object and a JSON null both stay None. A stored zero stays zero.
+    # This is not read from WT, TC or ET.
+    non_enhancing_cm3: float | None = None
+    non_enhancing_raw = data.get("non_enhancing")
+    if isinstance(non_enhancing_raw, dict) and "volume_cm3" in non_enhancing_raw:
+        non_enhancing_cm3 = _number(non_enhancing_raw.get("volume_cm3"))
+
     legacy = False
     if not composites:
         foreground = _number(data.get("foreground_volume_cm3"))
-        if foreground is None and not regions and not derived:
+        if (
+            foreground is None
+            and not regions
+            and not derived
+            and non_enhancing_cm3 is None
+        ):
             return None
         if foreground is not None:
             composites = {"WT": foreground}
@@ -288,6 +301,7 @@ def parse_stored_measurements(raw: str | None) -> StoredMeasurements | None:
         regions_cm3=regions,
         derived=derived,
         legacy_foreground_only=legacy,
+        non_enhancing_cm3=non_enhancing_cm3,
     )
 
 
