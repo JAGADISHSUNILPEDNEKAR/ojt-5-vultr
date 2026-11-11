@@ -86,6 +86,9 @@ class CaseRecord(Base):
     rano_assessment: Mapped[RanoAssessmentRecord | None] = relationship(
         back_populates="case", uselist=False, cascade="all, delete-orphan"
     )
+    rano_2_assessment: Mapped["Rano2AssessmentRecord | None"] = relationship(
+        back_populates="case", uselist=False, cascade="all, delete-orphan"
+    )
     measurements: Mapped[list[ReaderMeasurementRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
@@ -439,12 +442,59 @@ class RanoAssessmentRecord(Base):
     # Dexamethasone-equivalent daily dose.
     steroid_dose_mg: Mapped[float | None] = mapped_column(Float, nullable=True)
     clinical_status: Mapped[str] = mapped_column(String(16), nullable=False, default="stable")
+    # Null on rows written before this column existed. Those rows are RANO 2010.
+    # The null is not backfilled: reading resolves it, writing a new version does not.
+    criteria_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
     case: Mapped[CaseRecord] = relationship(back_populates="rano_assessment")
+
+
+class Rano2AssessmentRecord(Base):
+    """Reader inputs for one study under RANO 2.0.
+
+    A second row, not a replacement. The same case may also hold a
+    `RanoAssessmentRecord`. Saving one does not write the other, and the
+    category is still computed on read by `assess_series_rano_2`.
+    """
+
+    __tablename__ = "rano_2_assessments"
+
+    assessment_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    case_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("cases.case_id"), nullable=False, unique=True, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    criteria_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    spd_mm2: Mapped[float | None] = mapped_column(Float, nullable=True)
+    measurement_source: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="reader_entered"
+    )
+    measurable_disease: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    new_lesion: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    non_enhancing_progression: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    steroid_dose_mg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    clinical_status: Mapped[str] = mapped_column(String(16), nullable=False, default="stable")
+    # "newly_diagnosed_radiotherapy" or "pretreatment". The reader selects it.
+    clinical_setting: Mapped[str] = mapped_column(String(40), nullable=False)
+    antiangiogenic_assessment: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    case: Mapped[CaseRecord] = relationship(back_populates="rano_2_assessment")
 
 
 class CaseFileRecord(Base):

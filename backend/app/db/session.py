@@ -27,6 +27,7 @@ _ADDITIVE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("subjects", "radiotherapy_end_date", "DATE"),
     ("key_images", "window_p_low", "FLOAT"),
     ("key_images", "window_p_high", "FLOAT"),
+    ("rano_assessments", "criteria_version", "VARCHAR(64)"),
 )
 
 _engine: Engine | None = None

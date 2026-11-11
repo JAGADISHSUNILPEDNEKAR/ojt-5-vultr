@@ -5,6 +5,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.services.rano import (
+    CLINICAL_SETTING_NEWLY_DIAGNOSED_RADIOTHERAPY,
+    CLINICAL_SETTING_PRETREATMENT,
+    CRITERIA_VERSION,
+    CRITERIA_VERSION_RANO_2_0,
+)
+
 # A pseudonymous study identifier, never a patient identifier. See
 # SubjectRecord: this application has no PHI story, so the field is constrained
 # to a short label and the UI says what not to put in it.
@@ -153,6 +160,10 @@ class RanoAssessmentInput(BaseModel):
 
     These are inputs only. The category is computed from them on read and never
     stored, so correcting a threshold cannot leave a stale category behind.
+
+    `criteria_version` selects the calculator. Omitting it keeps RANO 2010, which
+    is the version every existing client already saved. RANO 2.0 is never the
+    default, and it requires the reader to name the baseline setting.
     """
 
     spd_mm2: float | None = Field(default=None, ge=0)
@@ -162,10 +173,40 @@ class RanoAssessmentInput(BaseModel):
     non_enhancing_progression: bool = False
     steroid_dose_mg: float | None = Field(default=None, ge=0)
     clinical_status: Literal["improved", "stable", "worse"] = "stable"
+    criteria_version: Literal["RANO 2010 (high-grade glioma)", "RANO 2.0 (2023)"] = (
+        CRITERIA_VERSION
+    )
+    # RANO 2.0 baseline rule. Ignored by the RANO 2010 calculator.
+    clinical_setting: (
+        Literal["newly_diagnosed_radiotherapy", "pretreatment"] | None
+    ) = None
+    antiangiogenic_assessment: bool = False
+
+    @model_validator(mode="after")
+    def _rano_2_needs_a_setting(self) -> "RanoAssessmentInput":
+        if (
+            self.criteria_version == CRITERIA_VERSION_RANO_2_0
+            and self.clinical_setting
+            not in {
+                CLINICAL_SETTING_NEWLY_DIAGNOSED_RADIOTHERAPY,
+                CLINICAL_SETTING_PRETREATMENT,
+            }
+        ):
+            raise ValueError(
+                "RANO 2.0 requires a clinical setting: newly diagnosed glioma "
+                "treated with radiotherapy, or a pretreatment baseline. It is not "
+                "inferred from the tumour grade."
+            )
+        return self
 
 
 class RanoAssessmentRecordResponse(RanoAssessmentInput):
-    """A stored assessment, echoed back with its case."""
+    """A stored assessment, echoed back with its case.
+
+    `criteria_version` is the version the row was saved under. A historical
+    RANO 2010 row whose column is null is reported as RANO 2010; the null is
+    not rewritten.
+    """
 
     case_id: str
     updated_at: datetime
@@ -201,6 +242,22 @@ class RanoTimepointAssessment(BaseModel):
     measurement_source: str = "reader_entered"
     reasons: list[str] = Field(default_factory=list)
     criteria_version: str
+    # RANO 2.0. Absent on a RANO 2010 result.
+    clinical_setting: str | None = None
+    pre_baseline: bool = False
+    antiangiogenic_assessment: bool = False
+    non_enhancing_evaluated: bool = False
+
+
+class RanoCriteriaSet(BaseModel):
+    """One criteria version, computed only from the inputs stored under it."""
+
+    criteria_version: str
+    assessments: list[RanoTimepointAssessment]
+    excluded_undated_case_ids: list[str] = Field(default_factory=list)
+    missing_assessment_case_ids: list[str] = Field(default_factory=list)
+    calculator_note: str
+    limitations: list[str] = Field(default_factory=list)
 
 
 class SubjectRanoResponse(BaseModel):
@@ -224,6 +281,10 @@ class SubjectRanoResponse(BaseModel):
     radiotherapy_end_dates: list[date] = Field(default_factory=list)
     radiotherapy_window_source: Literal["treatment_events", "subject_field", "none"] = "none"
     calculator_note: str
+    # Both criteria sets for this subject. The fields above stay the RANO 2010
+    # set so an existing client keeps reading the version it already used.
+    criteria_sets: list[RanoCriteriaSet] = Field(default_factory=list)
+    disclaimer: str = ""
 
 
 # ─── Treatment events ────────────────────────────────────────────────────────
