@@ -19,7 +19,11 @@ import { FakeTransport, TEST_CREDENTIALS } from "../test/fakeTransport";
 import type { JobStatusResponse, Measurements, ResultResponse } from "../types/api";
 import type { NiftiVolume } from "../types/viewer";
 
-vi.mock("../lib/nifti", () => ({ loadNiftiFromUrl: vi.fn(), loadResultSegmentation: vi.fn() }));
+vi.mock("../lib/nifti", () => ({
+  loadNiftiFromUrl: vi.fn(),
+  loadResultSegmentation: vi.fn(),
+  NIFTI_DATATYPE: { UINT8: 2, INT16: 4, INT32: 8, FLOAT32: 16, FLOAT64: 64, UINT16: 512 },
+}));
 vi.mock("../lib/api", () => ({
   fetchCase: vi.fn(),
   fetchJob: vi.fn(),

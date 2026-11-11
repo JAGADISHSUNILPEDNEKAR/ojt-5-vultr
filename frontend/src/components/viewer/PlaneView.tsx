@@ -23,6 +23,16 @@ import { extractSegmentationContours } from "../../lib/segmentationContours";
 import { MeasurementOverlay, type MeasurementState } from "./MeasurementOverlay";
 import type { DistanceMeasurement, RegionStatistics } from "../../lib/measurement";
 import { useCanvasZoomPan, type ZoomPanLink } from "../../hooks/useCanvasZoomPan";
+import {
+  GestureAccumulator,
+  brushScreenRadii,
+  objectContainBox,
+  paintDisplayPoint,
+  pointerToDisplayPixel,
+  type BrushUnit,
+  type EditGesture,
+  type MaskTool,
+} from "../../lib/maskEdit";
 
 interface PlaneViewProps {
   /** Which anatomical plane this viewport shows. */
@@ -109,6 +119,28 @@ interface PlaneViewProps {
    * must never mean.
    */
   emptyMessage?: string | null;
+  /**
+   * Contour painting for this pane. While set, a primary drag paints the
+   * working mask and does not pan, measure, or move the crosshair. Shift+drag
+   * still pans, through the same zoom/pan transform.
+   */
+  contour?: ContourPaintProps | null;
+}
+
+/**
+ * A brush stroke on this pane. `working` is the correction copy, never the
+ * model mask. `shape` is that mask's voxel grid.
+ */
+export interface ContourPaintProps {
+  tool: MaskTool;
+  label: number;
+  radius: number;
+  unit: BrushUnit;
+  columnSpacing: number;
+  rowSpacing: number;
+  working: Float32Array;
+  shape: [number, number, number];
+  onCommit: (gesture: EditGesture) => void;
 }
 
 const PLANE_LABELS: Record<PlaneId, string> = {
@@ -170,6 +202,7 @@ export function PlaneView({
   onCapture,
   capturing = false,
   emptyMessage = null,
+  contour = null,
 }: PlaneViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasAreaRef = useRef<HTMLDivElement>(null);
@@ -182,9 +215,12 @@ export function PlaneView({
    * it — the readout is where the cursor is.
    */
   const [probedValue, setProbedValue] = useState<number | null>(null);
+  /** Forces this pane to re-read the working mask during a stroke, without a page render per sample. */
+  const [strokeEpoch, setStrokeEpoch] = useState(0);
 
   const {
     scale,
+    offset,
     zoomAtPoint,
     handlePointerDown,
     handlePointerMove,
@@ -216,6 +252,7 @@ export function PlaneView({
     plane,
     zoomAtPoint,
   };
+  const endStrokeRef = useRef<() => void>(() => {});
 
   // Attach non-passive wheel listener directly to canvas area DOM node
   useEffect(() => {
@@ -264,6 +301,8 @@ export function PlaneView({
 
         const nextIndex = Math.max(0, Math.min(total - 1, curSlice + clampedSteps));
         if (nextIndex !== curSlice) {
+          // Finish a stroke on the slice it started on before the index moves.
+          endStrokeRef.current();
           changeSlice(curPlane, nextIndex);
         }
       }
@@ -298,7 +337,7 @@ export function PlaneView({
         : null,
       alignmentIssue,
     };
-  }, [mriVolume, segVolume, geometry, sliceIndex]);
+  }, [mriVolume, segVolume, geometry, sliceIndex, strokeEpoch]);
 
   // The percentile window is its own memo, deliberately: it re-maps voxel
   // values to grey, which must not drag the marching-squares contour
@@ -397,6 +436,226 @@ export function PlaneView({
     renderSlice();
   }, [renderSlice]);
 
+  const contourRef = useRef(contour);
+  contourRef.current = contour;
+  const geometryRef = useRef(geometry);
+  geometryRef.current = geometry;
+  const sliceRef = useRef(sliceIndex);
+  sliceRef.current = sliceIndex;
+  const transformRef = useRef({ scale, offset });
+  transformRef.current = { scale, offset };
+  const imageSizeRef = useRef<{ width: number; height: number } | null>(
+    sourceSlice ? { width: sourceSlice.mriSlice.width, height: sourceSlice.mriSlice.height } : null,
+  );
+  imageSizeRef.current = sourceSlice
+    ? { width: sourceSlice.mriSlice.width, height: sourceSlice.mriSlice.height }
+    : null;
+
+  const paintingRef = useRef(false);
+  const strokeSliceRef = useRef<number | null>(null);
+  const accumulatorRef = useRef(new GestureAccumulator());
+  const pendingRef = useRef<{ x: number; y: number }[]>([]);
+  const frameRef = useRef<number | null>(null);
+  const cursorRef = useRef<HTMLDivElement>(null);
+
+  const displayPointFromClient = useCallback((clientX: number, clientY: number) => {
+    const area = canvasAreaRef.current;
+    const image = imageSizeRef.current;
+    if (!area || !image || !contourRef.current) return null;
+    const rect = area.getBoundingClientRect();
+    const transform = transformRef.current;
+    return pointerToDisplayPixel({
+      clientX,
+      clientY,
+      containerLeft: rect.left,
+      containerTop: rect.top,
+      containerWidth: rect.width,
+      containerHeight: rect.height,
+      scale: transform.scale,
+      offsetX: transform.offset.x,
+      offsetY: transform.offset.y,
+      imageWidth: image.width,
+      imageHeight: image.height,
+    });
+  }, []);
+
+  const applyPoints = useCallback((points: readonly { x: number; y: number }[]) => {
+    const current = contourRef.current;
+    const slice = strokeSliceRef.current;
+    if (!current || slice === null || points.length === 0) return false;
+    let changed = false;
+    for (const point of points) {
+      const sample = paintDisplayPoint({
+        working: current.working,
+        shape: current.shape,
+        geometry: geometryRef.current,
+        sliceIndex: slice,
+        centerX: point.x,
+        centerY: point.y,
+        radius: current.radius,
+        unit: current.unit,
+        columnSpacing: current.columnSpacing,
+        rowSpacing: current.rowSpacing,
+        tool: current.tool,
+        label: current.label,
+      });
+      if (sample.changes.length > 0) {
+        accumulatorRef.current.add(sample.changes);
+        changed = true;
+      }
+    }
+    return changed;
+  }, []);
+
+  const flushPending = useCallback(() => {
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+    const points = pendingRef.current.splice(0);
+    if (applyPoints(points)) setStrokeEpoch((value) => value + 1);
+  }, [applyPoints]);
+
+  const endStroke = useCallback(() => {
+    if (!paintingRef.current) return;
+    paintingRef.current = false;
+    flushPending();
+    const gesture = accumulatorRef.current.finish();
+    strokeSliceRef.current = null;
+    contourRef.current?.onCommit(gesture);
+  }, [flushPending]);
+  endStrokeRef.current = endStroke;
+
+  const queuePoint = useCallback((point: { x: number; y: number }) => {
+    pendingRef.current.push(point);
+    if (frameRef.current !== null) return;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = null;
+      const points = pendingRef.current.splice(0);
+      if (applyPoints(points)) setStrokeEpoch((value) => value + 1);
+    });
+  }, [applyPoints]);
+
+  useEffect(() => () => {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    if (!paintingRef.current) return;
+    paintingRef.current = false;
+    const points = pendingRef.current.splice(0);
+    applyPoints(points);
+    const gesture = accumulatorRef.current.finish();
+    strokeSliceRef.current = null;
+    contourRef.current?.onCommit(gesture);
+  }, [applyPoints]);
+
+  useEffect(() => {
+    if (strokeSliceRef.current !== null && strokeSliceRef.current !== sliceIndex) {
+      endStroke();
+    }
+  }, [sliceIndex, endStroke]);
+
+  const moveCursor = (clientX: number, clientY: number) => {
+    const node = cursorRef.current;
+    const area = canvasAreaRef.current;
+    const current = contourRef.current;
+    const image = imageSizeRef.current;
+    if (!node || !area || !current || !image) return;
+    const rect = area.getBoundingClientRect();
+    const box = objectContainBox(rect.width, rect.height, image.width, image.height);
+    const radii = box
+      ? brushScreenRadii({
+          radius: current.radius,
+          unit: current.unit,
+          columnSpacing: current.columnSpacing,
+          rowSpacing: current.rowSpacing,
+          fit: box.fit,
+          scale: transformRef.current.scale,
+        })
+      : null;
+    const point = displayPointFromClient(clientX, clientY);
+    if (!radii || !point) {
+      node.style.display = "none";
+      return;
+    }
+    const color = REGION_CONFIG[current.label]?.color ?? "#ffffff";
+    node.style.display = "block";
+    node.style.left = `${clientX - rect.left}px`;
+    node.style.top = `${clientY - rect.top}px`;
+    node.style.width = `${radii.rx * 2}px`;
+    node.style.height = `${radii.ry * 2}px`;
+    node.dataset.tool = current.tool;
+    node.style.borderColor = color;
+    node.style.background = current.tool === "eraser" ? "transparent" : `${color}33`;
+    node.style.borderStyle = current.tool === "eraser" ? "dashed" : "solid";
+  };
+
+  const releaseCapture = (event: React.PointerEvent<HTMLDivElement>) => {
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Capture was not taken.
+    }
+  };
+
+  const onCanvasPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    // jsdom's pointer events omit button and isPrimary. A real pointer always
+    // has them; a missing button is the primary button, and only an explicit
+    // non-primary pointer is ignored.
+    const button = typeof event.button === "number" ? event.button : 0;
+    const primary = event.isPrimary !== false && button === 0 && !event.shiftKey;
+    if (contour && primary) {
+      event.preventDefault();
+      if (paintingRef.current) endStroke();
+      onActivate?.(plane);
+      paintingRef.current = true;
+      strokeSliceRef.current = sliceRef.current;
+      accumulatorRef.current = new GestureAccumulator();
+      const point = displayPointFromClient(event.clientX, event.clientY);
+      if (point) applyPoints([point]);
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // jsdom and some browsers reject capture; pointerup still ends the stroke.
+      }
+      if (paintingRef.current && point && accumulatorRef.current.pending) {
+        setStrokeEpoch((value) => value + 1);
+      }
+      moveCursor(event.clientX, event.clientY);
+      return;
+    }
+    handlePointerDown(event);
+  };
+
+  const onCanvasPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (contour) moveCursor(event.clientX, event.clientY);
+    if (paintingRef.current) {
+      const point = displayPointFromClient(event.clientX, event.clientY);
+      if (point) queuePoint(point);
+      return;
+    }
+    handlePointerMove(event);
+  };
+
+  const onCanvasPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (paintingRef.current) {
+      endStroke();
+      releaseCapture(event);
+      return;
+    }
+    handlePointerUp(event);
+  };
+
+  const onCanvasPointerLeave = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (cursorRef.current) cursorRef.current.style.display = "none";
+    if (paintingRef.current) {
+      const captured = event.currentTarget.hasPointerCapture?.(event.pointerId) === true;
+      if (!captured) onCanvasPointerUp(event);
+      return;
+    }
+    handlePointerUp(event);
+  };
+
   // Reads the same array the grey pixels were built from, so the number
   // reported is the value of the pixel drawn under the cursor.
   const handleProbe = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -407,6 +666,9 @@ export function PlaneView({
 
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     onActivate?.(plane);
+
+    // A paint stroke owns the primary button. Shift is pan, not a crosshair.
+    if (contour) return;
 
     // Ignore clicks if Shift is held (user is panning)
     if (e.shiftKey) return;
@@ -431,6 +693,7 @@ export function PlaneView({
     <div
       className="viewer-plane-card"
       data-plane={plane}
+      data-contour={contour ? "on" : "off"}
       // The percentile pair this pane is windowed at. Exposed because in a
       // grid of four, "which window is this pane on" is otherwise only
       // answerable by eye.
@@ -509,23 +772,48 @@ export function PlaneView({
       <div 
         ref={canvasAreaRef}
         className="viewer-plane-canvas-area"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerLeave={handlePointerUp}
+        onPointerDown={onCanvasPointerDown}
+        onPointerMove={onCanvasPointerMove}
+        onPointerUp={onCanvasPointerUp}
+        onPointerCancel={onCanvasPointerUp}
+        onLostPointerCapture={onCanvasPointerUp}
+        onPointerLeave={onCanvasPointerLeave}
         // The readout tracks a hovering cursor, which is a mouse concern, and
         // is kept off the pointer handlers so panning and probing stay
         // independent of each other.
         onMouseMove={handleProbe}
         onMouseLeave={() => setProbedValue(null)}
         onClick={handleContainerClick}
-        title="Scroll to navigate slices · Ctrl/Cmd+Scroll to zoom · Shift+Drag to pan"
+        title={
+          contour
+            ? "Drag to paint this slice · Shift+drag to pan · Scroll to change slice · Ctrl/Cmd+scroll to zoom"
+            : "Scroll to navigate slices · Ctrl/Cmd+Scroll to zoom · Shift+Drag to pan"
+        }
+        style={contour ? { cursor: "none" } : undefined}
       >
         {/* Orientation corner labels */}
         <span className="viewer-orient viewer-orient-top" data-testid={`${plane}-orient-top`}>{orientLabels.top}</span>
         <span className="viewer-orient viewer-orient-right" data-testid={`${plane}-orient-right`}>{orientLabels.right}</span>
         <span className="viewer-orient viewer-orient-bottom" data-testid={`${plane}-orient-bottom`}>{orientLabels.bottom}</span>
         <span className="viewer-orient viewer-orient-left" data-testid={`${plane}-orient-left`}>{orientLabels.left}</span>
+
+        {contour && (
+          <div
+            ref={cursorRef}
+            data-testid="contour-cursor"
+            data-tool={contour.tool}
+            style={{
+              display: "none",
+              position: "absolute",
+              transform: "translate(-50%, -50%)",
+              borderRadius: "50%",
+              borderWidth: 1.5,
+              pointerEvents: "none",
+              zIndex: 6,
+              boxSizing: "border-box",
+            }}
+          />
+        )}
 
         {loading && (
           <div className="viewer-plane-loading">

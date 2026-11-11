@@ -8,6 +8,8 @@ interface ViewerToolbarProps {
   jobId?: string | null;
   /** Verified provenance of the displayed result; drives the badge. */
   provenanceKind: ProvenanceKind;
+  /** Called on the back link. Prevent default to stay on the page. */
+  onLeave?: (event: { preventDefault: () => void }) => void;
 }
 
 const BADGE: Record<ProvenanceKind, { label: string; className: string }> = {
@@ -18,7 +20,7 @@ const BADGE: Record<ProvenanceKind, { label: string; className: string }> = {
   invalid: { label: "Unverified result", className: "border-red-300 bg-red-50 text-red-700" },
 };
 
-export function ViewerToolbar({ caseId, jobId, provenanceKind }: ViewerToolbarProps) {
+export function ViewerToolbar({ caseId, jobId, provenanceKind, onLeave }: ViewerToolbarProps) {
   const badge = BADGE[provenanceKind];
   return (
     <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
@@ -26,6 +28,7 @@ export function ViewerToolbar({ caseId, jobId, provenanceKind }: ViewerToolbarPr
         {jobId ? (
           <Link
             to={`/app/cases/${caseId}/jobs/${jobId}`}
+            onClick={onLeave}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink-700 shadow-sm transition-colors hover:bg-slate-50 hover:text-ink-950"
             aria-label="Back to results"
             title="Back to inference results"
@@ -37,6 +40,7 @@ export function ViewerToolbar({ caseId, jobId, provenanceKind }: ViewerToolbarPr
         ) : (
           <Link
             to="/app"
+            onClick={onLeave}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink-700 shadow-sm transition-colors hover:bg-slate-50 hover:text-ink-950"
             aria-label="Back to home"
             title="Back to home"

@@ -86,8 +86,11 @@ import { ImageControls } from "../components/viewer/ImageControls";
 import { LayoutControls } from "../components/viewer/LayoutControls";
 import { RegionVisibility } from "../components/viewer/RegionVisibility";
 import { Tumor3DViewer } from "../components/viewer/Tumor3DViewer";
+import { ContourEditor } from "../components/viewer/ContourEditor";
+import type { ContourPaintProps } from "../components/viewer/PlaneView";
 import { ViewerErrorBoundary } from "../components/common/ErrorBoundary";
 import { VoiceAssistant } from "../components/voice/VoiceAssistant";
+import { brushUnitForVolume, useContourEditing } from "../hooks/useContourEditing";
 
 /** Default slice state when volume is unknown. */
 function defaultSlices(): Record<PlaneId, SliceState> {
@@ -169,6 +172,8 @@ export function ViewerPage() {
   const [job, setJob] = useState<JobStatusResponse | null>(null);
   const [measurements, setMeasurements] = useState<Measurements | null>(null);
   const [evaluation, setEvaluation] = useState<EvaluationInfo | null>(null);
+  const [correctionAvailable, setCorrectionAvailable] = useState(false);
+  const [modelSegmentationSha, setModelSegmentationSha] = useState<string | null>(null);
   // Every modality of this case parsed so far, shared by the 2D planes and the
   // 3D viewer (one copy per volume). Keyed by case so nothing survives a switch.
   const [volumeCache, setVolumeCache] = useState<{
@@ -246,6 +251,8 @@ export function ViewerPage() {
     setJob(null);
     setMeasurements(null);
     setEvaluation(null);
+    setCorrectionAvailable(false);
+    setModelSegmentationSha(null);
     setState((prev) => ({ ...prev, segVolume: null }));
 
     if (!effectiveJobId) {
@@ -285,6 +292,8 @@ export function ViewerPage() {
         assessment = assessResultProvenance(result, { caseId: caseId!, jobId });
         setMeasurements(result.measurements ?? null);
         setEvaluation(result.evaluation ?? null);
+        setCorrectionAvailable(Boolean(result.correction?.available));
+        setModelSegmentationSha(result.provenance?.segmentation_sha256 ?? null);
       } catch (err) {
         if (!cancelled) {
           setProvenance(invalidResult([`The inference result could not be loaded (${describeError(err)}).`]));
@@ -985,6 +994,60 @@ export function ViewerPage() {
   // to the 2D and 3D views while provenance permits displaying it.
   const displayedSegVolume = canDisplaySegmentation(provenance) ? state.segVolume : null;
 
+  const contour = useContourEditing({
+    resultId: provenance.resultId,
+    modelVolume: displayedSegVolume,
+    correctionAvailable: Boolean(displayedSegVolume) && correctionAvailable,
+    modelSegmentationSha,
+  });
+
+  const editBlock =
+    displayedSegVolume && state.mriVolume
+      ? getVolumeAlignmentIssue(state.mriVolume, displayedSegVolume)
+      : null;
+
+  const contourOverlay = useMemo(() => {
+    if (!displayedSegVolume) return null;
+    if (contour.mode === "editing" && contour.working) {
+      return { ...displayedSegVolume, data: contour.working };
+    }
+    if (contour.mode === "saved" && contour.persisted) {
+      return { ...displayedSegVolume, data: contour.persisted };
+    }
+    return null;
+  }, [displayedSegVolume, contour.mode, contour.working, contour.persisted, contour.epoch]);
+
+  const segForPlanes = contourOverlay ?? displayedSegVolume;
+  const brushGeometry = orientation.planes[activePlane];
+  const brushUnit = brushUnitForVolume(displayedSegVolume?.spacing, brushGeometry);
+
+  const paintFor = (plane: PlaneId): ContourPaintProps | null => {
+    if (contour.mode !== "editing" || !contour.working || !displayedSegVolume || editBlock) return null;
+    const geometry = orientation.planes[plane];
+    const unit = brushUnitForVolume(displayedSegVolume.spacing, geometry);
+    if (unit !== brushUnit) return null;
+    return {
+      tool: contour.tool,
+      label: contour.label,
+      radius: contour.radius,
+      unit,
+      columnSpacing: displayedSegVolume.spacing[geometry.col.axis]!,
+      rowSpacing: displayedSegVolume.spacing[geometry.row.axis]!,
+      working: contour.working,
+      shape: displayedSegVolume.shape,
+      onCommit: contour.commit,
+    };
+  };
+
+  const leaveIfClean = (event: { preventDefault: () => void }) => {
+    if (!contour.dirty) return;
+    if (!window.confirm(
+      "You have unsaved contour edits. Leave this page without saving? The model segmentation will stay as it was.",
+    )) {
+      event.preventDefault();
+    }
+  };
+
   /**
    * Crosshair synchronization: clicking on one plane updates the other two
    * planes' slice indices. The click is in displayed-image coordinates, so it
@@ -1047,6 +1110,7 @@ export function ViewerPage() {
           caseId={caseId}
           jobId={effectiveJobId || job?.job_id}
           provenanceKind={provenance.kind}
+          onLeave={leaveIfClean}
         />
 
         <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6">
@@ -1055,6 +1119,7 @@ export function ViewerPage() {
             {(effectiveJobId || job?.job_id) ? (
               <Link
                 to={`/app/cases/${caseId}/jobs/${effectiveJobId || job?.job_id}`}
+                onClick={leaveIfClean}
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-700 transition-colors hover:text-accent-600"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -1063,6 +1128,7 @@ export function ViewerPage() {
             ) : (
               <Link
                 to="/app"
+                onClick={leaveIfClean}
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-700 transition-colors hover:text-accent-600"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -1073,6 +1139,7 @@ export function ViewerPage() {
             {(effectiveJobId || job?.job_id) && (
               <Link
                 to={`/app/cases/${caseId}/jobs/${effectiveJobId || job?.job_id}/report`}
+                onClick={leaveIfClean}
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-500 transition-colors hover:text-ink-900"
               >
                 <FileText className="h-4 w-4" />
@@ -1164,6 +1231,82 @@ export function ViewerPage() {
                 unavailable={unavailableSequences}
               />
 
+              {displayedSegVolume && (
+                <ContourEditor
+                  mode={contour.mode}
+                  canEdit={editBlock === null}
+                  unavailableReason={
+                    editBlock
+                      ? `${editBlock} Contour editing is disabled so a stroke cannot land on the wrong grid.`
+                      : null
+                  }
+                  correctionLoading={contour.correctionLoading}
+                  hasSaved={contour.hasSaved}
+                  startedFromSaved={contour.editingFromSaved}
+                  tool={contour.tool}
+                  label={contour.label}
+                  radius={contour.radius}
+                  unit={brushUnit}
+                  dirty={contour.dirty}
+                  saving={contour.saving}
+                  saveError={contour.saveError}
+                  loadError={contour.loadError}
+                  savedDetail={contour.savedDetail}
+                  baseSha={contour.baseSha}
+                  gradeRecomputed={contour.gradeRecomputed}
+                  canUndo={contour.canUndo}
+                  canRedo={contour.canRedo}
+                  historyTruncated={contour.historyTruncated}
+                  canCopyPrevious={contour.mode === "editing" && state.slices[activePlane].index > 0}
+                  canCopyNext={
+                    contour.mode === "editing" &&
+                    state.slices[activePlane].index < state.slices[activePlane].total - 1
+                  }
+                  onEnter={() => {
+                    setState((prev) => ({
+                      ...prev,
+                      show3D: false,
+                      overlayVisible: true,
+                      regionVisibility: { ...prev.regionVisibility, [contour.label]: true },
+                    }));
+                    contour.enter();
+                  }}
+                  onExit={contour.exit}
+                  onShowModel={contour.showModel}
+                  onShowSaved={contour.showSaved}
+                  onTool={contour.setTool}
+                  onLabel={(value) => {
+                    if (value !== 1 && value !== 2 && value !== 4) return;
+                    contour.setLabel(value);
+                    setState((prev) => ({
+                      ...prev,
+                      regionVisibility: { ...prev.regionVisibility, [value]: true },
+                    }));
+                  }}
+                  onRadius={contour.setRadius}
+                  onUndo={contour.undo}
+                  onRedo={contour.redo}
+                  onSave={(note) => void contour.save(note)}
+                  onCopyPrevious={() =>
+                    contour.copyAdjacent(
+                      -1,
+                      orientation.planes[activePlane],
+                      state.slices[activePlane].index,
+                      state.slices[activePlane].total,
+                    )
+                  }
+                  onCopyNext={() =>
+                    contour.copyAdjacent(
+                      1,
+                      orientation.planes[activePlane],
+                      state.slices[activePlane].index,
+                      state.slices[activePlane].total,
+                    )
+                  }
+                  onResetToModel={contour.resetToModel}
+                />
+              )}
+
               {state.layout === "sequences" && (
                 <div className="grid gap-4 sm:grid-cols-2" data-testid="sequence-grid">
                   {gridPanes.map((pane) => {
@@ -1188,7 +1331,8 @@ export function ViewerPage() {
                         plane={activePlane}
                         label={MODALITY_LABEL[pane.modality]}
                         mriVolume={pane.volume}
-                        segVolume={displayedSegVolume}
+                        segVolume={segForPlanes}
+                        contour={pane.volume ? paintFor(activePlane) : null}
                         // One index for every pane: the four volumes are on one
                         // voxel grid, so the same slice is the same anatomy.
                         sliceIndex={paneSlice}
@@ -1262,7 +1406,8 @@ export function ViewerPage() {
                     active={plane === activePlane}
                     onActivate={setActivePlane}
                     mriVolume={state.mriVolume}
-                    segVolume={displayedSegVolume}
+                    segVolume={segForPlanes}
+                    contour={paintFor(plane)}
                     sliceIndex={state.slices[plane].index}
                     totalSlices={state.slices[plane].total}
                     loading={loadingModality}
@@ -1312,7 +1457,9 @@ export function ViewerPage() {
                         : null
                     }
                     onMeasurementPoint={
-                      measurementTool === "none" ? undefined : handleMeasurementPoint
+                      contour.mode === "editing" || measurementTool === "none"
+                        ? undefined
+                        : handleMeasurementPoint
                     }
                     onCapture={
                       captureUnavailableReason
@@ -1333,6 +1480,11 @@ export function ViewerPage() {
               )}
 
             <div className="rounded-lg border border-slate-200 bg-white p-4">
+              {contour.mode === "editing" && (
+                <p className="mb-3 text-xs leading-relaxed text-ink-500" data-testid="measurement-paused">
+                  Measurements are paused while contour editing is on. Existing saved measurements are unchanged, and they are not measurements of the working correction.
+                </p>
+              )}
               {measurementAvailable ? (
                 <MeasurementControls
                   tool={measurementTool}
@@ -1405,7 +1557,13 @@ export function ViewerPage() {
             <div className="flex justify-center">
               <button
                 onClick={handleToggle3D}
-                className="inline-flex items-center gap-2 rounded-lg border border-accent-700 bg-accent-700 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-accent-600"
+                disabled={contour.mode === "editing"}
+                title={
+                  contour.mode === "editing"
+                    ? "The 3D view shows the model segmentation, not the working copy. Exit contour editing to open it."
+                    : undefined
+                }
+                className="inline-flex items-center gap-2 rounded-lg border border-accent-700 bg-accent-700 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-accent-600 disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label={state.show3D ? "Close 3D viewer" : "Open 3D viewer"}
               >
                 <Box className="h-4 w-4" />
