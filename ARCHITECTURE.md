@@ -1030,8 +1030,46 @@ model output.
 `frontend/src/lib/niftiWriter.ts` is the client side of that contract. It is
 not a second NIfTI library: `nifti-reader-js` still parses, and the writer
 copies the header that parse retained. Details are under *Client-side NIfTI
-writing* above. The brush that would edit voxels before calling it is not
-built.
+writing* above.
+
+**The viewer edits a working copy, then this writer uploads it.**
+`frontend/src/lib/maskEdit.ts` paints and erases one display slice. The model
+mask array is never passed to those functions. `useContourEditing` keeps the
+original model mask as a reference it does not write, a working copy, and the
+last correction the endpoint has accepted. Save builds the file with
+`writeNifti({ ...model, data: working }, { role: "correction", gzip: true })`
+and `PUT /api/v1/results/{id}/correction`. The persisted copy is replaced only
+after that response. A failed save leaves the working voxels in place.
+
+The brush is a closed disk. Display pixel `(c, r)` covers
+`[c, c+1] × [r, r+1]`, scaled by the active plane's in-plane spacing, and the
+pixel is inside when the distance from the centre to that rectangle is at most
+the radius. The radius is millimetres when both spacings are positive and
+finite; otherwise the control is labelled in voxels and spacing is treated as 1.
+The pointer is mapped by inverting the existing zoom/pan transform and the
+canvas `object-contain` letterbox, then `displayToVoxel` for that plane. Axial,
+coronal and sagittal each use their own plane geometry. The eraser sets voxels
+of the selected label to 0 and leaves every other label. The brush writes the
+selected label, which is 1, 2 or 4. Label 3 is rejected and is not remapped.
+
+One pointer gesture is one undo entry: the changed indices and their previous
+and new values, not a copy of the volume. History keeps 50 gestures. Older
+gestures remain in the working mask, and the editor says they can no longer be
+undone. A gesture that changes no voxel is dropped and does not mark the copy
+dirty. Undo back to the baseline clears the dirty flag. Slice-to-slice copy
+writes the current slice's labels onto the previous or next slice of the same
+plane. It does not interpolate, and no slice is marked interpolated because
+interpolation is not offered. §7.8 is shown on the editor.
+
+The 3D view is given the model mask and cannot be opened while editing. If the
+selected MRI and the segmentation are not on the same grid, editing is disabled
+and the reason is the existing alignment message. A plane whose spacing unit
+differs from the active plane is not painted. Shift-drag still pans. Primary
+drag paints, and it does not also measure. Measurements already saved are left
+as they were and are not presented as measurements of the working copy.
+Orthogonal planes refresh when the gesture commits. The browser's Back button
+is not intercepted; the viewer's own links ask before discarding a dirty copy,
+and `beforeunload` fires while it is dirty.
 
 **The model's mask is never overwritten.** A correction is written beside it in
 the job's own directory and both stay readable. A test asserts the result's
@@ -1060,11 +1098,10 @@ The diff is recorded as three separate counts — added, removed and relabelled 
 because "voxels changed" alone would not distinguish adding tumour from calling
 one sub-region another.
 
-**Correction is an upload, not a brush.** A reader correcting a contour works in
-a dedicated segmentation editor; a browser canvas would be a worse tool for the
-same job, and the part that actually needed care is the provenance, not the
-painting. In-viewer editing can be added on top of this contract later without
-changing it.
+**In-viewer editing uses that same upload.** The brush and eraser are on the
+existing slice canvas. They do not add an endpoint, a writer, or a 3D brush.
+Inference is not run again, and the WHO grade and tumour type are not
+recomputed from the edited mask.
 
 ## Reader measurements say what kind of number each one is
 

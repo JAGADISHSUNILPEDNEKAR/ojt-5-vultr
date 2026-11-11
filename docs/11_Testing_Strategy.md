@@ -30,6 +30,16 @@
 
 `backend/tests/test_nifti_writer_correction.py` is the cross-runtime check. It builds a case with a non-identity affine, runs the existing mock inference, asks the frontend writer to serialise that segmentation, and submits the file to `PUT /api/v1/results/{id}/correction`. The unchanged write must decompress to the original NIfTI bytes. The edited write must keep the same shape, affine and spacing, use only labels `{0, 1, 2, 4}`, and be stored as submitted. The model's mask bytes, measurements, WHO grade and tumour type stay as they were, and the job stays `COMPLETED`.
 
+## In-viewer brush and eraser
+
+`frontend/src/lib/maskEdit.test.ts` covers the closed-disk footprint, including the boundary and an anisotropic millimetre ellipse, letterbox, zoom and pan, a pointer outside the bitmap, axial, coronal and sagittal mapping, a stroke that does not touch the neighbouring slice, brush overwrite, eraser-to-background for the selected label only, refusal of label 3, no-op gestures, undo and redo, the 50-gesture cap, dirty state across a failed and a successful save, separate buffers for the model mask, the working copy and the persisted copy, and slice-to-slice copy. A 240×240×155 stroke of 200 samples must finish in under 1500 ms and must change only the addressed slice. The same file serialises an edit through `writeNifti` with `role: "correction"` and checks that the model mask and its header bytes are unchanged. One test is skipped unless `NIFTI_BRUSH_IN`, `NIFTI_BRUSH_OUT` and `NIFTI_BRUSH_META` are set; that is the bridge the backend test drives.
+
+`frontend/src/components/viewer/PlaneView.editing.test.tsx` paints the voxel under the pointer, does not move the crosshair or start a measurement, leaves shift-drag as pan, and shows an eraser cursor. `ContourEditor.test.tsx` checks the §7.8 text, disabled undo and save, the unsaved and history-limit notices, the selected label, and the confirm before discard. `useContourEditing.test.tsx` paints, undoes, fails a save, then saves, and parses the uploaded `correction.nii.gz` back through `parseNiftiBuffer`. The model mask stays byte-for-byte the same.
+
+`backend/tests/test_brush_correction.py` loads a completed mock-inference case, runs that bridge on the model segmentation, and submits the written file to the existing correction endpoint. The stored artifact must match the stroke, stay on the same shape and affine, and carry the base segmentation SHA-256. The model mask bytes, WHO grade and tumour type stay as they were, and the job stays `COMPLETED`.
+
+Editing is not offered in the 3D view. A plane whose spacing unit differs from the active plane is not painted. Interpolation is not implemented. Browser Back is not blocked.
+
 ## Structured findings block
 
 `frontend/src/lib/structuredFindings.test.ts` formats the stored composites and derived measures. It checks the §7.7 line is first, each requested field and its unit, a stored zero kept as zero, a null kept as `unavailable`, a missing provenance left as `not recorded`, and that the measurement lines contain no interpretive wording. The voxel-offset centroid is not substituted for a missing scanner-space centroid.

@@ -115,10 +115,9 @@ That inversion is why **item 5 (slice capture) precedes item 6 (PDF)**.
 `correction_service.py` validates geometry against the base mask, refuses to
 resample, stores the base mask's SHA-256, recomputes measurements beside the
 originals, and never overwrites model output. `PUT /results/{id}/correction`
-exists (`api/v1/results.py:174`). The brush is therefore a **frontend** feature
-that terminates in an existing, tested endpoint. The genuinely new primitive is
-**writing** a NIfTI in the browser — the app currently only reads one. Hence
-item 9 is split out ahead of item 10.
+exists (`api/v1/results.py:174`). The brush is a **frontend** feature
+that terminates in that existing endpoint. Item 9 is the browser writer it
+uses, and item 10 now paints a working copy and sends it through that writer.
 
 ### 3.5 RANO 2.0 is additive, not a rewrite
 `services/rano.py:46` already carries `CRITERIA_VERSION` and the module docstring
@@ -389,8 +388,8 @@ voxels are untouched, and an edit of those is refused. `.nii.gz` uses the
 existing `pako` dependency. A correction write accepts only `{0, 1, 2, 4}` —
 the wire labels in `BRATS_LABELS`, not a second mapping, and not label 3.
 `PUT /api/v1/results/{id}/correction` accepts a file this writer produced.
-The model's mask, grade and tumour type stay unchanged. The brush (item 10)
-is not built.
+The model's mask, grade and tumour type stay unchanged. Item 10 uses this
+writer for the working correction.
 
 ---
 
@@ -413,6 +412,32 @@ slice-to-slice copy. On save, compose the full volume and send it through the
   originals. Interpolation between edited slices, if offered at all, is **off by
   default** and labelled as interpolated — it is a guess about slices the reader
   did not look at.
+
+**Shipped.** Editing is on the existing slice canvas: `ContourEditor`,
+`PlaneView`, `useContourEditing` and `frontend/src/lib/maskEdit.ts`. The model
+mask is the array the session is given and is never written. Paint, erase,
+undo, redo and save use a separate working copy. The brush is a closed disk on
+the active display slice: pixel `(c, r)` is the rectangle `[c, c+1] × [r, r+1]`,
+scaled by that plane's spacing, and it is inside when the distance from the
+centre to the rectangle is at most the radius. The radius is millimetres when
+both in-plane spacings are positive and finite, and voxels otherwise, which the
+control states. The eraser sets only the selected label to background. The
+selectable labels are the existing ones: 1 necrotic core, 2 edema, 4 enhancing
+tumour. Label 3 is refused and is not remapped. One pointer gesture is one undo
+entry, stored as changed indices and their previous and new values, capped at
+50; older gestures stay in the mask and the editor says they can no longer be
+undone. A gesture that changes nothing is not recorded and does not mark the
+copy dirty. Slice-to-slice copy duplicates the current slice's labels onto the
+previous or next slice of the same plane. It is not interpolation, and
+interpolation is not offered. Save calls
+`writeNifti(volume, { role: "correction", gzip: true })` and the existing
+`PUT /api/v1/results/{id}/correction`. The persisted copy is replaced only
+after that response. A failed save leaves the working copy dirty. The 3D view
+keeps showing the model mask and cannot be opened while editing. A plane whose
+spacing unit differs from the active plane is not painted. §7.8 is shown on
+the editor. The correction endpoint accepted a brush stroke produced this way;
+the model mask, its SHA-256, the WHO grade and the tumour type were unchanged,
+and the job was not run again.
 
 ---
 
@@ -864,7 +889,7 @@ Maintain alongside `roadmap.md` §9.
 | 7 | Tumor board packet | 2 | M | §7.6 | **done** |
 | 8 | Structured findings block | 2 | S | §7.7 | **done** |
 | 9 | Client-side NIfTI writer | 3 | S–M | — | **done** |
-| 10 | In-viewer brush and eraser | 3 | L | §7.8 | not started |
+| 10 | In-viewer brush and eraser | 3 | L | §7.8 | **done** |
 | 11 | Non-enhancing / T2-FLAIR disease | 4 | S | — | not started |
 | 12 | RANO 2.0 | 4 | M | §7.9 | not started |
 | 13 | RANO-LGG | 4 | M | §7.9 | not started |
