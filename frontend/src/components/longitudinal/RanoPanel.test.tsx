@@ -21,7 +21,7 @@ import {
   ranoSeries,
   withheldProgressionSeries,
 } from "../../test/timelineFixtures";
-import { RANO_2_VERSION } from "../../types/api";
+import { RANO_2_VERSION, RANO_LGG_VERSION } from "../../types/api";
 
 describe("RanoPanel", () => {
   it("names the criteria version it applied", () => {
@@ -320,5 +320,81 @@ describe("RanoPanel", () => {
       /no RANO 2.0 \(2023\) assessment has been entered/i,
     );
     expect(screen.queryByTestId("rano-disagreement-case-followup")).not.toBeInTheDocument();
+  });
+
+  it("shows RANO-LGG beside the other criteria sets without choosing one", () => {
+    render(
+      <RanoPanel
+        rano={ranoSeries({
+          criteria_sets: [
+            {
+              criteria_version: CRITERIA_VERSION,
+              assessments: [
+                ranoAssessment({
+                  case_id: "case-followup",
+                  study_date: "2026-06-01",
+                  category: "SD",
+                  is_baseline: false,
+                  spd_mm2: 900,
+                }),
+              ],
+              excluded_undated_case_ids: [],
+              missing_assessment_case_ids: [],
+              calculator_note: CALCULATOR_NOTE,
+              limitations: [],
+            },
+            {
+              criteria_version: RANO_2_VERSION,
+              assessments: [],
+              excluded_undated_case_ids: [],
+              missing_assessment_case_ids: ["case-followup"],
+              calculator_note: "RANO 2.0 subset.",
+              limitations: ["Volumetric thresholds are not applied."],
+            },
+            {
+              criteria_version: RANO_LGG_VERSION,
+              assessments: [
+                ranoAssessment({
+                  case_id: "case-followup",
+                  study_date: "2026-06-01",
+                  category: "MR",
+                  is_baseline: false,
+                  criteria_version: RANO_LGG_VERSION,
+                  spd_mm2: 700,
+                  measurement_basis: "reader_entered_t2_flair_product",
+                  reasons: ["Minor response from the reader-entered T2/FLAIR product."],
+                }),
+              ],
+              excluded_undated_case_ids: [],
+              missing_assessment_case_ids: [],
+              calculator_note: "RANO-LGG subset.",
+              limitations: ["A physiologic corticosteroid replacement dose is not distinguished."],
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByTestId("rano-disagreement-case-followup")).toHaveTextContent(/both are shown/i);
+    expect(screen.getByTestId("rano-chip-case-followup-rano-lgg-2011")).toHaveTextContent(
+      "Minor response",
+    );
+    expect(screen.getByTestId("rano-missing-rano-2-0-2023-case-followup")).toBeInTheDocument();
+    expect(screen.getByTestId("lgg-product-case-followup")).toHaveTextContent("700 mm²");
+    expect(screen.getByTestId("lgg-caveat-case-followup")).toHaveTextContent(T2_FLAIR_CAVEAT);
+    expect(screen.getByTestId("lgg-caveat-case-followup")).toHaveTextContent(
+      /not the automated NE measurement/i,
+    );
+    expect(screen.getByTestId("rano-lgg-intro")).toHaveTextContent(/WHO grade does not/i);
+    expect(screen.getByTestId("limitations-rano-lgg-2011")).toHaveTextContent(
+      /physiologic corticosteroid/i,
+    );
+    expect(screen.getByTestId("rano-2-limitations")).toHaveTextContent(/volumetric thresholds/i);
+    expect(screen.getByTestId("rano-disclaimer")).toHaveTextContent(
+      ranoDisclaimer(
+        `${CRITERIA_VERSION}, ${RANO_2_VERSION}, and ${RANO_LGG_VERSION}`,
+      ),
+    );
+    expect(screen.queryByText(/recommended criteria/i)).not.toBeInTheDocument();
   });
 });

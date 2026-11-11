@@ -17,14 +17,17 @@ import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { fetchCaseRano, saveCaseRano } from "../../lib/api";
+import { ranoDisclaimer } from "../../lib/ranoDisclaimer";
 import { T2_FLAIR_CAVEAT } from "../../lib/structuredFindings";
 import {
   ApiError,
   RANO_2010_VERSION,
   RANO_2_VERSION,
+  RANO_LGG_VERSION,
   type ClinicalStatus,
   type CriteriaVersion,
   type MeasurementSource,
+  type RanoAssessmentInput,
   type RanoAssessmentRecordResponse,
   type RanoClinicalSetting,
 } from "../../types/api";
@@ -42,6 +45,7 @@ interface RanoDialogProps {
 const VERSIONS: { value: CriteriaVersion; label: string }[] = [
   { value: RANO_2010_VERSION, label: "RANO 2010 (high-grade glioma)" },
   { value: RANO_2_VERSION, label: "RANO 2.0 (2023)" },
+  { value: RANO_LGG_VERSION, label: "RANO-LGG (2011) — low-grade glioma" },
 ];
 
 export function RanoDialog({
@@ -62,6 +66,9 @@ export function RanoDialog({
   const [clinical, setClinical] = useState<ClinicalStatus>("stable");
   const [setting, setSetting] = useState<RanoClinicalSetting | "">("");
   const [antiangiogenic, setAntiangiogenic] = useState(false);
+  const [increasedEnhancement, setIncreasedEnhancement] = useState(false);
+  const [nonmeasurableProgression, setNonmeasurableProgression] = useState(false);
+  const [residualEnhancement, setResidualEnhancement] = useState<"" | "yes" | "no">("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,6 +106,15 @@ export function RanoDialog({
       setClinical(record?.clinical_status ?? "stable");
       setSetting(record?.clinical_setting ?? "");
       setAntiangiogenic(record?.antiangiogenic_assessment ?? false);
+      setIncreasedEnhancement(record?.new_or_increased_enhancement ?? false);
+      setNonmeasurableProgression(record?.unequivocal_nonmeasurable_progression ?? false);
+      setResidualEnhancement(
+        record?.residual_enhancement == null ? "" : record.residual_enhancement ? "yes" : "no",
+      );
+      if (version === RANO_LGG_VERSION) {
+        setSpd(record?.t2_flair_spd_mm2 == null ? "" : String(record.t2_flair_spd_mm2));
+        setSource("reader_entered");
+      }
     }
   }, [caseId, version]);
 
@@ -114,18 +130,40 @@ export function RanoDialog({
     setBusy(true);
     setError(null);
     try {
-      await saveCaseRano(caseId, {
-        spd_mm2: spd === "" ? null : Number(spd),
-        measurement_source: source,
-        measurable_disease: measurable,
-        new_lesion: newLesion,
-        non_enhancing_progression: nonEnhancing,
-        steroid_dose_mg: steroid === "" ? null : Number(steroid),
-        clinical_status: clinical,
-        criteria_version: version,
-        clinical_setting: version === RANO_2_VERSION ? setting || null : null,
-        antiangiogenic_assessment: version === RANO_2_VERSION ? antiangiogenic : false,
-      });
+      const product = spd === "" ? null : Number(spd);
+      const dose = steroid === "" ? null : Number(steroid);
+      const body: RanoAssessmentInput =
+        version === RANO_LGG_VERSION
+          ? {
+              spd_mm2: null,
+              measurement_source: "reader_entered",
+              measurable_disease: measurable,
+              new_lesion: newLesion,
+              non_enhancing_progression: false,
+              steroid_dose_mg: dose,
+              clinical_status: clinical,
+              criteria_version: version,
+              clinical_setting: null,
+              antiangiogenic_assessment: false,
+              t2_flair_spd_mm2: product,
+              new_or_increased_enhancement: increasedEnhancement,
+              unequivocal_nonmeasurable_progression: nonmeasurableProgression,
+              residual_enhancement:
+                residualEnhancement === "" ? null : residualEnhancement === "yes",
+            }
+          : {
+              spd_mm2: product,
+              measurement_source: source,
+              measurable_disease: measurable,
+              new_lesion: newLesion,
+              non_enhancing_progression: nonEnhancing,
+              steroid_dose_mg: dose,
+              clinical_status: clinical,
+              criteria_version: version,
+              clinical_setting: version === RANO_2_VERSION ? setting || null : null,
+              antiangiogenic_assessment: version === RANO_2_VERSION ? antiangiogenic : false,
+            };
+      await saveCaseRano(caseId, body);
       onSaved();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save these criteria.");
@@ -175,10 +213,19 @@ export function RanoDialog({
             ))}
           </select>
           <p className="text-xs leading-relaxed text-ink-500">
-            Each criteria version stores its own criteria. Choosing the other
+            Each criteria version stores its own criteria. Choosing another
             version loads that version&apos;s saved criteria, or an empty form.
             It does not reinterpret what was entered for the version you left.
+            The model&apos;s WHO grade does not make this choice.
           </p>
+          {version !== "" && (
+            <p
+              data-testid="rano-dialog-disclaimer"
+              className="text-xs leading-relaxed text-ink-600"
+            >
+              {ranoDisclaimer(version)}
+            </p>
+          )}
         </div>
 
         {!loaded ? (
@@ -240,6 +287,32 @@ export function RanoDialog({
               </fieldset>
             )}
 
+            {version === RANO_LGG_VERSION ? (
+              <div className="space-y-1" data-testid="rano-lgg-measurement">
+                <label htmlFor="rano-lgg-spd" className="block text-sm font-medium text-ink-900">
+                  Reader-entered T2/FLAIR product of perpendicular diameters (mm²)
+                </label>
+                <input
+                  id="rano-lgg-spd"
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={spd}
+                  onChange={(event) => {
+                    setSpd(event.target.value);
+                    setSource("reader_entered");
+                  }}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-ink-900 focus:border-accent-700 focus:outline-none"
+                />
+                <p className="text-xs leading-relaxed text-ink-500" data-testid="lgg-measurement-note">
+                  RANO-LGG is the low-grade glioma criteria set. Enter the product
+                  of perpendicular diameters of the T2/FLAIR target lesion you
+                  selected. {T2_FLAIR_CAVEAT} This is not the automated NE
+                  measurement, and that measurement is not filled in here. The
+                  model&apos;s WHO grade did not select this criteria set.
+                </p>
+              </div>
+            ) : (
             <div className="space-y-1">
               <label htmlFor="rano-spd" className="block text-sm font-medium text-ink-900">
                 Sum of products of perpendicular diameters (mm²)
@@ -286,6 +359,7 @@ export function RanoDialog({
                 </p>
               )}
             </div>
+            )}
 
             <div className="space-y-1">
               <label htmlFor="rano-steroid" className="block text-sm font-medium text-ink-900">
@@ -324,6 +398,75 @@ export function RanoDialog({
               </select>
             </div>
 
+            {version === RANO_LGG_VERSION ? (
+              <fieldset className="space-y-2" data-testid="rano-lgg-findings">
+                <legend className="text-sm font-medium text-ink-900">RANO-LGG findings</legend>
+                <label className="flex items-start gap-2 text-sm text-ink-700">
+                  <input
+                    type="checkbox"
+                    checked={measurable}
+                    onChange={(event) => setMeasurable(event.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    The T2/FLAIR target lesion is measurable. Uncheck this when you
+                    cannot define a bidimensional product. This calculator does not
+                    apply a diameter cutoff of its own.
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-sm text-ink-700">
+                  <input
+                    type="checkbox"
+                    checked={newLesion}
+                    onChange={(event) => setNewLesion(event.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    A new lesion is present, and you do not attribute it to radiation
+                    effect. The radiation field is not known here.
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-sm text-ink-700">
+                  <input
+                    type="checkbox"
+                    checked={increasedEnhancement}
+                    onChange={(event) => setIncreasedEnhancement(event.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>New or increased contrast enhancement</span>
+                </label>
+                <label className="flex items-start gap-2 text-sm text-ink-700">
+                  <input
+                    type="checkbox"
+                    checked={nonmeasurableProgression}
+                    onChange={(event) => setNonmeasurableProgression(event.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>Unequivocal progression of non-measurable disease</span>
+                </label>
+                <label className="block text-sm text-ink-700" htmlFor="rano-lgg-residual">
+                  Residual enhancement
+                  <select
+                    id="rano-lgg-residual"
+                    value={residualEnhancement}
+                    onChange={(event) =>
+                      setResidualEnhancement(event.target.value as "" | "yes" | "no")
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-ink-900"
+                  >
+                    <option value="">Not recorded</option>
+                    <option value="no">No residual enhancement</option>
+                    <option value="yes">Residual enhancement remains</option>
+                  </select>
+                </label>
+                <p className="text-xs leading-relaxed text-ink-500">
+                  Complete response is not called while residual enhancement is
+                  not recorded as absent. A corticosteroid dose left blank is
+                  missing, not zero. A physiologic replacement dose above zero is
+                  not distinguished.
+                </p>
+              </fieldset>
+            ) : (
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium text-ink-900">Findings</legend>
               <label className="flex items-start gap-2 text-sm text-ink-700">
@@ -357,6 +500,7 @@ export function RanoDialog({
                 <span>Unequivocal progression of non-enhancing (T2/FLAIR) disease</span>
               </label>
             </fieldset>
+            )}
 
             {error && (
               <p role="alert" className="text-xs font-medium text-red-700">

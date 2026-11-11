@@ -21,7 +21,7 @@ import type {
   RanoTimepointAssessment,
   SubjectRanoResponse,
 } from "../../types/api";
-import { RANO_2_VERSION } from "../../types/api";
+import { RANO_2_VERSION, RANO_LGG_VERSION } from "../../types/api";
 import { displayedCriteriaVersions, ranoDisclaimer } from "../../lib/ranoDisclaimer";
 import { T2_FLAIR_CAVEAT } from "../../lib/structuredFindings";
 
@@ -34,6 +34,7 @@ interface RanoPanelProps {
 const CATEGORY_LABEL: Record<RanoCategory, string> = {
   CR: "Complete response",
   PR: "Partial response",
+  MR: "Minor response",
   SD: "Stable disease",
   PD: "Progression",
   not_evaluable: "Not evaluable",
@@ -42,6 +43,7 @@ const CATEGORY_LABEL: Record<RanoCategory, string> = {
 const CATEGORY_CHIP: Record<RanoCategory, string> = {
   CR: "border-emerald-600/30 bg-emerald-50 text-emerald-800",
   PR: "border-emerald-600/20 bg-emerald-50/70 text-emerald-700",
+  MR: "border-sky-600/30 bg-sky-50 text-sky-800",
   SD: "border-slate-300 bg-slate-50 text-ink-700",
   PD: "border-red-300 bg-red-50 text-red-800",
   not_evaluable: "border-slate-300 bg-white text-ink-500",
@@ -385,9 +387,6 @@ function MultiCriteriaSets({
     sets[0]?.missing_assessment_case_ids.filter((caseId) =>
       sets.every((set) => set.missing_assessment_case_ids.includes(caseId)),
     ) ?? [];
-  const limitations = sets.flatMap((set) =>
-    set.limitations.map((line) => ({ version: set.criteria_version, line })),
-  );
 
   return (
     <>
@@ -395,19 +394,36 @@ function MultiCriteriaSets({
         Each criteria set is calculated on its own. A difference between them is
         shown as both results.
       </p>
-      {limitations.length > 0 && (
-        <div
-          data-testid="rano-2-limitations"
-          className="space-y-1 rounded-lg border border-slate-200 bg-white p-4 text-xs leading-relaxed text-ink-600"
-        >
-          <p className="font-semibold text-ink-800">Limits of RANO 2.0 in this calculator</p>
-          <ul className="list-disc space-y-1 pl-4">
-            {limitations.map((item) => (
-              <li key={`${item.version}-${item.line}`}>{item.line}</li>
-            ))}
-          </ul>
-        </div>
+      {sets.some((set) => set.criteria_version === RANO_LGG_VERSION) && (
+        <p data-testid="rano-lgg-intro" className="text-xs leading-relaxed text-ink-600">
+          RANO-LGG (2011) is the low-grade glioma criteria set. The reader selects
+          it. The model&apos;s WHO grade does not. Its T2/FLAIR product is entered
+          by the reader. {T2_FLAIR_CAVEAT} The automated NE measurement is not that
+          product and is not used.
+        </p>
       )}
+      {sets
+        .filter((set) => set.limitations.length > 0)
+        .map((set) => (
+          <div
+            key={set.criteria_version}
+            data-testid={
+              set.criteria_version === RANO_2_VERSION
+                ? "rano-2-limitations"
+                : `limitations-${versionSlug(set.criteria_version)}`
+            }
+            className="space-y-1 rounded-lg border border-slate-200 bg-white p-4 text-xs leading-relaxed text-ink-600"
+          >
+            <p className="font-semibold text-ink-800">
+              Limits of {set.criteria_version} in this calculator
+            </p>
+            <ul className="list-disc space-y-1 pl-4">
+              {set.limitations.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
       {rano.excluded_undated_case_ids.length > 0 && (
         <div
           role="status"
@@ -518,6 +534,7 @@ function VersionResult({
   onEdit?: (caseId: string, criteriaVersion?: string) => void;
 }) {
   const isRano2 = assessment.criteria_version === RANO_2_VERSION;
+  const isLgg = assessment.criteria_version === RANO_LGG_VERSION;
   return (
     <div
       data-testid={`rano-version-${slug}-${assessment.case_id}`}
@@ -560,8 +577,13 @@ function VersionResult({
       )}
       <dl className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-4">
         <div>
-          <dt className="text-ink-500">Measurement</dt>
-          <dd className="mt-0.5 font-mono tabular-nums text-ink-900">
+          <dt className="text-ink-500">
+            {isLgg ? "Reader-entered T2/FLAIR product" : "Measurement"}
+          </dt>
+          <dd
+            className="mt-0.5 font-mono tabular-nums text-ink-900"
+            data-testid={isLgg ? `lgg-product-${assessment.case_id}` : undefined}
+          >
             {assessment.spd_mm2 == null ? "—" : `${assessment.spd_mm2.toFixed(0)} mm²`}
           </dd>
         </div>
@@ -595,6 +617,14 @@ function VersionResult({
       {isRano2 && (
         <p data-testid={`ne-caveat-${assessment.case_id}`} className="text-xs leading-relaxed text-ink-600">
           {T2_FLAIR_CAVEAT} The stored NE measurement is not used to call this category.
+        </p>
+      )}
+      {isLgg && (
+        <p data-testid={`lgg-caveat-${assessment.case_id}`} className="text-xs leading-relaxed text-ink-600">
+          RANO-LGG assesses low-grade glioma on a reader-entered T2/FLAIR product.
+          {T2_FLAIR_CAVEAT} This number is not the automated NE measurement, and
+          that measurement was not used. The model&apos;s WHO grade did not select
+          this criteria set.
         </p>
       )}
       <ul className="space-y-1.5 border-t border-slate-100 pt-3">

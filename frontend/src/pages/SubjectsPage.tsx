@@ -440,7 +440,8 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
           caseId={editing.caseId}
           initialCriteriaVersion={
             editing.criteriaVersion === "RANO 2010 (high-grade glioma)" ||
-            editing.criteriaVersion === "RANO 2.0 (2023)"
+            editing.criteriaVersion === "RANO 2.0 (2023)" ||
+            editing.criteriaVersion === "RANO-LGG (2011)"
               ? editing.criteriaVersion
               : null
           }

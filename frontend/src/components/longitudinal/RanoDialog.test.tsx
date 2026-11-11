@@ -18,7 +18,8 @@ vi.mock("../../lib/api", () => ({
 
 import { RanoDialog } from "./RanoDialog";
 import { fetchCaseRano, saveCaseRano } from "../../lib/api";
-import { ApiError, RANO_2010_VERSION, RANO_2_VERSION } from "../../types/api";
+import { ranoDisclaimer } from "../../lib/ranoDisclaimer";
+import { ApiError, RANO_2010_VERSION, RANO_2_VERSION, RANO_LGG_VERSION } from "../../types/api";
 
 function renderDialog(automatedProductMm2: number | null = null) {
   const onSaved = vi.fn();
@@ -239,5 +240,66 @@ describe("RanoDialog", () => {
     expect(screen.getByRole("button", { name: /save criteria/i })).toBeDisabled();
     await userEvent.click(screen.getByLabelText(/pretreatment baseline/i));
     expect(screen.getByRole("button", { name: /save criteria/i })).toBeEnabled();
+  });
+
+  it("starts empty and saves RANO-LGG only after the reader selects it", async () => {
+    const { onSaved } = renderDialog(880);
+    const select = await screen.findByLabelText(/criteria version/i);
+    expect(select).toHaveValue("");
+    expect(screen.queryByTestId("rano-lgg-measurement")).not.toBeInTheDocument();
+
+    await chooseVersion(RANO_LGG_VERSION);
+
+    expect(screen.getByTestId("rano-dialog-disclaimer")).toHaveTextContent(
+      ranoDisclaimer(RANO_LGG_VERSION),
+    );
+    expect(screen.getByTestId("lgg-measurement-note")).toHaveTextContent(
+      /not the automated NE measurement/i,
+    );
+    expect(screen.getByTestId("lgg-measurement-note")).toHaveTextContent(
+      /WHO grade did not select/i,
+    );
+    expect(screen.queryByTestId("use-automated-extent")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/sum of products/i)).not.toBeInTheDocument();
+
+    await userEvent.type(
+      screen.getByLabelText(/reader-entered T2\/FLAIR product/i),
+      "640",
+    );
+    await userEvent.selectOptions(screen.getByLabelText(/residual enhancement/i), "no");
+    await userEvent.click(screen.getByRole("button", { name: /save criteria/i }));
+
+    await waitFor(() =>
+      expect(saveCaseRano).toHaveBeenCalledWith(
+        "case-1",
+        expect.objectContaining({
+          criteria_version: RANO_LGG_VERSION,
+          spd_mm2: null,
+          t2_flair_spd_mm2: 640,
+          measurement_source: "reader_entered",
+          residual_enhancement: false,
+          steroid_dose_mg: null,
+        }),
+      ),
+    );
+    expect(onSaved).toHaveBeenCalled();
+  });
+
+  it("does not carry an unsaved RANO-LGG product into RANO 2010", async () => {
+    renderDialog();
+    await chooseVersion(RANO_LGG_VERSION);
+    await userEvent.type(
+      screen.getByLabelText(/reader-entered T2\/FLAIR product/i),
+      "640",
+    );
+
+    vi.mocked(fetchCaseRano).mockResolvedValue(null);
+    await userEvent.selectOptions(screen.getByLabelText(/criteria version/i), RANO_2010_VERSION);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(/sum of products/i)).toHaveValue(null),
+    );
+    expect(screen.queryByTestId("rano-lgg-measurement")).not.toBeInTheDocument();
+    expect(saveCaseRano).not.toHaveBeenCalled();
   });
 });
