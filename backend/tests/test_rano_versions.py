@@ -135,7 +135,12 @@ def test_both_versions_can_exist_for_one_timepoint_and_editing_one_keeps_the_oth
 
     body = _rano(client, subject_id)
     by_version = {item["criteria_version"]: item for item in body["criteria_sets"]}
-    assert set(by_version) == {CRITERIA_VERSION, CRITERIA_VERSION_RANO_2_0}
+    assert set(by_version) == {
+        CRITERIA_VERSION,
+        CRITERIA_VERSION_RANO_2_0,
+        "RANO-LGG (2011)",
+    }
+    assert by_version["RANO-LGG (2011)"]["assessments"] == []
     legacy_follow = next(
         item
         for item in by_version[CRITERIA_VERSION]["assessments"]
