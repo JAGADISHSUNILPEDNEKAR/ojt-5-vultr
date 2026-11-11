@@ -888,6 +888,10 @@ export interface SubjectTimelineResponse {
 export type RanoCategory = "CR" | "PR" | "SD" | "PD" | "not_evaluable";
 export type ClinicalStatus = "improved" | "stable" | "worse";
 export type MeasurementSource = "reader_entered" | "automated_extent";
+export const RANO_2010_VERSION = "RANO 2010 (high-grade glioma)";
+export const RANO_2_VERSION = "RANO 2.0 (2023)";
+export type CriteriaVersion = typeof RANO_2010_VERSION | typeof RANO_2_VERSION;
+export type RanoClinicalSetting = "newly_diagnosed_radiotherapy" | "pretreatment";
 
 /** What a reader enters for one study. Inputs only; the category is computed. */
 export interface RanoAssessmentInput {
@@ -898,6 +902,10 @@ export interface RanoAssessmentInput {
   non_enhancing_progression: boolean;
   steroid_dose_mg: number | null;
   clinical_status: ClinicalStatus;
+  criteria_version: CriteriaVersion;
+  /** RANO 2.0 baseline rule. Null for RANO 2010. */
+  clinical_setting: RanoClinicalSetting | null;
+  antiangiogenic_assessment: boolean;
 }
 
 export interface RanoAssessmentRecordResponse extends RanoAssessmentInput {
@@ -933,6 +941,19 @@ export interface RanoTimepointAssessment {
   measurement_source: string;
   reasons: string[];
   criteria_version: string;
+  clinical_setting?: string | null;
+  pre_baseline?: boolean;
+  antiangiogenic_assessment?: boolean;
+  non_enhancing_evaluated?: boolean;
+}
+
+export interface RanoCriteriaSet {
+  criteria_version: string;
+  assessments: RanoTimepointAssessment[];
+  excluded_undated_case_ids: string[];
+  missing_assessment_case_ids: string[];
+  calculator_note: string;
+  limitations: string[];
 }
 
 export interface SubjectRanoResponse {
@@ -944,6 +965,9 @@ export interface SubjectRanoResponse {
   radiotherapy_end_dates: string[];
   radiotherapy_window_source: RadiotherapyWindowSource;
   calculator_note: string;
+  /** Both criteria sets. The fields above remain the RANO 2010 set. */
+  criteria_sets?: RanoCriteriaSet[];
+  disclaimer?: string;
 }
 
 // ─── Key images ─────────────────────────────────────────────────────────────

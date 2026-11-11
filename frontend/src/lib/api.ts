@@ -520,9 +520,15 @@ export function updateSubject(
   });
 }
 
-export function fetchCaseRano(caseId: string): Promise<RanoAssessmentRecordResponse | null> {
+export function fetchCaseRano(
+  caseId: string,
+  criteriaVersion?: string,
+): Promise<RanoAssessmentRecordResponse | null> {
+  const query = criteriaVersion
+    ? `?criteria_version=${encodeURIComponent(criteriaVersion)}`
+    : "";
   return getJson<RanoAssessmentRecordResponse | null>(
-    `/api/v1/cases/${encodeURIComponent(caseId)}/rano`,
+    `/api/v1/cases/${encodeURIComponent(caseId)}/rano${query}`,
   );
 }
 
