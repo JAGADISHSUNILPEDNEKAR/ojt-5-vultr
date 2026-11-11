@@ -455,11 +455,25 @@ measurement set is organised around enhancement. The oedema label already exists
 what is missing is the non-enhancing composite and its diameters as a
 first-class, separately reported measurement.
 
-* **Where:** `services/measurement_service.py`, `schemas/measurements.py`,
-  `components/results/TumorBurdenPanel.tsx`
+* **Where:** `services/measurement_service.py`, `schemas/results.py`
+  (`MeasurementsInfo.non_enhancing`; reader measurements stay in
+  `schemas/measurements.py`), `components/results/TumorBurdenPanel.tsx`
 * **Acceptance:** reported alongside WT/TC/ET, never folded into them. The label
   states that T2/FLAIR signal is not specific to tumour — it includes treatment
   effect and gliosis.
+
+**Shipped.** `measurements.non_enhancing` (`NE`) is the union of the stored
+labels 1 (NCR) and 2 (edema). Label 4 is excluded. WT = {1,2,4}, TC = {1,4}
+and ET = {4} are unchanged, and `NE` is not a member of `COMPOSITE_REGIONS`.
+Volume, maximal 3D diameter and the bidimensional product use the same mask
+geometry as those regions. An empty mask is present=false with volume 0 and
+extent null; a result stored before this field existed leaves `non_enhancing`
+null, which is not shown as 0. The label states: "T2/FLAIR signal is not
+specific to tumour. It may include treatment effect and gliosis." Label 1
+still conflates necrosis with the former non-enhancing tumour label; this
+measurement does not split them and does not call the signal tumour. A reader
+correction is measured by the same service and stored beside the model
+measurements. RANO 2.0 and RANO-LGG are not implemented here.
 
 ---
 
@@ -890,7 +904,7 @@ Maintain alongside `roadmap.md` §9.
 | 8 | Structured findings block | 2 | S | §7.7 | **done** |
 | 9 | Client-side NIfTI writer | 3 | S–M | — | **done** |
 | 10 | In-viewer brush and eraser | 3 | L | §7.8 | **done** |
-| 11 | Non-enhancing / T2-FLAIR disease | 4 | S | — | not started |
+| 11 | Non-enhancing / T2-FLAIR disease | 4 | S | — | **done** |
 | 12 | RANO 2.0 | 4 | M | §7.9 | not started |
 | 13 | RANO-LGG | 4 | M | §7.9 | not started |
 | 14 | Demographic / clinical context record | 4 | S | §7.10 | not started |

@@ -510,6 +510,36 @@ moves inside the core, per-label NCR Dice falls to 0.936 and ET to 0.840 while
 **TC Dice is exactly 1.0**. The voxels moved within the tumour core. The
 per-label view cannot show that; the nested view can.
 
+### Non-enhancing / T2-FLAIR signal is reported beside those regions
+
+`NON_ENHANCING_LABELS` in `app/core/constants.py` is `(1, 2)`. It is not an
+entry in `COMPOSITE_REGIONS`, and it is not a new segmentation label. Label 1
+is the stored NCR label: BraTS merged necrotic core with the former
+non-enhancing tumour label, and this application does not split them. Label 2
+is peritumoral edema. Label 4, enhancing tumour, is excluded, as is label 3
+and background. The resulting mask is `measurements.non_enhancing` (`NE`).
+
+WT, TC and ET are unchanged: WT = {1,2,4}, TC = {1,4}, ET = {4}. `NE` overlaps
+WT on labels 1 and 2 and overlaps TC on label 1. That overlap is the same
+voxels counted again under a different question. It is not a second tumour
+and not an additional model class.
+
+Volume is `voxel_count × sx × sy × sz`, in mm³ and cm³. The maximal 3D
+diameter and the in-plane major, minor and bidimensional product are the same
+voxel-centre measurements `geometry.py` already computes for WT, TC and ET.
+The affine is applied only to the scanner-space centroid. An empty mask is
+`present: false`, volume 0, extent null. A result stored before the field
+existed validates with `non_enhancing: null`. Null is not written as 0.
+
+The measurement's label is: "T2/FLAIR signal is not specific to tumour. It
+may include treatment effect and gliosis." Model version and checkpoint stay
+on the result provenance, as they do for every other mask measurement.
+`source` is `segmentation_mask`. A reader correction is measured by the same
+function and stored on the correction, beside the model's measurements; the
+model mask, the WHO grade and the tumour type are not recomputed. Exports
+serialise the stored object. They do not measure the mask again. RANO 2.0
+and RANO-LGG are not computed from it.
+
 The two means are both reported and never conflated. `mean_dice` / `mean_hd95`
 keep their existing meaning — the mean over the per-label classes — and
 `mean_composite_dice` / `mean_composite_hd95` are the BraTS-convention mean

@@ -40,6 +40,14 @@
 
 Editing is not offered in the 3D view. A plane whose spacing unit differs from the active plane is not painted. Interpolation is not implemented. Browser Back is not blocked.
 
+## Non-enhancing / T2-FLAIR signal
+
+`backend/tests/test_non_enhancing_measurement.py` checks the composite. It is labels 1 and 2 only. Label 4 and label 3 are excluded. `COMPOSITE_REGIONS` stays WT = {1,2,4}, TC = {1,4}, ET = {4}, and `NE` is not one of those keys. Volume uses voxel spacing, including an anisotropic voxel. The maximal diameter is the voxel-centre distance: a single voxel is 0, two voxels three indices apart at 2 mm spacing are 6 mm, and an L-shaped mask is the diagonal between its end voxels. The bidimensional product is the established major × minor product. A non-identity affine changes the scanner centroid and does not redefine the diameter. An empty mask has volume 0, `present` false and extent null. A stored result without `non_enhancing` validates as null, not as 0. A stored 0 stays 0. The CSV writes one `non_enhancing` row from the stored object and writes no row when the field is null. The tumour-board parser keeps a stored volume, a stored 0 and a missing field distinct, and the packet PDF prints the stored number with the sentence "T2/FLAIR signal is not specific to tumour. It may include treatment effect and gliosis."
+
+`backend/tests/test_report_pdf.py` checks that the report PDF prints the stored non-enhancing volume and diameter and, when the field is absent, prints unavailable rather than a computed volume. `backend/tests/test_correction.py` checks that an erased correction mask stores an empty non-enhancing measurement beside the unchanged model measurements, with the correction description and `grade_and_type_recomputed` false.
+
+`frontend/src/components/results/TumorBurdenPanel.test.tsx` renders the measurement outside the WT/TC/ET rows, with its volume, diameter, product and the same T2/FLAIR sentence. A missing field is "Unavailable", not 0. An empty mask is "Not present". `frontend/src/lib/structuredFindings.test.ts` copies the stored numbers and writes `unavailable` when the object was not stored. The §7.7 disclaimer stays the first line.
+
 ## Structured findings block
 
 `frontend/src/lib/structuredFindings.test.ts` formats the stored composites and derived measures. It checks the §7.7 line is first, each requested field and its unit, a stored zero kept as zero, a null kept as `unavailable`, a missing provenance left as `not recorded`, and that the measurement lines contain no interpretive wording. The voxel-offset centroid is not substituted for a missing scanner-space centroid.

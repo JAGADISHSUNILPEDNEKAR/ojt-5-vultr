@@ -182,5 +182,6 @@ must land before any departmental use.
 | P2 Slice capture substrate | **done** — canvas PNG stored beside the view reference with the provenance verdict stamped on it |
 | P2 Tumor board packet | **done** — `POST /api/v1/cases/{case_id}/tumor-board-packet.pdf`, profile `packet-v1` |
 | Structured findings block | **done** — copyable numbers and units from the stored mask measurements, opening with the §7.7 disclaimer. The quoted centroid is the whole-tumour scanner-space position. The voxel-offset centroid is not a scanner coordinate and is not included |
+| Non-enhancing / T2-FLAIR signal (target.md item 11) | **done** — `measurements.non_enhancing` (`NE`), labels 1 and 2, reported beside WT/TC/ET and not folded into them. T2/FLAIR signal is not specific to tumour; it may include treatment effect and gliosis. RANO 2.0 and RANO-LGG are not started |
 | Client-side NIfTI writer (target.md item 9) | **done** — `frontend/src/lib/niftiWriter.ts` round-trips little-endian NIfTI-1 and NIfTI-2. Header geometry is copied, not rebuilt. Unchanged voxel bytes are preserved. Correction labels stay `{0, 1, 2, 4}`. A file it writes is accepted by `PUT /api/v1/results/{id}/correction`. Item 10 reuses this writer for the working correction |
 | P2 (remaining) | **roles** · read events |
