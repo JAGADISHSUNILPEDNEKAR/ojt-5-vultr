@@ -227,6 +227,36 @@ does not distinguish grade 2 from grade 3, so `grade_group` is `"4"` or
 
 ---
 
+## Demographic and clinical context
+
+One record per subject. Entered by the signed-in user. Not predicted, and not
+read by segmentation, the tumour-type classifier, or the WHO grade ensemble.
+Saving it does not start inference.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/subjects/{subject_id}/clinical-context` | The saved record, or `has_record: false` when none exists |
+| `PUT` | `/api/v1/subjects/{subject_id}/clinical-context` | Create or update. Omitted keys are left as stored. An explicit `null` clears that field |
+| `DELETE` | `/api/v1/subjects/{subject_id}/clinical-context` | Remove the record. Does not delete imaging or a prediction |
+
+Fields, all optional:
+
+| Field | Rule |
+|---|---|
+| `age_years` | Whole years, 0 to 130, or `null`. Not clamped |
+| `sex` | `female`, `male`, `other`, `unknown`, or `null`. `unknown` is an explicit answer. `null` means not recorded |
+| `kps` | Karnofsky Performance Status: 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, or 100, or `null` |
+| `presenting_symptoms` | Text, at most 500 characters, kept as entered. Blank becomes `null` |
+| `baseline_steroid_dose_mg` | Dexamethasone-equivalent daily dose, in milligrams. Zero stays zero. `null` is not zero |
+
+The response always includes the §7.10 disclaimer. Units are fixed:
+`age_unit` is `years`, `steroid_dose_unit` is `mg/day dexamethasone-equivalent`.
+Another account receives 404. Invalid values receive 422 and are not stored.
+The record is not part of `POST /cases/{case_id}/predict`.
+
+The tumor board packet prints the saved values and the same disclaimer. The
+Item 6 report PDF does not: that document has no subject-context section.
+
 ## Error Format
 All application errors follow the `AppError` schema (HTTP 4xx/5xx):
 ```json

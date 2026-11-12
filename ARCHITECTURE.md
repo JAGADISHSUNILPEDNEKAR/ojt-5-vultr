@@ -978,6 +978,21 @@ Secondary payoff worth naming: this is the only route by which the project
 accumulates **real outcome labels** for its own models. Agreement on one subject
 is not evidence of accuracy, and the panel says that too.
 
+## Demographic and clinical context is recorded, and is not a model input
+
+`ClinicalContextRecord` is one row per subject, the same shape as
+`PathologyRecord`. It holds five fields a user types: age in whole years, sex
+(`female`, `male`, `other`, `unknown`, or blank), Karnofsky Performance Status
+on the 0–100 scale in steps of 10, presenting symptoms, and a baseline steroid
+dose in mg/day dexamethasone-equivalent. A blank is null. A steroid dose of
+zero is stored only when the user entered zero.
+
+The grade ensemble and the tumour-type classifier do not read the row.
+Segmentation does not either. Saving it does not start a job and does not
+change a stored grade or tumour type. There is no adjusted grade. The sentence
+in target.md §7.10 is the disclaimer, shared as `CLINICAL_CONTEXT_DISCLAIMER`
+and shown with the record. See [docs/clinical_context.md](docs/clinical_context.md).
+
 ## The activity log is a history, and is not named an audit trail
 
 The roadmap called for an audit trail. What can be delivered without roles is not

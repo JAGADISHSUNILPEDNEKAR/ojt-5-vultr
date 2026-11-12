@@ -78,7 +78,7 @@ spellings of the same event.
 |---|---|
 | Cases | `case.created`, `case.deleted`, `case.timepoint_assigned`, `case.analysis_started` |
 | Subjects | `subject.created`, `subject.updated`, `subject.deleted` |
-| Clinical records | `pathology.recorded`, `pathology.deleted`, `rano.recorded` |
+| Clinical records | `pathology.recorded`, `pathology.deleted`, `clinical_context.recorded`, `clinical_context.deleted`, `rano.recorded` |
 | Treatment | `treatment.added`, `treatment.updated`, `treatment.deleted` |
 | Exports | `export.measurements_csv`, `export.segmentation`, `export.capture`, `export.report_pdf`, `export.tumor_board_packet` |
 

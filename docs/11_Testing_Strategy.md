@@ -65,3 +65,11 @@ Editing is not offered in the 3D view. A plane whose spacing unit differs from t
 `frontend/src/lib/structuredFindings.test.ts` formats the stored composites and derived measures. It checks the §7.7 line is first, each requested field and its unit, a stored zero kept as zero, a null kept as `unavailable`, a missing provenance left as `not recorded`, and that the measurement lines contain no interpretive wording. The voxel-offset centroid is not substituted for a missing scanner-space centroid.
 
 `frontend/src/components/results/TumorBurdenPanel.structuredFindings.test.tsx` reads the clipboard payload. The copied text is the visible block, including unavailable fields and the disclaimer. A rejected clipboard write and a missing clipboard API both surface an error and leave the text unchanged. The existing burden table is still rendered from the same measurements.
+
+## Demographic and clinical context (target.md item 14)
+
+`backend/tests/test_clinical_context.py` stores a complete record, a partial record, and a record whose fields are all null. It keeps an entered steroid dose of zero distinct from a null, rejects age and KPS values outside the stated ranges without clamping or overwriting the saved row, preserves symptom text, and checks owner scope. The activity row names the fields and does not contain the symptom text.
+
+The same file inspects `WhoGradeService.predict`, `ClassificationService.classify`, segmentation `predict`, and `JobQueue._grade_case` / `_classify_case`. A completed mock job with a full context record is spied on those call paths. The arguments are the image paths and ids. The stored result metadata does not gain the context fields. Editing the record afterwards does not call them again and does not change the stored result. Inference still completes when the record is absent and when every field is null.
+
+`frontend/src/components/longitudinal/ClinicalContextPanel.test.tsx` covers the empty, partial, complete, blank, loading, and failure states, a zero dose against a missing dose, and the §7.10 sentence. `ClinicalContextDialog.test.tsx` covers save, unknown sex, validation, and a rejected request. `ClinicalContextBesideResult.test.tsx` and `ResultsPage.test.tsx` place the record beside the grade and tumour type.

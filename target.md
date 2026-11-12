@@ -580,6 +580,19 @@ image-only grade ensemble is a retraining project; **writing it down is not**.
   take no covariates and did not see these values. No reconciliation, no
   "adjusted" anything.
 
+**Shipped.** One `ClinicalContextRecord` per subject, following `PathologyRecord`:
+entered by the user, never predicted. The fields are age in whole years (0–130,
+or null), sex (`female`, `male`, `other`, `unknown`, or null), KPS on the 0–100
+scale in steps of 10 (or null), presenting symptoms (text, at most 500
+characters, or null), and baseline steroid dose in mg/day
+dexamethasone-equivalent (an entered zero stays zero; null stays null). The
+grade ensemble, the tumour-type classifier, and segmentation do not read the
+row. Saving it does not start inference and does not change a stored grade or
+tumour type. The §7.10 sentence is shown with the record on the subject page
+and beside the grade and tumour-type output. The tumor board packet includes
+the saved values and the same sentence. The Item 6 PDF report is unchanged: it
+has no subject-context section. No adjusted grade is computed. §6.3 is unchanged.
+
 ---
 
 #### 15. Reference-sequence viewing — ADC, rCBV, MRS maps
@@ -959,7 +972,7 @@ Maintain alongside `roadmap.md` §9.
 | 11 | Non-enhancing / T2-FLAIR disease | 4 | S | — | **done** |
 | 12 | RANO 2.0 | 4 | M | §7.9 | **done** |
 | 13 | RANO-LGG | 4 | M | §7.9 | **done** |
-| 14 | Demographic / clinical context record | 4 | S | §7.10 | not started |
+| 14 | Demographic / clinical context record | 4 | S | §7.10 | **done** |
 | 15 | Reference-sequence viewing | 4 | M | §7.11 | not started |
 | 16 | Roles + read events → audit trail | 5 | L | §7.12 | not started |
 | 17 | De-identification on ingest | 5 | M | §7.13 | not started |
