@@ -54,6 +54,10 @@ export interface CaseResponse {
   case_id: string;
   status: CaseStatus;
   created_at: string;
+  subject_id?: string | null;
+  subject_label?: string | null;
+  study_date?: string | null;
+  timepoint_label?: string | null;
   modalities_present: string[];
   has_ground_truth: boolean;
   total_bytes: number;
@@ -1290,6 +1294,40 @@ export interface PathologyReconciliationResponse {
   notes: string[];
   compared_case_id: string | null;
   compared_study_date: string | null;
+}
+
+// ─── Demographic and clinical context ───────────────────────────────────────
+
+/** An explicit answer. Null on the record means the field was left blank. */
+export type RecordedSex = "female" | "male" | "other" | "unknown";
+
+export interface ClinicalContextInput {
+  age_years?: number | null;
+  sex?: RecordedSex | null;
+  kps?: number | null;
+  presenting_symptoms?: string | null;
+  baseline_steroid_dose_mg?: number | null;
+}
+
+export interface ClinicalContextResponse {
+  clinical_context_id: string;
+  subject_id: string;
+  age_years: number | null;
+  sex: RecordedSex | null;
+  kps: number | null;
+  presenting_symptoms: string | null;
+  baseline_steroid_dose_mg: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Present whether or not a record has been saved. The disclaimer is §7.10. */
+export interface ClinicalContextView {
+  has_record: boolean;
+  context: ClinicalContextResponse | null;
+  disclaimer: string;
+  age_unit: "years";
+  steroid_dose_unit: "mg/day dexamethasone-equivalent";
 }
 
 // ─── Treatment events ───────────────────────────────────────────────────────

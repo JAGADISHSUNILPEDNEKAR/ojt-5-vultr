@@ -20,6 +20,8 @@ import {
   type ReaderMeasurementInput,
   type ReaderMeasurementListResponse,
   type ReaderMeasurementResponse,
+  type ClinicalContextInput,
+  type ClinicalContextView,
   type PathologyInput,
   type PathologyReconciliationResponse,
   type PathologyResponse,
@@ -619,6 +621,37 @@ export function savePathology(
 export async function deletePathology(subjectId: string): Promise<void> {
   const response = await apiFetch(
     `/api/v1/subjects/${encodeURIComponent(subjectId)}/pathology`,
+    { method: "DELETE" },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+}
+
+export function fetchClinicalContext(subjectId: string): Promise<ClinicalContextView> {
+  return getJson<ClinicalContextView>(
+    `/api/v1/subjects/${encodeURIComponent(subjectId)}/clinical-context`,
+  );
+}
+
+/** Record demographic and clinical context. Does not start inference. */
+export function saveClinicalContext(
+  subjectId: string,
+  input: ClinicalContextInput,
+): Promise<ClinicalContextView> {
+  return sendJson<ClinicalContextView>(
+    `/api/v1/subjects/${encodeURIComponent(subjectId)}/clinical-context`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function deleteClinicalContext(subjectId: string): Promise<void> {
+  const response = await apiFetch(
+    `/api/v1/subjects/${encodeURIComponent(subjectId)}/clinical-context`,
     { method: "DELETE" },
   );
   if (!response.ok) {
