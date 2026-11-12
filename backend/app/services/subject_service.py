@@ -26,6 +26,7 @@ from app.core.constants import ErrorCode, JobStatus
 from app.core.errors import AppError
 from app.db.models import (
     CaseRecord,
+    ClinicalContextRecord,
     JobRecord,
     PathologyRecord,
     Rano2AssessmentRecord,
@@ -36,6 +37,9 @@ from app.db.models import (
     TreatmentEventRecord,
 )
 from app.schemas.subjects import (
+    ClinicalContextInput,
+    ClinicalContextResponse,
+    ClinicalContextView,
     PathologyInput,
     PathologyReconciliationResponse,
     PathologyResponse,
@@ -58,9 +62,29 @@ from app.schemas.subjects import (
     TreatmentEventResponse,
 )
 from app.services import pathology, rano, rano_lgg, resection
+from app.services.clinical_context import (
+    AGE_UNIT,
+    CLINICAL_CONTEXT_DISCLAIMER,
+    STEROID_DOSE_UNIT,
+)
 from app.services.activity import ActivityService, changed_field_names
 
 logger = logging.getLogger(__name__)
+
+
+def _context_changed_fields(before: dict | None, after: dict) -> list[str]:
+    """Field names that this write changed. Never the values.
+
+    A first write reports only the fields that were actually given a value.
+    Explicit "unknown" sex and an entered steroid dose of zero both count:
+    they are answers, not schema defaults. `changed_field_names` treats the
+    string "unknown" as a default because pathology uses it that way, so this
+    record does not share that helper.
+    """
+    if before is None:
+        return sorted(name for name, value in after.items() if value is not None)
+    return sorted(name for name, value in after.items() if before.get(name) != value)
+
 
 REGISTRATION_NOTE = (
     "Volumes are compared; the images are not co-registered. Nothing in this "
@@ -941,6 +965,89 @@ class SubjectService:
         logger.info("pathology_deleted", extra={"subject_id": subject_id})
         self.activity.record(
             "pathology.deleted", entity_type="subject", entity_id=subject_id
+        )
+
+    # ── Demographic and clinical context ─────────────────────────────────────
+
+    def clinical_context_view(self, subject_id: str) -> ClinicalContextView:
+        """The saved context, or an explicit empty view when none exists.
+
+        Reading this does not run a model. A subject with no row is not given
+        default age, sex, KPS, symptoms, or a steroid dose of zero.
+        """
+        subject = self.get_subject(subject_id)
+        return self.to_clinical_context_view(subject.clinical_context)
+
+    def to_clinical_context_view(
+        self, record: ClinicalContextRecord | None
+    ) -> ClinicalContextView:
+        return ClinicalContextView(
+            has_record=record is not None,
+            context=self.clinical_context_response(record) if record else None,
+            disclaimer=CLINICAL_CONTEXT_DISCLAIMER,
+            age_unit=AGE_UNIT,
+            steroid_dose_unit=STEROID_DOSE_UNIT,
+        )
+
+    def upsert_clinical_context(
+        self, subject_id: str, payload: ClinicalContextInput
+    ) -> ClinicalContextRecord:
+        """Store or update the subject's context. Does not run inference.
+
+        One row per subject. Keys absent from the payload are left as stored,
+        so a caller can correct one field without erasing the others. An
+        explicit null clears that field. Pathology, segmentation, and response
+        assessments are not written.
+        """
+        subject = self.get_subject(subject_id)
+        record = subject.clinical_context
+        is_new = record is None
+        if record is None:
+            record = ClinicalContextRecord(
+                subject_id=subject.subject_id, user_id=self.owner_id
+            )
+            self.session.add(record)
+
+        incoming = payload.model_dump(exclude_unset=True)
+        before = None if is_new else {name: getattr(record, name) for name in incoming}
+        for name, value in incoming.items():
+            setattr(record, name, value)
+        self.session.flush()
+        self.session.refresh(record)
+        # Subject id only. The values, and the symptom text in particular, stay
+        # in this table rather than being copied into the log.
+        logger.info("clinical_context_recorded", extra={"subject_id": subject_id})
+        self.activity.record(
+            "clinical_context.recorded",
+            entity_type="subject",
+            entity_id=subject_id,
+            changed_fields=_context_changed_fields(before, incoming),
+        )
+        return record
+
+    def clinical_context_response(self, record: ClinicalContextRecord) -> ClinicalContextResponse:
+        return ClinicalContextResponse(
+            clinical_context_id=record.clinical_context_id,
+            subject_id=record.subject_id,
+            age_years=record.age_years,
+            sex=record.sex,
+            kps=record.kps,
+            presenting_symptoms=record.presenting_symptoms,
+            baseline_steroid_dose_mg=record.baseline_steroid_dose_mg,
+            created_at=record.created_at,
+            updated_at=record.updated_at,
+        )
+
+    def delete_clinical_context(self, subject_id: str) -> None:
+        """Remove the context record. Never touches imaging or a prediction."""
+        subject = self.get_subject(subject_id)
+        if subject.clinical_context is None:
+            return
+        self.session.delete(subject.clinical_context)
+        self.session.flush()
+        logger.info("clinical_context_deleted", extra={"subject_id": subject_id})
+        self.activity.record(
+            "clinical_context.deleted", entity_type="subject", entity_id=subject_id
         )
 
     def pathology_reconciliation(self, subject_id: str) -> PathologyReconciliationResponse:

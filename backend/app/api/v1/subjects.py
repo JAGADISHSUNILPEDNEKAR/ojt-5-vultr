@@ -3,6 +3,8 @@ from fastapi import APIRouter, Depends, Response
 from app.api.deps import get_subject_service
 from app.auth.dependencies import get_current_user
 from app.schemas.subjects import (
+    ClinicalContextInput,
+    ClinicalContextView,
     PathologyInput,
     PathologyReconciliationResponse,
     PathologyResponse,
@@ -204,6 +206,46 @@ def delete_pathology(
 ) -> Response:
     """Remove the recorded pathology. Never touches imaging or a prediction."""
     service.delete_pathology(subject_id)
+    return Response(status_code=204)
+
+
+@router.get("/{subject_id}/clinical-context", response_model=ClinicalContextView)
+def get_clinical_context(
+    subject_id: str,
+    service: SubjectService = Depends(get_subject_service),
+) -> ClinicalContextView:
+    """The demographic and clinical context a user recorded for this subject.
+
+    Entered, never predicted. The grade and tumour-type models do not read it.
+    When no record has been saved, the response says so and leaves every field
+    null. It does not invent an age, a sex, a KPS, symptoms, or a steroid dose.
+    """
+    return service.clinical_context_view(subject_id)
+
+
+@router.put("/{subject_id}/clinical-context", response_model=ClinicalContextView)
+def save_clinical_context(
+    subject_id: str,
+    payload: ClinicalContextInput,
+    service: SubjectService = Depends(get_subject_service),
+) -> ClinicalContextView:
+    """Record or update demographic and clinical context.
+
+    Does not start inference and does not modify a segmentation, a grade, or a
+    tumour type. Keys omitted from the body are left as stored. An explicit
+    null clears that field. A missing steroid dose is stored as null, not zero.
+    """
+    record = service.upsert_clinical_context(subject_id, payload)
+    return service.to_clinical_context_view(record)
+
+
+@router.delete("/{subject_id}/clinical-context", status_code=204)
+def delete_clinical_context(
+    subject_id: str,
+    service: SubjectService = Depends(get_subject_service),
+) -> Response:
+    """Remove the context record. Never touches imaging or a prediction."""
+    service.delete_clinical_context(subject_id)
     return Response(status_code=204)
 
 

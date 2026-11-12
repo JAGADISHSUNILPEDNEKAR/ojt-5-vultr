@@ -82,6 +82,7 @@ def tumor_board_pdf(packet: TumorBoardPacket) -> bytes:
     _write_rano(document, packet)
     _write_treatment(document, packet)
     _write_pathology(document, packet)
+    _write_clinical_context(document, packet)
     _write_resection(document, packet)
     _write_provenance(document, packet, verdict)
     return bytes(document.output())
@@ -418,6 +419,20 @@ def _write_pathology(pdf: FlowDocument, packet: TumorBoardPacket) -> None:
         "A marker recorded as unknown or not_tested is not a negative result.",
         size=9,
     )
+
+
+def _write_clinical_context(pdf: FlowDocument, packet: TumorBoardPacket) -> None:
+    pdf.heading("Demographic and clinical context")
+    # §7.10, on its own, so a wrap in the note cannot replace the sentence.
+    pdf.paragraph(packet.clinical_context.disclaimer, size=9)
+    pdf.paragraph(packet.clinical_context.note, size=9)
+    if not packet.clinical_context.present:
+        return
+    pdf.field("Entered by", packet.clinical_context.entered_by)
+    pdf.field("Entered on", format_date(packet.clinical_context.entered_on))
+    # Paragraphs, not fixed-width fields: the steroid unit has to survive intact.
+    for label, value in packet.clinical_context.lines:
+        pdf.paragraph(f"{label}: {value}", size=9)
 
 
 def _write_resection(pdf: FlowDocument, packet: TumorBoardPacket) -> None:

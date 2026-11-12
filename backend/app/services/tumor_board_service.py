@@ -23,6 +23,7 @@ from app.core.constants import ErrorCode
 from app.core.errors import AppError
 from app.db.models import (
     CaseRecord,
+    ClinicalContextRecord,
     PathologyRecord,
     Rano2AssessmentRecord,
     RanoAssessmentRecord,
@@ -38,6 +39,12 @@ from app.schemas.tumor_board import (
     TumorBoardPreview,
 )
 from app.services import rano, rano_lgg
+from app.services.clinical_context import (
+    CLINICAL_CONTEXT_DISCLAIMER,
+    display_optional_number,
+    display_sex,
+    display_symptoms,
+)
 from app.services.deidentify import (
     PROFILE_ID,
     PROFILE_LABEL,
@@ -149,6 +156,29 @@ class PathologyView:
 
 
 @dataclass
+class ClinicalContextSection:
+    """User-entered context copied into the packet. Not a model output."""
+
+    present: bool
+    lines: list[tuple[str, str]]
+    entered_by: str
+    entered_on: date | None
+    note: str
+    disclaimer: str
+
+
+def empty_clinical_context_section() -> ClinicalContextSection:
+    return ClinicalContextSection(
+        present=False,
+        lines=[],
+        entered_by="not recorded",
+        entered_on=None,
+        note="No demographic or clinical context has been entered.",
+        disclaimer=CLINICAL_CONTEXT_DISCLAIMER,
+    )
+
+
+@dataclass
 class ResectionRegionView:
     key: str
     pre_op_cm3: float
@@ -232,6 +262,9 @@ class TumorBoardPacket:
     registration_note: str = REGISTRATION_NOTE
     calculator_note: str = CALCULATOR_NOTE
     resection_note: str = RESECTION_NOTE
+    clinical_context: ClinicalContextSection = field(
+        default_factory=empty_clinical_context_section
+    )
 
 
 def parse_stored_measurements(raw: str | None) -> StoredMeasurements | None:
@@ -364,6 +397,7 @@ class TumorBoardService:
         rano_rows, missing_rano = self._rano(case, allowed, omissions)
         treatments = self._treatments(case, omissions)
         pathology = self._pathology(case, omissions)
+        clinical_context = self._clinical_context(case, omissions)
         resection_items, resection_recorded = self._resection(case, omissions)
         provenance = self._provenance(volume_rows, captures)
 
@@ -389,6 +423,7 @@ class TumorBoardService:
             rano_missing_case_ids=missing_rano,
             treatments=treatments,
             pathology=pathology,
+            clinical_context=clinical_context,
             resection_items=resection_items,
             resection_recorded=resection_recorded,
             provenance=provenance,
@@ -804,6 +839,41 @@ class TumorBoardService:
             ),
         )
 
+    def _clinical_context(self, case: CaseRecord, omissions: list[str]) -> ClinicalContextSection:
+        """Copy the saved context. Does not score it and does not run a model."""
+        if case.subject_id is None:
+            return ClinicalContextSection(
+                present=False,
+                lines=[],
+                entered_by="not recorded",
+                entered_on=None,
+                note=(
+                    "No demographic or clinical context is available. This case is "
+                    "not linked to a subject, and that record is kept on the subject."
+                ),
+                disclaimer=CLINICAL_CONTEXT_DISCLAIMER,
+            )
+        subject = self.subjects.get_subject(case.subject_id)
+        record = subject.clinical_context
+        if record is None:
+            return empty_clinical_context_section()
+        symptoms = scrub_free_text(
+            record.presenting_symptoms, field_name="presenting symptoms"
+        )
+        omissions.extend(symptoms.omissions)
+        return ClinicalContextSection(
+            present=True,
+            lines=_clinical_context_lines(record, symptoms.text),
+            entered_by=reader_token(record.user_id),
+            entered_on=record.updated_at.date() if record.updated_at is not None else None,
+            note=(
+                "These values were entered by a user and are shown as entered. "
+                "A blank field was not recorded, and it was not filled in. "
+                "No model output was changed while this packet was assembled."
+            ),
+            disclaimer=CLINICAL_CONTEXT_DISCLAIMER,
+        )
+
     def _resection(
         self, case: CaseRecord, omissions: list[str]
     ) -> tuple[list[ResectionItem], bool]:
@@ -1042,6 +1112,23 @@ def _rano_row(
     )
 
 
+def _clinical_context_lines(
+    record: ClinicalContextRecord, symptoms: str | None
+) -> list[tuple[str, str]]:
+    """Five entered fields. Null stays 'not recorded'; zero stays zero."""
+    return [
+        ("Source", "Entered by a user. Not a model finding."),
+        ("Age (years)", display_optional_number(record.age_years)),
+        ("Sex", display_sex(record.sex)),
+        ("KPS (0-100, steps of 10)", display_optional_number(record.kps)),
+        ("Presenting symptoms", display_symptoms(symptoms)),
+        (
+            "Baseline steroid dose (mg/day, dexamethasone-equivalent)",
+            display_optional_number(record.baseline_steroid_dose_mg),
+        ),
+    ]
+
+
 def _pathology_lines(record: PathologyRecord, diagnosis: str | None) -> list[tuple[str, str]]:
     def marker(value: str) -> str:
         return value
@@ -1159,6 +1246,18 @@ def _sections(packet: TumorBoardPacket) -> list[SectionPreview]:
         pathology_status = "unavailable"
         pathology_detail = packet.pathology.note
 
+    if packet.clinical_context.present:
+        context_status = "included"
+        context_detail = (
+            "A demographic and clinical context record has been entered. "
+            + packet.clinical_context.disclaimer
+        )
+    else:
+        context_status = "unavailable"
+        context_detail = (
+            packet.clinical_context.note + " " + packet.clinical_context.disclaimer
+        )
+
     if packet.resection_recorded and packet.resection_items:
         resection_status = "included"
         resection_detail = (
@@ -1200,6 +1299,12 @@ def _sections(packet: TumorBoardPacket) -> list[SectionPreview]:
             title="Pathology and molecular information",
             status=pathology_status,  # type: ignore[arg-type]
             detail=pathology_detail,
+        ),
+        SectionPreview(
+            id="clinical_context",
+            title="Demographic and clinical context",
+            status=context_status,  # type: ignore[arg-type]
+            detail=context_detail,
         ),
         SectionPreview(
             id="resection",
