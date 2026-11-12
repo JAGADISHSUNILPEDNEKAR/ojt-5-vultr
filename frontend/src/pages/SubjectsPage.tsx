@@ -13,9 +13,11 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import {
   createSubject,
+  deleteClinicalContext,
   deleteSubject,
   deletePathology,
   deleteTreatmentEvent,
+  fetchClinicalContext,
   fetchPathology,
   fetchResection,
   fetchSubjectRano,
@@ -25,6 +27,7 @@ import {
 } from "../lib/api";
 import {
   ApiError,
+  type ClinicalContextView,
   type SubjectRanoResponse,
   type SubjectResponse,
   type SubjectTimelineResponse,
@@ -40,6 +43,8 @@ import { TreatmentTimeline } from "../components/longitudinal/TreatmentTimeline"
 import { TreatmentEventDialog } from "../components/longitudinal/TreatmentEventDialog";
 import { PathologyPanel } from "../components/longitudinal/PathologyPanel";
 import { PathologyDialog } from "../components/longitudinal/PathologyDialog";
+import { ClinicalContextPanel } from "../components/longitudinal/ClinicalContextPanel";
+import { ClinicalContextDialog } from "../components/longitudinal/ClinicalContextDialog";
 import { ResectionPanel } from "../components/longitudinal/ResectionPanel";
 
 export function SubjectsPage() {
@@ -225,7 +230,12 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
   const [treatment, setTreatment] = useState<TreatmentEventListResponse | null>(null);
   const [pathology, setPathology] = useState<PathologyReconciliationResponse | null>(null);
   const [resection, setResection] = useState<SubjectResectionResponse | null>(null);
+  const [clinicalContext, setClinicalContext] = useState<ClinicalContextView | null>(null);
+  const [clinicalContextLoading, setClinicalContextLoading] = useState(true);
+  const [clinicalContextError, setClinicalContextError] = useState<string | null>(null);
+  const [clinicalContextSaved, setClinicalContextSaved] = useState(false);
   const [pathologyDialogOpen, setPathologyDialogOpen] = useState(false);
+  const [contextDialogOpen, setContextDialogOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -260,9 +270,27 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
     }
   }, [subjectId]);
 
+  const loadContext = useCallback(async () => {
+    setClinicalContextLoading(true);
+    try {
+      const body = await fetchClinicalContext(subjectId);
+      setClinicalContext(body);
+      setClinicalContextError(null);
+    } catch (err) {
+      setClinicalContextError(
+        err instanceof ApiError
+          ? err.message
+          : "Could not load the demographic and clinical context.",
+      );
+    } finally {
+      setClinicalContextLoading(false);
+    }
+  }, [subjectId]);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadContext();
+  }, [load, loadContext]);
 
   async function handleDeleteEvent(event: TreatmentEventResponse) {
     try {
@@ -409,6 +437,33 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
 
       {resection && resection.surgery_count > 0 && <ResectionPanel resection={resection} />}
 
+      <ClinicalContextPanel
+        view={clinicalContext}
+        loading={clinicalContextLoading}
+        error={clinicalContextError}
+        savedNotice={clinicalContextSaved}
+        onEdit={() => {
+          setClinicalContextSaved(false);
+          setContextDialogOpen(true);
+        }}
+        onDelete={() => {
+          void (async () => {
+            try {
+              await deleteClinicalContext(subjectId);
+              setClinicalContextSaved(false);
+              await loadContext();
+            } catch (err) {
+              setClinicalContextError(
+                err instanceof ApiError
+                  ? err.message
+                  : "Could not remove the demographic and clinical context.",
+              );
+            }
+          })();
+        }}
+        onRetry={() => void loadContext()}
+      />
+
       {pathology && (
         <PathologyPanel
           pathology={pathology}
@@ -450,6 +505,19 @@ function SubjectDetail({ subjectId }: { subjectId: string }) {
           onSaved={() => {
             setEditing(null);
             void load();
+          }}
+        />
+      )}
+
+      {contextDialogOpen && (
+        <ClinicalContextDialog
+          subjectId={subjectId}
+          existing={clinicalContext?.context ?? null}
+          onCancel={() => setContextDialogOpen(false)}
+          onSaved={() => {
+            setContextDialogOpen(false);
+            setClinicalContextSaved(true);
+            void loadContext();
           }}
         />
       )}

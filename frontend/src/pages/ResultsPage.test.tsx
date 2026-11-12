@@ -17,6 +17,10 @@ vi.mock("../lib/api", () => ({
   predictCase: vi.fn(),
   downloadMeasurementsCsv: vi.fn(),
   downloadSegmentation: vi.fn(),
+  fetchCase: vi.fn(async () => ({ subject_id: null, case_id: "case-123" })),
+  fetchClinicalContext: vi.fn(),
+  saveClinicalContext: vi.fn(),
+  deleteClinicalContext: vi.fn(),
 }));
 
 import { ResultsPage } from "./ResultsPage";
@@ -32,6 +36,8 @@ import { belowReference, withinReference } from "../test/similarityFixtures";
 import {
   downloadMeasurementsCsv,
   downloadSegmentation,
+  fetchCase,
+  fetchClinicalContext,
   fetchJob,
   fetchResult,
 } from "../lib/api";
@@ -241,6 +247,7 @@ function renderResults() {
 describe("ResultsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(fetchCase).mockResolvedValue({ subject_id: null, case_id: CASE_ID } as never);
   });
 
   it("offers the measurements CSV and the segmentation NIfTI as downloads", async () => {
@@ -586,6 +593,7 @@ describe("ResultsPage", () => {
 describe("ResultsPage — WHO CNS grade", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(fetchCase).mockResolvedValue({ subject_id: null, case_id: CASE_ID } as never);
   });
 
   it("renders the grade alongside the tumour type", async () => {
@@ -712,5 +720,47 @@ describe("ResultsPage — WHO CNS grade", () => {
       expect(panel.textContent).not.toContain(forbidden);
     }
     expect(within(panel).getAllByText("Not implemented")).toHaveLength(2);
+  });
+
+  it("shows the saved clinical context beside the grade and tumour type", async () => {
+    vi.mocked(fetchJob).mockResolvedValue(job());
+    vi.mocked(fetchResult).mockResolvedValue({
+      ...result(),
+      classification: completedClassification(),
+      who_grade: grade4(),
+    });
+    vi.mocked(fetchCase).mockResolvedValue({ subject_id: "subject-1", case_id: CASE_ID } as never);
+    vi.mocked(fetchClinicalContext).mockResolvedValue({
+      has_record: true,
+      disclaimer:
+        "Entered by a user and displayed for reference. The grade and tumour-type models are image-only: they take no demographic or clinical covariates and did not see any of these values. Nothing on this result is adjusted for them.",
+      age_unit: "years",
+      steroid_dose_unit: "mg/day dexamethasone-equivalent",
+      context: {
+        clinical_context_id: "ctx-1",
+        subject_id: "subject-1",
+        age_years: 64,
+        sex: "female",
+        kps: 80,
+        presenting_symptoms: "morning headache",
+        baseline_steroid_dose_mg: 0,
+        created_at: "2026-03-01T00:00:00Z",
+        updated_at: "2026-03-02T00:00:00Z",
+      },
+    });
+    renderResults();
+
+    const grade = await screen.findByTestId("who-grade-panel");
+    const context = await screen.findByTestId("clinical-context-beside-result");
+    expect(grade.compareDocumentPosition(context) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("classification-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("clinical-context-disclaimer").textContent).toBe(
+      "Entered by a user and displayed for reference. The grade and tumour-type models are image-only: they take no demographic or clinical covariates and did not see any of these values. Nothing on this result is adjusted for them.",
+    );
+    expect(screen.getByTestId("clinical-context-age")).toHaveTextContent("64");
+    expect(screen.getByTestId("clinical-context-steroid")).toHaveTextContent("0");
+    expect(screen.getByTestId("clinical-context-steroid")).not.toHaveTextContent("Not recorded");
+    expect(screen.getByTestId("clinical-context-source")).toHaveTextContent(/not a model finding/i);
+    expect(context.textContent).not.toMatch(/adjusted grade|age-adjusted|clinical risk/i);
   });
 });

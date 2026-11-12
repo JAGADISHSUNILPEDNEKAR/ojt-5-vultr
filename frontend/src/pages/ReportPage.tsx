@@ -14,6 +14,7 @@ import {
   SlotPlausibilityPanel,
 } from "../components/results/InputSimilarityPanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
+import { ClinicalContextBesideResult } from "../components/results/ClinicalContextBesideResult";
 
 type PdfStatus = "idle" | "generating" | "ready" | "error";
 
@@ -446,6 +447,14 @@ export function ReportPage() {
           >
             <WhoGradePanel whoGrade={report.who_grade} variant="report" />
           </ErrorBoundary>
+          {caseId && (
+            <ErrorBoundary
+              fallbackTitle="Demographic and clinical context could not be displayed."
+              fallbackMessage="The grade and tumour type above are unchanged. This record is not an input to either model."
+            >
+              <ClinicalContextBesideResult caseId={caseId} />
+            </ErrorBoundary>
+          )}
         </section>
 
         <section aria-labelledby="model-info-heading" className="mb-10 space-y-4">

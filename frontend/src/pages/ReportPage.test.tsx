@@ -8,6 +8,10 @@ vi.mock("../lib/api", () => ({
   fetchSliceCaptures: vi.fn(),
   fetchSliceCaptureImage: vi.fn(),
   requestReportPdf: vi.fn(),
+  fetchCase: vi.fn(async () => ({ subject_id: null, case_id: "case-123" })),
+  fetchClinicalContext: vi.fn(),
+  saveClinicalContext: vi.fn(),
+  deleteClinicalContext: vi.fn(),
 }));
 
 import { ReportPage } from "./ReportPage";

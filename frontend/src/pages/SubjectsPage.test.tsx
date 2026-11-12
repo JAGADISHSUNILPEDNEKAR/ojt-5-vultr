@@ -28,6 +28,16 @@ vi.mock("../lib/api", () => ({
   savePathology: vi.fn(),
   deletePathology: vi.fn(),
   fetchResection: vi.fn(),
+  fetchClinicalContext: vi.fn(async () => ({
+    has_record: false,
+    context: null,
+    disclaimer:
+      "Entered by a user and displayed for reference. The grade and tumour-type models are image-only: they take no demographic or clinical covariates and did not see any of these values. Nothing on this result is adjusted for them.",
+    age_unit: "years",
+    steroid_dose_unit: "mg/day dexamethasone-equivalent",
+  })),
+  saveClinicalContext: vi.fn(),
+  deleteClinicalContext: vi.fn(),
 }));
 
 import { SubjectsPage } from "./SubjectsPage";

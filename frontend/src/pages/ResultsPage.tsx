@@ -34,6 +34,7 @@ import {
 } from "../components/results/InputSimilarityPanel";
 import { CorrectionPanel } from "../components/results/CorrectionPanel";
 import { ErrorBoundary } from "../components/common/ErrorBoundary";
+import { ClinicalContextBesideResult } from "../components/results/ClinicalContextBesideResult";
 
 /** Milliseconds between job-status polls while a job is QUEUED or RUNNING. */
 const POLL_INTERVAL_MS = 1000;
@@ -374,6 +375,15 @@ export function ResultsPage() {
               fallbackMessage="An unexpected error occurred while rendering the WHO grade panel. Tumour classification, volume measurements and the viewer are unaffected."
             >
               <WhoGradePanel whoGrade={result.who_grade} />
+            </ErrorBoundary>
+          )}
+
+          {result && caseId && (
+            <ErrorBoundary
+              fallbackTitle="Demographic and clinical context could not be displayed."
+              fallbackMessage="The grade and tumour type above are unchanged. This record is not an input to either model."
+            >
+              <ClinicalContextBesideResult caseId={caseId} />
             </ErrorBoundary>
           )}
 
