@@ -3,7 +3,9 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+import math
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.services.rano import (
     CLINICAL_SETTING_NEWLY_DIAGNOSED_RADIOTHERAPY,
@@ -457,6 +459,120 @@ class PathologyReconciliationResponse(BaseModel):
     # The study whose grade was compared, so a reader knows which one it was.
     compared_case_id: str | None = None
     compared_study_date: date | None = None
+
+
+# ─── Demographic and clinical context ────────────────────────────────────────
+
+# Entered, never predicted. Null means not recorded. Unknown sex is an explicit
+# answer and is not the same as leaving the field blank.
+RecordedSex = Literal["female", "male", "other", "unknown"]
+
+
+class ClinicalContextInput(BaseModel):
+    """A subject's demographic and clinical context.
+
+    Every field is optional. A missing key on an update leaves the stored value
+    alone. An explicit null clears that field. A steroid dose that was not
+    recorded is null, never zero. Invalid numbers are rejected, not clamped.
+
+    `baseline_steroid_dose_mg` is a dexamethasone-equivalent daily dose, in
+    milligrams. Age is whole years. KPS is the Karnofsky scale, 0 to 100 in
+    steps of 10. Presenting symptoms are kept as entered, up to 500 characters.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    age_years: int | None = None
+    sex: RecordedSex | None = None
+    kps: int | None = None
+    presenting_symptoms: str | None = Field(default=None, max_length=500)
+    baseline_steroid_dose_mg: float | None = None
+
+    @field_validator("age_years", "kps", mode="before")
+    @classmethod
+    def _whole_number_or_null(cls, value: object) -> object:
+        if value is None:
+            return None
+        # `bool` is an int subclass, and a float must not be truncated into range.
+        if type(value) is not int:
+            raise ValueError("must be a whole number, or null when not recorded")
+        return value
+
+    @field_validator("age_years")
+    @classmethod
+    def _age_range(cls, value: int | None) -> int | None:
+        if value is None:
+            return None
+        if value < 0 or value > 130:
+            raise ValueError("must be from 0 to 130 years, or null when not recorded")
+        return value
+
+    @field_validator("kps")
+    @classmethod
+    def _kps_scale(cls, value: int | None) -> int | None:
+        if value is None:
+            return None
+        if value not in range(0, 101, 10):
+            raise ValueError(
+                "must be a Karnofsky Performance Status from 0 to 100 in steps of 10, "
+                "or null when not recorded"
+            )
+        return value
+
+    @field_validator("presenting_symptoms")
+    @classmethod
+    def _symptoms(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if "\x00" in value:
+            raise ValueError("must not contain a null character")
+        # A blank line is not recorded. Any other character, including internal
+        # spaces, is kept exactly as entered.
+        if value.strip() == "":
+            return None
+        return value
+
+    @field_validator("baseline_steroid_dose_mg", mode="before")
+    @classmethod
+    def _steroid_dose(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(
+                "must be a number of milligrams per day, or null when not recorded"
+            )
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("must be a finite number of milligrams per day")
+        if value < 0:
+            raise ValueError(
+                "must be zero or greater. A dose that was not recorded is null, "
+                "not zero and not a negative number"
+            )
+        return float(value)
+
+
+class ClinicalContextResponse(ClinicalContextInput):
+    """The stored record. Units are fixed; they are not a sixth entered field."""
+
+    clinical_context_id: str
+    subject_id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ClinicalContextView(BaseModel):
+    """The record, or an explicit statement that none has been saved.
+
+    `disclaimer` is target.md §7.10. It is present whether or not a record exists.
+    """
+
+    has_record: bool
+    context: ClinicalContextResponse | None = None
+    disclaimer: str
+    age_unit: Literal["years"] = "years"
+    steroid_dose_unit: Literal["mg/day dexamethasone-equivalent"] = (
+        "mg/day dexamethasone-equivalent"
+    )
 
 
 # ─── Extent of resection ─────────────────────────────────────────────────────

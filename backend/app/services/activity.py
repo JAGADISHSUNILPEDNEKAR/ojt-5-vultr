@@ -49,6 +49,8 @@ ACTIONS: frozenset[str] = frozenset(
         "subject.deleted",
         "pathology.recorded",
         "pathology.deleted",
+        "clinical_context.recorded",
+        "clinical_context.deleted",
         "rano.recorded",
         "treatment.added",
         "treatment.updated",

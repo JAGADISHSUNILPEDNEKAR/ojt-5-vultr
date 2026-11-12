@@ -46,6 +46,11 @@ class SubjectRecord(Base):
     pathology: Mapped[PathologyRecord | None] = relationship(
         back_populates="subject", uselist=False, cascade="all, delete-orphan"
     )
+    # One demographic and clinical context record. Entered, never predicted,
+    # and not a model input. See ClinicalContextRecord.
+    clinical_context: Mapped[ClinicalContextRecord | None] = relationship(
+        back_populates="subject", uselist=False, cascade="all, delete-orphan"
+    )
 
 
 class CaseRecord(Base):
@@ -369,6 +374,52 @@ class PathologyRecord(Base):
     )
 
     subject: Mapped[SubjectRecord] = relationship(back_populates="pathology")
+
+
+class ClinicalContextRecord(Base):
+    """Age, sex, KPS, presenting symptoms, and baseline steroid dose.
+
+    One per subject, following `PathologyRecord`: these describe the person and
+    the presentation, not one study, and a second row over time is not what
+    this table is. Every field is **entered by a user**. No model predicts
+    them, and no model reads them.
+
+    A null is "not recorded". It is not a guess, and a null steroid dose is
+    not zero. Zero is stored only when a user entered zero.
+
+    Nothing in this row is a covariate. The grade ensemble and the tumour-type
+    classifier stay image-only; saving this row does not start inference and
+    does not change a stored prediction. There is no adjusted grade.
+    """
+
+    __tablename__ = "clinical_context_records"
+
+    clinical_context_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    subject_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("subjects.subject_id"), nullable=False, unique=True, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    # Whole years, as entered. Null when the user left it blank.
+    age_years: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # "female" | "male" | "other" | "unknown", or null when left blank.
+    # "unknown" is an explicit answer. Null is not recorded. Neither is a guess.
+    sex: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Karnofsky Performance Status: 0, 10, …, 100. Null when not recorded.
+    kps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Free text, capped at the API. Preserved as entered. Null when blank.
+    presenting_symptoms: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Dexamethasone-equivalent daily dose, in milligrams. Null is not zero.
+    baseline_steroid_dose_mg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    subject: Mapped[SubjectRecord] = relationship(back_populates="clinical_context")
 
 
 class TreatmentEventRecord(Base):
