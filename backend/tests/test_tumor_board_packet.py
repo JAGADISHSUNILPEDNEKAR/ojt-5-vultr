@@ -230,6 +230,7 @@ def test_packet_pdf_uses_stored_records_and_strips_identifiers(
         "rano",
         "treatment",
         "pathology",
+        "clinical_context",
         "resection",
         "provenance",
     ]
