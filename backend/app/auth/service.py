@@ -17,7 +17,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.models import AuthSession, PasswordResetToken, User
+from app.auth.roles import DEFAULT_ROLE, is_assignable_role
 from app.auth.schemas import UserPublic
+from app.core.constants import ErrorCode
 from app.auth.security import (
     as_utc,
     burn_password_check,
@@ -57,6 +59,7 @@ def to_public(user: User) -> UserPublic:
         id=user.id,
         full_name=user.full_name,
         email=user.email,
+        role=user.role,
         created_at=user.created_at,
         last_login_at=user.last_login_at,
     )
@@ -80,6 +83,7 @@ class AuthService:
             full_name=full_name,
             email=email,
             password_hash=hash_password(password),
+            role=DEFAULT_ROLE.value,
             is_active=True,
             created_at=now,
             updated_at=now,
@@ -112,9 +116,25 @@ class AuthService:
         return user
 
     def update_profile(self, user: User, *, full_name: str) -> User:
+        """Name only. Role is not a profile field."""
         user.full_name = full_name
         user.updated_at = utcnow()
         self.db.flush()
+        return user
+
+    def assign_role(self, user: User, role: str) -> User:
+        """Operator path. Not mounted on any HTTP route.
+
+        Self-service registration and profile updates cannot call this. There
+        is no administrative account in this application, so exposing it as an
+        API would be a public role-management mechanism this item does not add.
+        """
+        if not is_assignable_role(role):
+            raise AppError(ErrorCode.INVALID_ROLE, "Unknown role.", 422)
+        user.role = role
+        user.updated_at = utcnow()
+        self.db.flush()
+        logger.info("role_assigned", extra={"user_id": user.id, "status": role})
         return user
 
     def change_password(

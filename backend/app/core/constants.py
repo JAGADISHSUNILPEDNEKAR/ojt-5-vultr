@@ -238,6 +238,12 @@ class ErrorCode(StrEnum):
     INVALID_REFERENCE_TYPE = "INVALID_REFERENCE_TYPE"
     REFERENCE_VOLUME_NOT_FOUND = "REFERENCE_VOLUME_NOT_FOUND"
 
+    # Roles and the audit trail (item 16). An invalid role fails closed.
+    ROLE_FORBIDDEN = "ROLE_FORBIDDEN"
+    INVALID_ROLE = "INVALID_ROLE"
+    # A patient-data read whose audit event could not be stored.
+    AUDIT_UNAVAILABLE = "AUDIT_UNAVAILABLE"
+
 
 def to_brats_labels(mask: np.ndarray) -> np.ndarray:
     """Remap internal label 3 (ET) → BraTS label 4 (ET).

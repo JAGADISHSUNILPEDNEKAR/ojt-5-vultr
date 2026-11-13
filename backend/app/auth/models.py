@@ -16,6 +16,7 @@ from uuid import uuid4
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.auth.roles import DEFAULT_ROLE
 from app.db.base import Base
 
 
@@ -24,6 +25,11 @@ class User(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    # Stable role value. Existing and self-registered accounts are researchers.
+    # Not a credential. An unknown value grants no permissions.
+    role: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=DEFAULT_ROLE.value, server_default=DEFAULT_ROLE.value
+    )
     # Stored lower-cased; uniqueness is therefore case-insensitive.
     email: Mapped[str] = mapped_column(String(254), nullable=False, unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)

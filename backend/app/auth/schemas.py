@@ -136,12 +136,14 @@ class UpdateProfileRequest(_StrictModel):
 class UserPublic(BaseModel):
     """The only user representation that ever leaves the API.
 
-    Deliberately excludes password_hash and every token.
+    Deliberately excludes password_hash and every token. ``role`` is the
+    stored classification. Clients cannot change it through this schema.
     """
 
     id: str
     full_name: str
     email: str
+    role: str
     created_at: datetime | None
     last_login_at: datetime | None
 
