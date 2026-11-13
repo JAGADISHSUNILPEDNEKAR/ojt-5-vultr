@@ -233,7 +233,14 @@ def test_me_returns_user_without_sensitive_fields(client: TestClient) -> None:
     response = client.get("/api/v1/auth/me")
     assert response.status_code == 200
     body = response.json()
-    assert set(body["user"]) == {"id", "full_name", "email", "created_at", "last_login_at"}
+    assert set(body["user"]) == {
+        "id",
+        "full_name",
+        "email",
+        "role",
+        "created_at",
+        "last_login_at",
+    }
     assert body["csrf_token"] == client.headers["X-CSRF-Token"]
     assert response.headers["cache-control"] == "no-store"
 

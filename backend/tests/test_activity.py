@@ -211,13 +211,15 @@ def test_activity_requires_authentication(anon_client: TestClient) -> None:
     assert anon_client.get("/api/v1/activity").status_code == 401
 
 
-def test_every_response_says_it_is_not_an_audit_trail(client: TestClient) -> None:
+def test_every_response_carries_the_audit_disclaimer(client: TestClient) -> None:
+    from app.services.audit_chain import AUDIT_TRAIL_DISCLAIMER
+
     body = _activity(client)
 
-    # The name would otherwise imply more than this provides.
-    assert "not a compliance audit trail" in body["scope_note"]
-    assert "scoped to your account" in body["scope_note"]
-    assert "no tamper detection" in body["scope_note"]
+    assert body["scope_note"] == AUDIT_TRAIL_DISCLAIMER
+    assert "21 CFR Part 11" in body["scope_note"]
+    assert "has not been assessed" in body["scope_note"]
+    assert body["verification"]["scope"] == "full_chain"
 
 
 def test_activity_pages(client: TestClient, tmp_path: Path) -> None:
