@@ -618,6 +618,22 @@ slice of that scope, and it is the part that needs no new science.
   volume is excluded from the input-similarity check, from measurements and from
   every model path. Prove the exclusion with a test, not a comment.
 
+**Shipped.** One `ReferenceVolumeRecord` per ready study, file at
+`cases/{id}/reference/volume.nii[.gz]`, outside `input/`. The reader selects
+`adc`, `rcbv`, or `mrs_map`. The type is not inferred. `.nii` and `.nii.gz`
+only; DICOM, 2D, and 4D series are rejected. A 3D MRS map is a named volume,
+not a spectrum. Header comparison against T1, T1ce, T2, and FLAIR decides
+whether the grid may draw it. A mismatch is stored and withheld. Nothing is
+resampled or registered. The 2×2 grid stays the four sequences until the reader
+puts the map in one pane and can put that pane back. The pane is labelled
+`Reference · ADC` (or rCBV, or MRS map). Its window is its own. Measurement,
+brush, eraser, and capture do not apply to it. The §7.11 sentence is shown
+while that pane is on screen. Segmentation, grade, tumour type, and input
+similarity do not receive the file. Upload, replace, and delete do not start a
+job and do not change stored predictions or measurements. No ADC or rCBV number
+is computed. 4D DSC/DCE, pharmacokinetic modelling, and MRS spectral display
+remain deferred. §6.4 is unchanged.
+
 ---
 
 ### Tier 5 — Multi-user safety. Nothing here is optional before a second reader.
@@ -973,7 +989,7 @@ Maintain alongside `roadmap.md` §9.
 | 12 | RANO 2.0 | 4 | M | §7.9 | **done** |
 | 13 | RANO-LGG | 4 | M | §7.9 | **done** |
 | 14 | Demographic / clinical context record | 4 | S | §7.10 | **done** |
-| 15 | Reference-sequence viewing | 4 | M | §7.11 | not started |
+| 15 | Reference-sequence viewing | 4 | M | §7.11 | **done** |
 | 16 | Roles + read events → audit trail | 5 | L | §7.12 | not started |
 | 17 | De-identification on ingest | 5 | M | §7.13 | not started |
 | 18 | Retention sweep (P0-8) | 5 | S | — | not started |

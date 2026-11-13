@@ -95,6 +95,18 @@ Session-gated. Another account's case is 404.
 
 De-identification here is not anonymisation. Dates and image content remain. See `ARCHITECTURE.md`.
 
+## 6c. Reference sequence
+
+Session-gated. Another account's case is 404. The study must be `READY`.
+
+* **Read:** `GET /api/v1/cases/{case_id}/reference-volume` — `present`, the §7.11 `disclaimer`, and `volume` or `null`. No filesystem path and no measurement.
+* **Store:** `POST /api/v1/cases/{case_id}/reference-volume` — multipart `file` and form `reference_type` of `adc`, `rcbv`, or `mrs_map`. One volume per study; a second post replaces it. Does not enqueue inference.
+* **Bytes:** `GET /api/v1/cases/{case_id}/reference-volume/file` — the stored `.nii` or `.nii.gz`, named `reference-{type}.nii[.gz]`.
+* **Remove:** `DELETE /api/v1/cases/{case_id}/reference-volume` — `204`. Primary MRI, masks, measurements, and results stay.
+* **Errors:** `404` unknown case or other owner, or no volume on the file and delete routes; `409 INVALID_CASE_STATE` before the study is ready; `422` for a bad type, a non-NIfTI file, a 2D file, or a 4D series.
+
+This is not `GET /artifacts/{name}`. ADC, rCBV, and an MRS map are not artifact names. See `docs/reference_sequences.md`.
+
 ## 7. Aggregate Dashboard Metrics
 * **Endpoint:** `GET /api/v1/metrics`
 * **Authorization:** Session-gated

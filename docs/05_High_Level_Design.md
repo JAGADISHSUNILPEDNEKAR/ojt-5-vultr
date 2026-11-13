@@ -45,3 +45,12 @@ flowchart TB
 5. If ground truth was provided, the Evaluation Module computes Dice/HD95 per class and stores the metrics.
 6. The Visualization Module extracts a 3D mesh from the mask and stores mesh data alongside the case.
 7. The frontend polls/receives `GET /results/{id}`, which returns metrics, mesh reference, and case metadata for rendering.
+
+## Reference sequence (target.md item 15)
+
+An optional ADC, rCBV, or single-volume MRS map is stored beside the study and
+drawn in the existing 2×2 grid when the reader puts it in one pane. It is not
+loaded by the preprocessing module, it is not a channel of the segmentation
+input, and it is not resampled to the study grid. A header that does not match
+the four primary volumes is stored and withheld from the pane. The four-modality
+contract stays T1, T1ce, T2, and FLAIR. See `docs/reference_sequences.md`.

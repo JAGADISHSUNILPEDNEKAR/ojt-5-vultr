@@ -257,6 +257,27 @@ The record is not part of `POST /cases/{case_id}/predict`.
 The tumor board packet prints the saved values and the same disclaimer. The
 Item 6 report PDF does not: that document has no subject-context section.
 
+## Reference sequence
+
+One optional NIfTI volume per ready study. View only. Not a fifth modality,
+and not an input to segmentation, the WHO grade model, or the tumour-type
+classifier. Uploading, replacing, or deleting it does not start inference.
+See [reference_sequences.md](reference_sequences.md).
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/cases/{case_id}/reference-volume` | The stored map, or `present: false` when the study has none. Always includes the §7.11 disclaimer |
+| `POST` | `/api/v1/cases/{case_id}/reference-volume` | Multipart `file` plus form field `reference_type` (`adc`, `rcbv`, or `mrs_map`). Replaces the one stored volume |
+| `GET` | `/api/v1/cases/{case_id}/reference-volume/file` | The stored NIfTI. Download name `reference-{type}.nii` or `.nii.gz`. No filesystem path |
+| `DELETE` | `/api/v1/cases/{case_id}/reference-volume` | `204`. Removes that file and row only |
+
+The case must be `READY` (`409 INVALID_CASE_STATE` otherwise). Another
+account, or a case the caller does not own, is `404`. A file that is not a
+3D `.nii` or `.nii.gz` is `422`. A 4D series is `422 INVALID_DIMENSION`.
+The type must be one of the three tokens (`422 INVALID_REFERENCE_TYPE`).
+The response has no path and no derived statistic. `artifacts/adc` is not a
+route for this file.
+
 ## Error Format
 All application errors follow the `AppError` schema (HTTP 4xx/5xx):
 ```json

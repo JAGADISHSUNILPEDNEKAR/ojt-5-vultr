@@ -109,3 +109,15 @@ erDiagram
 * B-tree index on `jobs(case_id)` and `jobs(status)` for fast case lookups and dashboard filtering by job state.
 * B-tree index on `metrics(result_id)` for fast per-class metric retrieval on the Results Dashboard.
 * Unique constraint on `results(job_id)` to enforce the 1:1 job→result relationship.
+
+## Reference volumes (target.md item 15)
+
+`reference_volumes` is one row per case (`case_id` unique, cascading with the
+case). Columns cover the user-selected type (`adc`, `rcbv`, `mrs_map`), the
+original filename, the relative storage path, byte size, SHA-256 of the file,
+shape, affine, and spacing as JSON, a boolean for header compatibility, the
+geometry sentence, and timestamps. The file is `cases/{id}/reference/volume.nii`
+or `volume.nii.gz`, outside `input/`. Deleting the row deletes that file only.
+The four modality files, segmentation, measurements, and result rows are not
+columns of this table and are not updated when it changes. See
+`docs/reference_sequences.md`.

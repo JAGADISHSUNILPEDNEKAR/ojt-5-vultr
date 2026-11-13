@@ -62,6 +62,8 @@ Upload UX needs per-file progress, so these case endpoints are **additive**
 - `GET  /api/v1/cases/{case_id}`
 - `POST /api/v1/cases/{case_id}/predict` — 202, or 409 if the case is not READY
 - `GET  /api/v1/cases/{case_id}/artifacts/{artifact}` — streams an allowlisted NIfTI
+- `GET/POST/DELETE /api/v1/cases/{case_id}/reference-volume` — optional ADC, rCBV, or MRS map, view only
+- `GET  /api/v1/cases/{case_id}/reference-volume/file` — that NIfTI; not an artifact name
 
 Subjects and longitudinal comparison:
 
@@ -402,10 +404,15 @@ Transitions are explicit in `JobService`; there are no ad-hoc booleans.
 
 ```text
 {UPLOAD_DIR}/cases/{case-uuid}/input/{modality}.nii[.gz]
+{UPLOAD_DIR}/cases/{case-uuid}/reference/volume.nii[.gz]
 {UPLOAD_DIR}/cases/{case-uuid}/output/segmentation.nii.gz
 {UPLOAD_DIR}/cases/{case-uuid}/output/result.json
 {UPLOAD_DIR}/cases/{case-uuid}/metadata/case.json
 ```
+
+`reference/` holds at most one optional ADC, rCBV, or MRS-map NIfTI. It is not
+an input modality. Inference lists `input/` only. See
+[docs/reference_sequences.md](docs/reference_sequences.md).
 
 Original filenames are never used as filesystem paths. Files are not served by the
 frontend origin. Artifact URLs accept only the keys in `VIEWER_ARTIFACTS`; anything
@@ -992,6 +999,21 @@ Segmentation does not either. Saving it does not start a job and does not
 change a stored grade or tumour type. There is no adjusted grade. The sentence
 in target.md §7.10 is the disclaimer, shared as `CLINICAL_CONTEXT_DISCLAIMER`
 and shown with the record. See [docs/clinical_context.md](docs/clinical_context.md).
+
+## A reference sequence is shown, and is not a model input
+
+`ReferenceVolumeRecord` is one row per case. The file is
+`cases/{id}/reference/volume.nii` or `volume.nii.gz`, outside `input/`. The
+reader names it `adc`, `rcbv`, or `mrs_map`. The viewer can put that one volume
+in place of one grid pane and can put the four sequences back. A header that
+does not match T1, T1ce, T2, and FLAIR on shape, spacing, affine, and
+orientation is stored and not drawn. Nothing resamples it.
+
+Segmentation, the grade ensemble, the tumour-type classifier, and the
+input-similarity check do not read the file. No measurement is derived from it.
+The sentence in target.md §7.11 is the disclaimer, shared as
+`REFERENCE_SEQUENCE_DISCLAIMER` and shown on the reference pane. See
+[docs/reference_sequences.md](docs/reference_sequences.md).
 
 ## The activity log is a history, and is not named an audit trail
 
