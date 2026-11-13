@@ -234,6 +234,10 @@ class ErrorCode(StrEnum):
     # Input content (hardening)
     EMPTY_VOLUME = "EMPTY_VOLUME"
 
+    # Optional reference sequence (item 15). Not a modality and not a model input.
+    INVALID_REFERENCE_TYPE = "INVALID_REFERENCE_TYPE"
+    REFERENCE_VOLUME_NOT_FOUND = "REFERENCE_VOLUME_NOT_FOUND"
+
 
 def to_brats_labels(mask: np.ndarray) -> np.ndarray:
     """Remap internal label 3 (ET) → BraTS label 4 (ET).

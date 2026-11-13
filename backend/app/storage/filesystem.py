@@ -182,6 +182,68 @@ class CaseStorage:
         self._assert_inside(paths.root)
         return paths
 
+    def reference_destination(self, case_id: str, extension: str) -> Path:
+        """Where a reference volume is written.
+
+        `cases/<id>/reference/volume.nii[.gz]`, never inside `input/`. Inference
+        reads only named modality files from `input/`, and this directory is
+        not one of those names. The extension is one of the NIfTI extensions
+        this application already accepts. The original upload name is not a
+        path segment.
+        """
+        if extension not in ALLOWED_NIFTI_EXTENSIONS:
+            raise AppError(
+                ErrorCode.INVALID_EXTENSION,
+                "Only NIfTI files with extension .nii or .nii.gz are accepted.",
+                status_code=422,
+                case_id=case_id,
+            )
+        directory = (self._case_root(case_id) / "reference").resolve()
+        self._assert_inside(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        destination = (directory / f"volume{extension}").resolve()
+        self._assert_inside(destination)
+        if destination.parent != directory:
+            raise AppError(
+                ErrorCode.STORAGE_ERROR,
+                "Refusing to write an unsafe reference filename.",
+                status_code=500,
+                case_id=case_id,
+            )
+        return destination
+
+    def resolve_reference(self, case_id: str, recorded_path: str) -> Path:
+        """Resolve a stored reference volume. The path must be the reference file."""
+        if not recorded_path or ".." in recorded_path or recorded_path.startswith(("/", "\\")):
+            raise AppError(
+                ErrorCode.STORAGE_ERROR,
+                "Storage path escaped the case directory.",
+                status_code=500,
+                case_id=case_id,
+            )
+        root = self._case_root(case_id)
+        reference_dir = (root / "reference").resolve()
+        candidate = (self.upload_root / recorded_path).resolve()
+        self._assert_inside(candidate)
+        if candidate.parent != reference_dir or candidate.name not in {
+            "volume.nii",
+            "volume.nii.gz",
+        }:
+            raise AppError(
+                ErrorCode.STORAGE_ERROR,
+                "Storage path escaped the reference directory.",
+                status_code=500,
+                case_id=case_id,
+            )
+        if not candidate.is_file():
+            raise AppError(
+                ErrorCode.REFERENCE_VOLUME_NOT_FOUND,
+                "The reference volume file is missing.",
+                status_code=404,
+                case_id=case_id,
+            )
+        return candidate
+
     def destination_for(self, case_id: str, stored_name: str) -> Path:
         if stored_name != Path(stored_name).name or ".." in stored_name:
             raise AppError(

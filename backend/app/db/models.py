@@ -106,6 +106,11 @@ class CaseRecord(Base):
     files: Mapped[list[CaseFileRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
+    # Optional derived map (ADC, rCBV, MRS map). Not one of `files`: those rows
+    # are the four-modality contract plus an optional segmentation.
+    reference_volume: Mapped["ReferenceVolumeRecord | None"] = relationship(
+        back_populates="case", uselist=False, cascade="all, delete-orphan"
+    )
     jobs: Mapped[list[JobRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
@@ -764,3 +769,51 @@ class SliceCaptureRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     result: Mapped[ResultRecord] = relationship(back_populates="captures")
+
+
+class ReferenceVolumeRecord(Base):
+    """One optional reference volume for a study.
+
+    A derived parametric map the reader asked to look at — ADC, rCBV, or a
+    single-volume MRS map. It is not a modality slot. The four-modality
+    contract stays T1, T1ce, T2, and FLAIR, and this row is never an input to
+    segmentation, grading, tumour-type classification, or the input-similarity
+    check.
+
+    `reference_type` is what the user selected. It is not inferred from the
+    file name or from voxel values. `geometry_compatible` is a header
+    comparison against the study MRI (shape, spacing, affine, orientation).
+    A false value means the viewer withholds the volume. Nothing here
+    resamples or registers it.
+
+    The stored file is the upload bytes. `content_sha256` is the SHA-256 of
+    those bytes. `stored_relpath` is relative storage, never returned by the API.
+    """
+
+    __tablename__ = "reference_volumes"
+
+    reference_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    case_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("cases.case_id"), nullable=False, unique=True, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    reference_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    stored_relpath: Mapped[str] = mapped_column(String(512), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    shape_json: Mapped[str] = mapped_column(Text, nullable=False)
+    affine_json: Mapped[str] = mapped_column(Text, nullable=False)
+    spacing_json: Mapped[str] = mapped_column(Text, nullable=False)
+    geometry_compatible: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    geometry_detail: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    case: Mapped[CaseRecord] = relationship(back_populates="reference_volume")
