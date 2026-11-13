@@ -7,7 +7,9 @@ from app.api.deps import (
     get_job_queue,
     get_job_service,
 )
+from app.auth.authorization import require_permission
 from app.auth.dependencies import get_current_user
+from app.auth.roles import Permission
 from app.core.constants import CaseStatus, ErrorCode, JobType, REQUIRED_MODALITIES
 from app.core.errors import AppError
 from app.db.session import get_session
@@ -56,7 +58,12 @@ def _queued_message(source: str) -> str:
     )
 
 
-@router.post("/predict", response_model=PredictAcceptedResponse, status_code=202)
+@router.post(
+    "/predict",
+    response_model=PredictAcceptedResponse,
+    status_code=202,
+    dependencies=[Depends(require_permission(Permission.CASE_WRITE))],
+)
 async def predict(
     t1: UploadFile | None = File(None),
     t1ce: UploadFile | None = File(None),
@@ -86,7 +93,12 @@ async def predict(
     )
 
 
-@router.post("/evaluate", response_model=PredictAcceptedResponse, status_code=202)
+@router.post(
+    "/evaluate",
+    response_model=PredictAcceptedResponse,
+    status_code=202,
+    dependencies=[Depends(require_permission(Permission.CASE_WRITE))],
+)
 async def evaluate(
     t1: UploadFile | None = File(None),
     t1ce: UploadFile | None = File(None),
@@ -116,7 +128,12 @@ async def evaluate(
     )
 
 
-@router.post("/cases/{case_id}/predict", response_model=PredictAcceptedResponse, status_code=202)
+@router.post(
+    "/cases/{case_id}/predict",
+    response_model=PredictAcceptedResponse,
+    status_code=202,
+    dependencies=[Depends(require_permission(Permission.CASE_WRITE))],
+)
 def predict_existing_case(
     case_id: str,
     session: Session = Depends(get_session),

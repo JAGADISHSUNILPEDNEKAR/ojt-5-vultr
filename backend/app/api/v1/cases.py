@@ -15,8 +15,10 @@ from app.api.deps import (
     get_slice_capture_store,
     get_subject_service,
 )
+from app.auth.authorization import require_permission
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
+from app.auth.roles import Permission
 from app.auth.security import create_upload_token
 from app.core.config import Settings, get_settings
 from app.schemas.cases import CaseCreateResponse, CaseListResponse, CaseResponse
@@ -99,7 +101,12 @@ def _tumor_board_service(
     )
 
 
-@router.post("", response_model=CaseCreateResponse, status_code=201)
+@router.post(
+    "",
+    response_model=CaseCreateResponse,
+    status_code=201,
+    dependencies=[Depends(require_permission(Permission.CASE_WRITE))],
+)
 def create_case(
     request: Request,
     user: User = Depends(get_current_user),
@@ -141,11 +148,16 @@ def create_case(
     )
 
 
-@router.get("", response_model=CaseListResponse)
+@router.get(
+    "",
+    response_model=CaseListResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def list_cases(
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     service: CaseService = Depends(get_case_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> CaseListResponse:
     """The signed-in account's cases, newest first.
 
@@ -153,6 +165,12 @@ def list_cases(
     and never reveals that another account's case exists.
     """
     cases = service.list_cases(limit=limit, offset=offset)
+    activity.record_read(
+        "case.listed",
+        entity_type="case",
+        entity_id=activity.owner_id or "worklist",
+        detail=f"limit={limit};offset={offset}",
+    )
     return CaseListResponse(
         cases=[service.to_summary(case) for case in cases],
         total=service.count_cases(),
@@ -161,12 +179,26 @@ def list_cases(
     )
 
 
-@router.get("/{case_id}", response_model=CaseResponse)
-def get_case(case_id: str, service: CaseService = Depends(get_case_service)) -> CaseResponse:
-    return service.to_response(service.get_case(case_id))
+@router.get(
+    "/{case_id}",
+    response_model=CaseResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
+def get_case(
+    case_id: str,
+    service: CaseService = Depends(get_case_service),
+    activity: ActivityService = Depends(get_activity_service),
+) -> CaseResponse:
+    case = service.get_case(case_id)
+    activity.record_read("case.viewed", entity_type="case", entity_id=case.case_id)
+    return service.to_response(case)
 
 
-@router.patch("/{case_id}", response_model=CaseResponse)
+@router.patch(
+    "/{case_id}",
+    response_model=CaseResponse,
+    dependencies=[Depends(require_permission(Permission.CASE_WRITE))],
+)
 def update_case_timepoint(
     case_id: str,
     payload: CaseTimepointUpdate,
@@ -190,7 +222,11 @@ def update_case_timepoint(
     return service.to_response(case)
 
 
-@router.put("/{case_id}/rano", response_model=RanoAssessmentRecordResponse)
+@router.put(
+    "/{case_id}/rano",
+    response_model=RanoAssessmentRecordResponse,
+    dependencies=[Depends(require_permission(Permission.RANO_WRITE))],
+)
 def save_rano_assessment(
     case_id: str,
     payload: RanoAssessmentInput,
@@ -214,11 +250,16 @@ def save_rano_assessment(
     return subjects.rano_record_response(record)
 
 
-@router.get("/{case_id}/rano", response_model=RanoAssessmentRecordResponse | None)
+@router.get(
+    "/{case_id}/rano",
+    response_model=RanoAssessmentRecordResponse | None,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_rano_assessment(
     case_id: str,
     service: CaseService = Depends(get_case_service),
     subjects: SubjectService = Depends(get_subject_service),
+    activity: ActivityService = Depends(get_activity_service),
     criteria_version: (
         Literal[
             "RANO 2010 (high-grade glioma)",
@@ -235,6 +276,7 @@ def get_rano_assessment(
     version is named. The model's WHO grade does not choose the row.
     """
     case = service.get_case(case_id)
+    activity.record_read("rano.viewed", entity_type="case", entity_id=case.case_id)
     if criteria_version == CRITERIA_VERSION_RANO_2_0:
         record = case.rano_2_assessment
     elif criteria_version == CRITERIA_VERSION_RANO_LGG:
@@ -244,7 +286,11 @@ def get_rano_assessment(
     return subjects.rano_record_response(record) if record is not None else None
 
 
-@router.get("/{case_id}/tumor-board-packet", response_model=TumorBoardPreview)
+@router.get(
+    "/{case_id}/tumor-board-packet",
+    response_model=TumorBoardPreview,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def preview_tumor_board_packet(
     case_id: str,
     request: Request,
@@ -252,6 +298,7 @@ def preview_tumor_board_packet(
     subjects: SubjectService = Depends(get_subject_service),
     results: ResultService = Depends(get_result_service),
     captures: SliceCaptureStore = Depends(get_slice_capture_store),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> TumorBoardPreview:
     """What a tumor board packet for this case would contain.
 
@@ -260,6 +307,7 @@ def preview_tumor_board_packet(
     """
     _reject_deidentification_override(request)
     case = service.get_case(case_id)
+    activity.record_read("tumor_board.viewed", entity_type="case", entity_id=case.case_id)
     board = _tumor_board_service(subjects, results, captures)
     packet = board.build(
         case,
@@ -269,7 +317,10 @@ def preview_tumor_board_packet(
     return board.preview(packet)
 
 
-@router.post("/{case_id}/tumor-board-packet.pdf")
+@router.post(
+    "/{case_id}/tumor-board-packet.pdf",
+    dependencies=[Depends(require_permission(Permission.EXPORT))],
+)
 def export_tumor_board_packet(
     case_id: str,
     request: Request,
@@ -331,7 +382,11 @@ def export_tumor_board_packet(
     )
 
 
-@router.delete("/{case_id}", status_code=204)
+@router.delete(
+    "/{case_id}",
+    status_code=204,
+    dependencies=[Depends(require_permission(Permission.CASE_DELETE))],
+)
 def delete_case(
     case_id: str,
     service: CaseService = Depends(get_case_service),
@@ -346,7 +401,11 @@ def delete_case(
     return Response(status_code=204)
 
 
-@router.post("/{case_id}/files/{modality}", response_model=CaseResponse)
+@router.post(
+    "/{case_id}/files/{modality}",
+    response_model=CaseResponse,
+    dependencies=[Depends(require_permission(Permission.CASE_WRITE))],
+)
 async def upload_case_file(
     case_id: str,
     modality: str,
@@ -357,18 +416,26 @@ async def upload_case_file(
     return service.to_response(case)
 
 
-@router.post("/{case_id}/complete", response_model=CaseResponse)
+@router.post(
+    "/{case_id}/complete",
+    response_model=CaseResponse,
+    dependencies=[Depends(require_permission(Permission.CASE_WRITE))],
+)
 def complete_case(case_id: str, service: CaseService = Depends(get_case_service)) -> CaseResponse:
     case = service.complete_case(case_id)
     return service.to_response(case)
 
 
-@router.get("/{case_id}/artifacts/{artifact}")
+@router.get(
+    "/{case_id}/artifacts/{artifact}",
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_case_artifact(
     case_id: str,
     artifact: str,
     service: CaseService = Depends(get_case_service),
     result_service: ResultService = Depends(get_result_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> FileResponse:
     """Stream an allowlisted NIfTI artifact. Does not expose storage paths.
 
@@ -388,6 +455,12 @@ def get_case_artifact(
     else:
         path = service.get_artifact_file(case_id, artifact)
     media_type = "application/gzip" if path.name.endswith(".gz") else "application/octet-stream"
+    activity.record_read(
+        "case.volume_viewed",
+        entity_type="case",
+        entity_id=case_id,
+        detail=artifact,
+    )
     return FileResponse(
         path=path,
         media_type=media_type,
@@ -397,17 +470,29 @@ def get_case_artifact(
     )
 
 
-@router.get("/{case_id}/measurements", response_model=ReaderMeasurementListResponse)
+@router.get(
+    "/{case_id}/measurements",
+    response_model=ReaderMeasurementListResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def list_measurements(
     case_id: str,
     service: CaseService = Depends(get_case_service),
     store: MeasurementStore = Depends(get_measurement_store),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> ReaderMeasurementListResponse:
     """The reader measurements stored on this case, newest first."""
-    return store.list_for_case(service.get_case(case_id))
+    case = service.get_case(case_id)
+    activity.record_read("measurement.viewed", entity_type="case", entity_id=case.case_id)
+    return store.list_for_case(case)
 
 
-@router.post("/{case_id}/measurements", response_model=ReaderMeasurementResponse, status_code=201)
+@router.post(
+    "/{case_id}/measurements",
+    response_model=ReaderMeasurementResponse,
+    status_code=201,
+    dependencies=[Depends(require_permission(Permission.SEGMENTATION_WRITE))],
+)
 def add_measurement(
     case_id: str,
     payload: ReaderMeasurementInput,
@@ -432,7 +517,11 @@ def add_measurement(
     return store.to_response(record)
 
 
-@router.delete("/measurements/{measurement_id}", status_code=204)
+@router.delete(
+    "/measurements/{measurement_id}",
+    status_code=204,
+    dependencies=[Depends(require_permission(Permission.SEGMENTATION_WRITE))],
+)
 def delete_measurement(
     measurement_id: str,
     store: MeasurementStore = Depends(get_measurement_store),
@@ -444,17 +533,29 @@ def delete_measurement(
     return Response(status_code=204)
 
 
-@router.get("/{case_id}/key-images", response_model=KeyImageListResponse)
+@router.get(
+    "/{case_id}/key-images",
+    response_model=KeyImageListResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def list_key_images(
     case_id: str,
     service: CaseService = Depends(get_case_service),
     store: KeyImageStore = Depends(get_key_image_store),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> KeyImageListResponse:
     """The key images marked on this case, newest first."""
-    return store.list_for_case(service.get_case(case_id))
+    case = service.get_case(case_id)
+    activity.record_read("key_image.viewed", entity_type="case", entity_id=case.case_id)
+    return store.list_for_case(case)
 
 
-@router.post("/{case_id}/key-images", response_model=KeyImageResponse, status_code=201)
+@router.post(
+    "/{case_id}/key-images",
+    response_model=KeyImageResponse,
+    status_code=201,
+    dependencies=[Depends(require_permission(Permission.SEGMENTATION_WRITE))],
+)
 def add_key_image(
     case_id: str,
     payload: KeyImageInput,
@@ -479,19 +580,30 @@ def add_key_image(
     return store.to_response(record)
 
 
-@router.get("/{case_id}/reference-volume", response_model=ReferenceVolumeView)
+@router.get(
+    "/{case_id}/reference-volume",
+    response_model=ReferenceVolumeView,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_reference_volume(
     case_id: str,
     service: ReferenceVolumeService = Depends(get_reference_volume_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> ReferenceVolumeView:
     """The study's optional reference volume, or `present: false` when it has none.
 
     Owner-scoped. The body carries the §7.11 disclaimer and no filesystem path.
     """
-    return service.get_view(case_id)
+    view = service.get_view(case_id)
+    activity.record_read("reference_volume.viewed", entity_type="case", entity_id=case_id)
+    return view
 
 
-@router.post("/{case_id}/reference-volume", response_model=ReferenceVolumeView)
+@router.post(
+    "/{case_id}/reference-volume",
+    response_model=ReferenceVolumeView,
+    dependencies=[Depends(require_permission(Permission.REFERENCE_WRITE))],
+)
 async def upload_reference_volume(
     case_id: str,
     file: UploadFile,
@@ -507,13 +619,23 @@ async def upload_reference_volume(
     return await service.store(case_id, file, reference_type)
 
 
-@router.get("/{case_id}/reference-volume/file")
+@router.get(
+    "/{case_id}/reference-volume/file",
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_reference_volume_file(
     case_id: str,
     service: ReferenceVolumeService = Depends(get_reference_volume_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> FileResponse:
     """Stream the stored reference NIfTI. The path is not the original filename."""
     path, row = service.file_path(case_id)
+    activity.record_read(
+        "reference_volume.file_viewed",
+        entity_type="case",
+        entity_id=case_id,
+        detail=row.reference_type,
+    )
     media_type = "application/gzip" if path.name.endswith(".gz") else "application/octet-stream"
     extension = ".nii.gz" if path.name.endswith(".nii.gz") else ".nii"
     download_name = f"reference-{row.reference_type}{extension}"
@@ -526,7 +648,11 @@ def get_reference_volume_file(
     )
 
 
-@router.delete("/{case_id}/reference-volume", status_code=204)
+@router.delete(
+    "/{case_id}/reference-volume",
+    status_code=204,
+    dependencies=[Depends(require_permission(Permission.REFERENCE_WRITE))],
+)
 def delete_reference_volume(
     case_id: str,
     service: ReferenceVolumeService = Depends(get_reference_volume_service),
@@ -536,7 +662,11 @@ def delete_reference_volume(
     return Response(status_code=204)
 
 
-@router.delete("/key-images/{key_image_id}", status_code=204)
+@router.delete(
+    "/key-images/{key_image_id}",
+    status_code=204,
+    dependencies=[Depends(require_permission(Permission.SEGMENTATION_WRITE))],
+)
 def delete_key_image(
     key_image_id: str,
     store: KeyImageStore = Depends(get_key_image_store),

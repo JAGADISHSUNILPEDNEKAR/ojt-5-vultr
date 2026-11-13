@@ -11,7 +11,10 @@ from app.api.deps import (
     get_result_service,
     get_slice_capture_store,
 )
+from app.auth.authorization import assert_permission, require_permission
 from app.auth.dependencies import get_current_user
+from app.auth.models import User
+from app.auth.roles import Permission
 from app.core.constants import ErrorCode
 from app.core.errors import AppError
 from app.db.models import ResultRecord, SliceCaptureRecord
@@ -47,10 +50,15 @@ class SliceCaptureSubmission(SliceCaptureView):
 router = APIRouter(prefix="/results", tags=["results"], dependencies=[Depends(get_current_user)])
 
 
-@router.get("/{result_id}", response_model=ResultResponse)
+@router.get(
+    "/{result_id}",
+    response_model=ResultResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_result(
     result_id: str,
     service: ResultService = Depends(get_result_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> ResultResponse:
     """Get the result of a completed inference job.
 
@@ -59,16 +67,25 @@ def get_result(
     Returns 404 RESULT_NOT_FOUND for unknown result IDs.
     """
     result = service.get_result(result_id)
+    activity.record_read("result.viewed", entity_type="result", entity_id=result.result_id)
     return service.to_response(result)
 
 
-@router.get("/{result_id}/measurements", response_model=dict)
+@router.get(
+    "/{result_id}/measurements",
+    response_model=dict,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_measurements(
     result_id: str,
     service: ResultService = Depends(get_result_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> dict:
     """Get the measurements of a completed inference job."""
     result = service.get_result(result_id)
+    activity.record_read(
+        "result.measurements_viewed", entity_type="result", entity_id=result.result_id
+    )
     response = service.to_response(result)
     return response.measurements.model_dump(mode="json")
 
@@ -96,17 +113,26 @@ def _report_for(service: ResultService, result: ResultRecord) -> ReportResponse:
     )
 
 
-@router.get("/{result_id}/report", response_model=dict)
+@router.get(
+    "/{result_id}/report",
+    response_model=dict,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_report(
     result_id: str,
     service: ResultService = Depends(get_result_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> dict:
     """Get the structured report data for a completed inference job."""
     result = service.get_result(result_id)
+    activity.record_read("report.viewed", entity_type="result", entity_id=result.result_id)
     return _report_for(service, result).model_dump(mode="json")
 
 
-@router.post("/{result_id}/report.pdf")
+@router.post(
+    "/{result_id}/report.pdf",
+    dependencies=[Depends(require_permission(Permission.EXPORT))],
+)
 def export_report_pdf(
     result_id: str,
     body: ReportPdfRequest,
@@ -251,10 +277,15 @@ def _assert_capture_current(
         )
 
 
-@router.get("/{result_id}/classification", response_model=dict)
+@router.get(
+    "/{result_id}/classification",
+    response_model=dict,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_classification(
     result_id: str,
     service: ResultService = Depends(get_result_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> dict:
     """The tumour-type classification for a completed job.
 
@@ -265,13 +296,21 @@ def get_classification(
     from "wrong URL".
     """
     result = service.get_result(result_id)
+    activity.record_read(
+        "result.classification_viewed", entity_type="result", entity_id=result.result_id
+    )
     return service.to_response(result).classification.model_dump(mode="json")
 
 
-@router.get("/{result_id}/who-grade", response_model=dict)
+@router.get(
+    "/{result_id}/who-grade",
+    response_model=dict,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_who_grade(
     result_id: str,
     service: ResultService = Depends(get_result_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> dict:
     """The WHO CNS grade group for a completed job.
 
@@ -282,10 +321,14 @@ def get_who_grade(
     "wrong URL".
     """
     result = service.get_result(result_id)
+    activity.record_read("result.who_grade_viewed", entity_type="result", entity_id=result.result_id)
     return service.to_response(result).who_grade.model_dump(mode="json")
 
 
-@router.get("/{result_id}/measurements.csv")
+@router.get(
+    "/{result_id}/measurements.csv",
+    dependencies=[Depends(require_permission(Permission.EXPORT))],
+)
 def export_measurements_csv(
     result_id: str,
     service: ResultService = Depends(get_result_service),
@@ -319,7 +362,10 @@ def export_measurements_csv(
     )
 
 
-@router.get("/{result_id}/artifacts/segmentation")
+@router.get(
+    "/{result_id}/artifacts/segmentation",
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_result_segmentation(
     result_id: str,
     download: bool = Query(
@@ -329,6 +375,7 @@ def get_result_segmentation(
     ),
     service: ResultService = Depends(get_result_service),
     activity: ActivityService = Depends(get_activity_service),
+    user: User = Depends(get_current_user),
 ) -> FileResponse:
     """Stream the segmentation produced by exactly this result's job.
 
@@ -338,10 +385,14 @@ def get_result_segmentation(
     """
     path = service.get_segmentation_file(result_id)
     if download:
-        # Only the attachment form is an export; the viewer streams this file
-        # inline on every slice change and would otherwise flood the feed.
+        assert_permission(user, Permission.EXPORT)
         activity.record(
             "export.segmentation", entity_type="result", entity_id=result_id
+        )
+    else:
+        # One access event per viewing window. Slice changes do not append.
+        activity.record_read(
+            "segmentation.viewed", entity_type="result", entity_id=result_id
         )
     return FileResponse(
         path=path,
@@ -354,7 +405,11 @@ def get_result_segmentation(
     )
 
 
-@router.put("/{result_id}/correction", response_model=dict)
+@router.put(
+    "/{result_id}/correction",
+    response_model=dict,
+    dependencies=[Depends(require_permission(Permission.SEGMENTATION_WRITE))],
+)
 async def upload_correction(
     result_id: str,
     file: UploadFile,
@@ -390,7 +445,11 @@ async def upload_correction(
     return service.correction_info(record).model_dump(mode="json")
 
 
-@router.delete("/{result_id}/correction", status_code=204)
+@router.delete(
+    "/{result_id}/correction",
+    status_code=204,
+    dependencies=[Depends(require_permission(Permission.SEGMENTATION_WRITE))],
+)
 def delete_correction(
     result_id: str,
     service: ResultService = Depends(get_result_service),
@@ -403,14 +462,28 @@ def delete_correction(
     return Response(status_code=204)
 
 
-@router.get("/{result_id}/artifacts/segmentation-corrected")
+@router.get(
+    "/{result_id}/artifacts/segmentation-corrected",
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_corrected_segmentation(
     result_id: str,
     download: bool = Query(default=False),
     service: ResultService = Depends(get_result_service),
+    activity: ActivityService = Depends(get_activity_service),
+    user: User = Depends(get_current_user),
 ) -> FileResponse:
     """Stream the reader-corrected segmentation, when one exists."""
     path = service.get_correction_file(result_id)
+    if download:
+        assert_permission(user, Permission.EXPORT)
+        activity.record(
+            "export.segmentation_corrected", entity_type="result", entity_id=result_id
+        )
+    else:
+        activity.record_read(
+            "segmentation.corrected_viewed", entity_type="result", entity_id=result_id
+        )
     return FileResponse(
         path=path,
         media_type="application/gzip",
@@ -431,7 +504,12 @@ def get_corrected_segmentation(
 # given, stamps provenance onto it, and serves it back.
 
 
-@router.post("/{result_id}/captures", response_model=dict, status_code=201)
+@router.post(
+    "/{result_id}/captures",
+    response_model=dict,
+    status_code=201,
+    dependencies=[Depends(require_permission(Permission.SEGMENTATION_WRITE))],
+)
 async def create_slice_capture(
     result_id: str,
     submission: Annotated[SliceCaptureSubmission, Form()],
@@ -483,11 +561,16 @@ async def create_slice_capture(
     return captures.to_response(record).model_dump(mode="json")
 
 
-@router.get("/{result_id}/captures", response_model=dict)
+@router.get(
+    "/{result_id}/captures",
+    response_model=dict,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def list_slice_captures(
     result_id: str,
     service: ResultService = Depends(get_result_service),
     captures: SliceCaptureStore = Depends(get_slice_capture_store),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> dict:
     """This result's captures, newest first, with what a capture is.
 
@@ -495,10 +578,14 @@ def list_slice_captures(
     from here rather than from its own copy, so the two cannot drift.
     """
     result = service.get_result(result_id)
+    activity.record_read("capture.listed", entity_type="result", entity_id=result.result_id)
     return captures.list_for_result(result).model_dump(mode="json")
 
 
-@router.get("/{result_id}/captures/{capture_id}")
+@router.get(
+    "/{result_id}/captures/{capture_id}",
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_slice_capture_image(
     result_id: str,
     capture_id: str,
@@ -511,13 +598,22 @@ def get_slice_capture_image(
     service: ResultService = Depends(get_result_service),
     captures: SliceCaptureStore = Depends(get_slice_capture_store),
     activity: ActivityService = Depends(get_activity_service),
+    user: User = Depends(get_current_user),
 ) -> FileResponse:
     """Serve one stored capture, checked against the hash taken when it was stored."""
     result = service.get_result(result_id)
     record = captures.get(result, capture_id)
     path = captures.file_for(record)
     if download:
+        assert_permission(user, Permission.EXPORT)
         activity.record("export.capture", entity_type="result", entity_id=result_id)
+    else:
+        activity.record_read(
+            "capture.viewed",
+            entity_type="result",
+            entity_id=result_id,
+            detail=capture_id,
+        )
     return FileResponse(
         path=path,
         media_type="image/png",
@@ -538,7 +634,11 @@ def get_slice_capture_image(
     )
 
 
-@router.delete("/{result_id}/captures/{capture_id}", status_code=204)
+@router.delete(
+    "/{result_id}/captures/{capture_id}",
+    status_code=204,
+    dependencies=[Depends(require_permission(Permission.SEGMENTATION_WRITE))],
+)
 def delete_slice_capture(
     result_id: str,
     capture_id: str,

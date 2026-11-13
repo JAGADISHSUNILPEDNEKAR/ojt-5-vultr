@@ -14,6 +14,9 @@ or perform any other action.
 from fastapi import APIRouter, Depends, Header, UploadFile
 from sqlalchemy.orm import Session
 
+from app.auth.authorization import assert_permission
+from app.auth.models import User
+from app.auth.roles import Permission
 from app.auth.security import verify_upload_token
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
@@ -32,6 +35,11 @@ def _extract_bearer_token(authorization: str | None = Header(None)) -> str:
     if scheme.lower() != "bearer" or not token.strip():
         raise AppError("AUTH_REQUIRED", "Invalid authorization header.", 401)
     return token.strip()
+
+
+def _require_case_write(db: Session, user_id: str) -> None:
+    user = db.get(User, user_id)
+    assert_permission(user, Permission.CASE_WRITE)
 
 
 @router.post("/{case_id}/files/{modality}", response_model=CaseResponse)
@@ -55,6 +63,8 @@ async def upload_file_with_token(
     token_user_id, token_case_id = result
     if token_case_id != case_id:
         raise AppError("AUTH_REQUIRED", "Upload token does not match this case.", 401)
+
+    _require_case_write(db, token_user_id)
 
     # Build a CaseService scoped to the token's owner — same ownership
     # enforcement as the cookie-authenticated path.
@@ -84,6 +94,7 @@ def complete_case_with_token(
     if token_case_id != case_id:
         raise AppError("AUTH_REQUIRED", "Upload token does not match this case.", 401)
 
+    _require_case_write(db, token_user_id)
     service = CaseService(db, settings, owner_id=token_user_id)
     case = service.complete_case(case_id)
     return service.to_response(case)

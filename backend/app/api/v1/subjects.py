@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, Response
 
-from app.api.deps import get_subject_service
+from app.api.deps import get_activity_service, get_subject_service
+from app.auth.authorization import require_permission
 from app.auth.dependencies import get_current_user
+from app.auth.roles import Permission
 from app.schemas.subjects import (
     ClinicalContextInput,
     ClinicalContextView,
@@ -19,6 +21,7 @@ from app.schemas.subjects import (
     TreatmentEventListResponse,
     TreatmentEventResponse,
 )
+from app.services.activity import ActivityService
 from app.services.subject_service import SubjectService
 
 router = APIRouter(
@@ -26,7 +29,12 @@ router = APIRouter(
 )
 
 
-@router.post("", response_model=SubjectResponse, status_code=201)
+@router.post(
+    "",
+    response_model=SubjectResponse,
+    status_code=201,
+    dependencies=[Depends(require_permission(Permission.SUBJECT_WRITE))],
+)
 def create_subject(
     payload: SubjectCreate,
     service: SubjectService = Depends(get_subject_service),
@@ -40,23 +48,45 @@ def create_subject(
     return service.to_response(service.create_subject(payload.label))
 
 
-@router.get("", response_model=SubjectListResponse)
+@router.get(
+    "",
+    response_model=SubjectListResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def list_subjects(
     service: SubjectService = Depends(get_subject_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> SubjectListResponse:
     """The signed-in account's subjects, newest first."""
-    return service.list_subjects()
+    body = service.list_subjects()
+    activity.record_read(
+        "subject.listed",
+        entity_type="subject",
+        entity_id=activity.owner_id or "subject-list",
+    )
+    return body
 
 
-@router.get("/{subject_id}", response_model=SubjectResponse)
+@router.get(
+    "/{subject_id}",
+    response_model=SubjectResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_subject(
     subject_id: str,
     service: SubjectService = Depends(get_subject_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> SubjectResponse:
-    return service.to_response(service.get_subject(subject_id))
+    subject = service.get_subject(subject_id)
+    activity.record_read("subject.viewed", entity_type="subject", entity_id=subject.subject_id)
+    return service.to_response(subject)
 
 
-@router.patch("/{subject_id}", response_model=SubjectResponse)
+@router.patch(
+    "/{subject_id}",
+    response_model=SubjectResponse,
+    dependencies=[Depends(require_permission(Permission.SUBJECT_WRITE))],
+)
 def update_subject(
     subject_id: str,
     payload: SubjectUpdate,
@@ -78,7 +108,11 @@ def update_subject(
     )
 
 
-@router.delete("/{subject_id}", status_code=204)
+@router.delete(
+    "/{subject_id}",
+    status_code=204,
+    dependencies=[Depends(require_permission(Permission.SUBJECT_WRITE))],
+)
 def delete_subject(
     subject_id: str,
     service: SubjectService = Depends(get_subject_service),
@@ -92,10 +126,15 @@ def delete_subject(
     return Response(status_code=204)
 
 
-@router.get("/{subject_id}/timeline", response_model=SubjectTimelineResponse)
+@router.get(
+    "/{subject_id}/timeline",
+    response_model=SubjectTimelineResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_timeline(
     subject_id: str,
     service: SubjectService = Depends(get_subject_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> SubjectTimelineResponse:
     """A subject's studies in time order, with volume change between them.
 
@@ -104,13 +143,20 @@ def get_timeline(
     carries the reason why. Volumes are compared, images are not co-registered,
     and no response category is produced.
     """
-    return service.timeline(subject_id)
+    body = service.timeline(subject_id)
+    activity.record_read("subject.timeline_viewed", entity_type="subject", entity_id=subject_id)
+    return body
 
 
-@router.get("/{subject_id}/rano", response_model=SubjectRanoResponse)
+@router.get(
+    "/{subject_id}/rano",
+    response_model=SubjectRanoResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_rano_series(
     subject_id: str,
     service: SubjectService = Depends(get_subject_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> SubjectRanoResponse:
     """RANO response assessment for the subject's series.
 
@@ -118,13 +164,20 @@ def get_rano_series(
     corrected threshold cannot leave a stale category behind. Undated studies are
     excluded and listed; studies with no entered assessment are listed too.
     """
-    return service.rano_series(subject_id)
+    body = service.rano_series(subject_id)
+    activity.record_read("rano.series_viewed", entity_type="subject", entity_id=subject_id)
+    return body
 
 
-@router.get("/{subject_id}/treatment", response_model=TreatmentEventListResponse)
+@router.get(
+    "/{subject_id}/treatment",
+    response_model=TreatmentEventListResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def list_treatment_events(
     subject_id: str,
     service: SubjectService = Depends(get_subject_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> TreatmentEventListResponse:
     """The subject's treatment events, earliest first.
 
@@ -132,10 +185,17 @@ def list_treatment_events(
     which source supplied them, so a legacy single date is distinguishable from
     real courses.
     """
-    return service.treatment_events(subject_id)
+    body = service.treatment_events(subject_id)
+    activity.record_read("treatment.viewed", entity_type="subject", entity_id=subject_id)
+    return body
 
 
-@router.post("/{subject_id}/treatment", response_model=TreatmentEventResponse, status_code=201)
+@router.post(
+    "/{subject_id}/treatment",
+    response_model=TreatmentEventResponse,
+    status_code=201,
+    dependencies=[Depends(require_permission(Permission.TREATMENT_WRITE))],
+)
 def add_treatment_event(
     subject_id: str,
     payload: TreatmentEventInput,
@@ -150,7 +210,11 @@ def add_treatment_event(
     return service.treatment_event_response(service.add_treatment_event(subject_id, payload))
 
 
-@router.put("/treatment/{event_id}", response_model=TreatmentEventResponse)
+@router.put(
+    "/treatment/{event_id}",
+    response_model=TreatmentEventResponse,
+    dependencies=[Depends(require_permission(Permission.TREATMENT_WRITE))],
+)
 def update_treatment_event(
     event_id: str,
     payload: TreatmentEventInput,
@@ -159,7 +223,11 @@ def update_treatment_event(
     return service.treatment_event_response(service.update_treatment_event(event_id, payload))
 
 
-@router.delete("/treatment/{event_id}", status_code=204)
+@router.delete(
+    "/treatment/{event_id}",
+    status_code=204,
+    dependencies=[Depends(require_permission(Permission.TREATMENT_WRITE))],
+)
 def delete_treatment_event(
     event_id: str,
     service: SubjectService = Depends(get_subject_service),
@@ -169,10 +237,15 @@ def delete_treatment_event(
     return Response(status_code=204)
 
 
-@router.get("/{subject_id}/pathology", response_model=PathologyReconciliationResponse)
+@router.get(
+    "/{subject_id}/pathology",
+    response_model=PathologyReconciliationResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_pathology(
     subject_id: str,
     service: SubjectService = Depends(get_subject_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> PathologyReconciliationResponse:
     """The recorded pathology, reconciled against what the models predicted.
 
@@ -180,10 +253,16 @@ def get_pathology(
     recorded here. The grade compared is the one from the subject's most recent
     dated study with a completed grade, and that study is named in the response.
     """
-    return service.pathology_reconciliation(subject_id)
+    body = service.pathology_reconciliation(subject_id)
+    activity.record_read("pathology.viewed", entity_type="subject", entity_id=subject_id)
+    return body
 
 
-@router.put("/{subject_id}/pathology", response_model=PathologyResponse)
+@router.put(
+    "/{subject_id}/pathology",
+    response_model=PathologyResponse,
+    dependencies=[Depends(require_permission(Permission.CLINICAL_WRITE))],
+)
 def save_pathology(
     subject_id: str,
     payload: PathologyInput,
@@ -199,7 +278,11 @@ def save_pathology(
     return service.pathology_response(service.upsert_pathology(subject_id, payload))
 
 
-@router.delete("/{subject_id}/pathology", status_code=204)
+@router.delete(
+    "/{subject_id}/pathology",
+    status_code=204,
+    dependencies=[Depends(require_permission(Permission.CLINICAL_WRITE))],
+)
 def delete_pathology(
     subject_id: str,
     service: SubjectService = Depends(get_subject_service),
@@ -209,10 +292,15 @@ def delete_pathology(
     return Response(status_code=204)
 
 
-@router.get("/{subject_id}/clinical-context", response_model=ClinicalContextView)
+@router.get(
+    "/{subject_id}/clinical-context",
+    response_model=ClinicalContextView,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_clinical_context(
     subject_id: str,
     service: SubjectService = Depends(get_subject_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> ClinicalContextView:
     """The demographic and clinical context a user recorded for this subject.
 
@@ -220,10 +308,16 @@ def get_clinical_context(
     When no record has been saved, the response says so and leaves every field
     null. It does not invent an age, a sex, a KPS, symptoms, or a steroid dose.
     """
-    return service.clinical_context_view(subject_id)
+    body = service.clinical_context_view(subject_id)
+    activity.record_read("clinical_context.viewed", entity_type="subject", entity_id=subject_id)
+    return body
 
 
-@router.put("/{subject_id}/clinical-context", response_model=ClinicalContextView)
+@router.put(
+    "/{subject_id}/clinical-context",
+    response_model=ClinicalContextView,
+    dependencies=[Depends(require_permission(Permission.CLINICAL_WRITE))],
+)
 def save_clinical_context(
     subject_id: str,
     payload: ClinicalContextInput,
@@ -239,7 +333,11 @@ def save_clinical_context(
     return service.to_clinical_context_view(record)
 
 
-@router.delete("/{subject_id}/clinical-context", status_code=204)
+@router.delete(
+    "/{subject_id}/clinical-context",
+    status_code=204,
+    dependencies=[Depends(require_permission(Permission.CLINICAL_WRITE))],
+)
 def delete_clinical_context(
     subject_id: str,
     service: SubjectService = Depends(get_subject_service),
@@ -249,10 +347,15 @@ def delete_clinical_context(
     return Response(status_code=204)
 
 
-@router.get("/{subject_id}/resection", response_model=SubjectResectionResponse)
+@router.get(
+    "/{subject_id}/resection",
+    response_model=SubjectResectionResponse,
+    dependencies=[Depends(require_permission(Permission.PATIENT_DATA_READ))],
+)
 def get_resection(
     subject_id: str,
     service: SubjectService = Depends(get_subject_service),
+    activity: ActivityService = Depends(get_activity_service),
 ) -> SubjectResectionResponse:
     """Extent of resection across every recorded surgery.
 
@@ -261,4 +364,6 @@ def get_resection(
     percentage and the residual volume are reported, with the post-operative
     study's timing against the 72-hour window.
     """
-    return service.resection(subject_id)
+    body = service.resection(subject_id)
+    activity.record_read("resection.viewed", entity_type="subject", entity_id=subject_id)
+    return body

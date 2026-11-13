@@ -58,7 +58,7 @@ def get_activity_service(
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
 ) -> Generator[ActivityService, None, None]:
-    yield ActivityService(session, owner_id=user.id)
+    yield ActivityService(session, owner_id=user.id, actor_role=user.role)
 
 
 def get_correction_service(
