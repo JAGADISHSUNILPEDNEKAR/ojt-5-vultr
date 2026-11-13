@@ -4,6 +4,7 @@ import { useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { confirmError, passwordError, passwordStrength } from "../auth/validation";
 import { changePassword, updateProfile } from "../lib/api";
+import { roleLabel } from "../lib/audit";
 import { ApiError } from "../types/api";
 import { FormAlert, PasswordField, TextField } from "./auth/AuthLayout";
 import { StrengthMeter } from "./auth/SignupPage";
@@ -73,6 +74,7 @@ function ProfileSection() {
       </h2>
       <dl className="mt-4 space-y-2 text-sm">
         <Row label="Email" value={user.email} />
+        <Row label="Role" value={roleLabel(user.role)} />
         <Row label="Member since" value={formatDate(user.created_at)} />
         <Row label="Last sign-in" value={formatDate(user.last_login_at)} />
       </dl>

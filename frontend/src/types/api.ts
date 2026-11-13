@@ -153,6 +153,7 @@ export interface AuthUser {
   id: string;
   full_name: string;
   email: string;
+  role: string;
   created_at: string | null;
   last_login_at: string | null;
 }
@@ -1228,12 +1229,13 @@ export interface SubjectResectionResponse {
   note: string;
 }
 
-// ─── Activity history ───────────────────────────────────────────────────────
+// ─── Audit trail ────────────────────────────────────────────────────────────
 
 /**
  * One recorded action. `changed_fields` names the fields a write touched and
  * deliberately carries no values, so the feed is never a second copy of clinical
  * data. `entity_id` may refer to something since deleted — that is the point.
+ * `actor_role` is the role stored on the event, not the account's role now.
  */
 export interface ActivityEventResponse {
   event_id: string;
@@ -1243,8 +1245,24 @@ export interface ActivityEventResponse {
   action: string;
   entity_type: string;
   entity_id: string;
+  actor_role: string | null;
+  outcome: string | null;
+  request_id: string | null;
   changed_fields: string[];
   detail: string | null;
+}
+
+/** Recompute of the whole chain. Valid is true only after that recompute succeeds. */
+export interface AuditVerificationResponse {
+  valid: boolean;
+  scope: string;
+  algorithm: string;
+  checked_through_sequence: number;
+  chain_head_sequence: number;
+  chain_head_matches: boolean;
+  first_invalid_sequence: number | null;
+  reason: string | null;
+  event_count: number;
 }
 
 export interface ActivityListResponse {
@@ -1252,8 +1270,9 @@ export interface ActivityListResponse {
   total: number;
   limit: number;
   offset: number;
-  /** Says what this is not: owner-scoped, no tamper detection. */
+  /** §7.12 disclaimer, verbatim. */
   scope_note: string;
+  verification: AuditVerificationResponse;
 }
 
 // ─── Pathology and molecular profile ────────────────────────────────────────

@@ -124,8 +124,8 @@ function SubjectList() {
               Do not enter a patient name, a medical record number, or any other
               identifying information
             </strong>{" "}
-            — this is a research prototype with no PHI handling, no
-            de-identification and no audit trail.
+            — this is a research prototype with no PHI handling and no
+            de-identification.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

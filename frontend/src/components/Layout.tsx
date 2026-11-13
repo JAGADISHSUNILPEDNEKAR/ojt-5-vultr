@@ -76,7 +76,7 @@ export function Layout({ children }: LayoutProps) {
                 isActive ? "font-semibold text-ink-950" : "text-ink-500 hover:text-ink-950"
               }
             >
-              Activity
+              Audit Trail
             </NavLink>
             <ProfileMenu />
           </nav>

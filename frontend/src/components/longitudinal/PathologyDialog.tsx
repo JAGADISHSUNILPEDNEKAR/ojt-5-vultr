@@ -216,7 +216,7 @@ export function PathologyDialog({
             <strong className="font-semibold text-ink-700">
               Do not paste the pathology report and do not enter identifiers
             </strong>{" "}
-            — this is a research prototype with no PHI handling and no audit trail.
+            — this is a research prototype with no PHI handling and no de-identification.
           </p>
         </div>
 
