@@ -153,8 +153,10 @@ omission is visible. This is the same rule the volume timeline applies.
   new-lesion rule is left to the reader, and every new-lesion reason says so.
 - **Clinical deterioration "not attributable to another cause"** is the reader's
   judgement; the calculator takes the entered status at face value and says so.
-- A single reader entering values is not a reviewed assessment, and nothing here
-  records who entered them — there is no audit trail in this application yet.
+- A single reader entering values is not a reviewed assessment. Saving the row
+  records who did it, and the role they held then, on the audit trail. That
+  record is operational traceability. It is not a second reader and it is not
+  a regulatory audit.
 
 ## 7. RANO 2.0, as implemented
 

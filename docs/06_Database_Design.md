@@ -121,3 +121,21 @@ or `volume.nii.gz`, outside `input/`. Deleting the row deletes that file only.
 The four modality files, segmentation, measurements, and result rows are not
 columns of this table and are not updated when it changes. See
 `docs/reference_sequences.md`.
+
+## Roles and the audit trail (target.md item 16)
+
+`users.role` is `VARCHAR(32)`, not null, default `researcher`. Existing rows
+with a null or blank role are set to `researcher` at startup. The column is
+added through `_ADDITIVE_COLUMNS` in `backend/app/db/session.py`.
+
+`activity_events` keeps its monotonic `sequence` primary key and plain-string
+`entity_id`. Additive columns: `actor_role`, `prev_hash`, `event_hash`,
+`request_id`, `outcome`. A unique index `uq_activity_events_prev_hash` is
+created after historical rows are hashed, so a second row cannot name the same
+predecessor. Deleting a case or subject does not delete these rows.
+
+`audit_chain_head` is one row (`id = 1`) with `sequence` and `event_hash`.
+Startup creates it at sequence 0 and 64 hex zeros when it is missing, then
+hashes only a trailing unhashed suffix. A second startup does not rewrite a
+row that already has `event_hash` and does not rewind the head. See
+`docs/activity_history.md`.

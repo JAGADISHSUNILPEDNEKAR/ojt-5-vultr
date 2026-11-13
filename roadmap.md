@@ -108,7 +108,7 @@ In order. Each step is useless without the one before it.
 | **Manual contour correction** ✅ **done** — upload a corrected mask; model output preserved beside it | A radiologist will not sign off on a contour they cannot edit. Grade and type are deliberately *not* recomputed |
 | **Viewer measurement tools** ✅ **done** — caliper, region with mean±SD, and key images, all saved on the case | W/L presets and a cursor intensity readout still absent. Intensity is labelled arbitrary units |
 | **2×2 linked multi-sequence compare** | Readers compare T1ce / T2 / FLAIR simultaneously; thumbnails are previews, not panes |
-| **Audit trail, roles, de-identification on ingest** | ⚠️ **partly done** — an append-only *activity history* ships (writes + exports, owner-scoped); it is deliberately **not** called an audit trail, because roles and tamper-resistant storage are missing. See [docs/activity_history.md](docs/activity_history.md) §6 |
+| **Audit trail and roles** | ✅ **done** — five roles, owner scope unchanged, read events, SHA-256 chain. Operational traceability only; not assessed against 21 CFR Part 11 or HIPAA. See [docs/activity_history.md](docs/activity_history.md). De-identification on ingest is still open (target.md item 17) |
 | **Tumor board packet** ✅ **done** | De-identified key slices, volume table, RANO criteria and calculated category, treatment chronology, pathology and extent of resection, as one PDF. Profile `packet-v1` is on by default and cannot be switched off. This is de-identification, not anonymisation |
 
 ---
@@ -134,9 +134,10 @@ this document.
 
 DICOM ingest / DICOM SEG / RTSTRUCT / DICOMweb · HL7-FHIR DiagnosticReport ·
 calibrated uncertainty map (needs a calibration study first) · Postgres +
-object storage and multi-instance. The single-worker in-process queue and
-SQLite cannot serve concurrent readers regardless, so roles and concurrency
-must land before any departmental use.
+object storage and multi-instance. Roles shipped with target.md item 16.
+The single-worker in-process queue and SQLite still cannot serve concurrent
+readers, so concurrency must land before any departmental use. Item 16 does
+not make this prototype ready for that use.
 
 ---
 
@@ -172,7 +173,7 @@ must land before any departmental use.
 | P1-5 Treatment timeline | **done** — merged treatment/imaging chronology; multi-course radiotherapy now drives the RANO window per study |
 | P2 Pathology + molecular record | **done** |
 | P2 Model-vs-pathology reconciliation | **done** — includes the cohort-premise check |
-| P2 Activity history | **done** — append-only, writes and exports; roles still absent, so not an audit trail |
+| P2 Audit trail (target.md item 16) | **done** — roles, read events, and a SHA-256 chain over the existing append-only log. The screen is Audit Trail. `scope_note` is the §7.12 sentence. Attending radiologist and researcher share one owner-scoped permission set until there is a credentialing path. The chain is tamper evidence, not immutability. See [docs/activity_history.md](docs/activity_history.md) |
 | P2 Extent of resection | **done** — per surgery, with the 72-hour window resolved as far as dates allow |
 | P2 Contour correction | **done** — upload path with full provenance, and an in-viewer brush and eraser on a separate working copy. The model mask is not edited. Save uses the item 9 writer and the existing correction endpoint |
 | P2 Viewer measurement tools | **done** — distance + region, saved on the case with sequence and slice |
@@ -188,4 +189,4 @@ must land before any departmental use.
 | Demographic and clinical context (target.md item 14) | **done** — one user-entered record per subject: age in years, sex, KPS (0–100, steps of 10), presenting symptoms, and baseline steroid dose in mg/day dexamethasone-equivalent. Null stays null; an entered zero stays zero. Shown on the subject page and beside the grade and tumour-type output, with the §7.10 sentence. Not passed to either model. Not an adjusted grade. The tumor board packet includes the saved values. The Item 6 PDF report does not. See [docs/clinical_context.md](docs/clinical_context.md) |
 | Reference-sequence viewing (target.md item 15) | **done** — one optional `.nii` or `.nii.gz` per ready study (`adc`, `rcbv`, or `mrs_map`), stored outside `input/` and shown in the item 4 grid only when the reader puts it in one pane. Header mismatch is stored and withheld; nothing is resampled. No measurement, and no path into segmentation, grade, tumour type, or input similarity. The §7.11 sentence is on the pane. 4D DSC/DCE, pharmacokinetic modelling, and MRS spectra stay deferred. See [docs/reference_sequences.md](docs/reference_sequences.md) |
 | Client-side NIfTI writer (target.md item 9) | **done** — `frontend/src/lib/niftiWriter.ts` round-trips little-endian NIfTI-1 and NIfTI-2. Header geometry is copied, not rebuilt. Unchanged voxel bytes are preserved. Correction labels stay `{0, 1, 2, 4}`. A file it writes is accepted by `PUT /api/v1/results/{id}/correction`. Item 10 reuses this writer for the working correction |
-| P2 (remaining) | **roles** · read events |
+| P2 (remaining) | de-identification on ingest (target.md item 17). Roles and read events shipped with item 16 |

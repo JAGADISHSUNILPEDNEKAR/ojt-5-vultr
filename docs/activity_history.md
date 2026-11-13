@@ -1,114 +1,174 @@
-# Activity history
+# Audit trail
 
-**Status:** shipped. Built 2026-10-04.
-**What it is:** an append-only record of what was done in an account.
-**What it is not:** a compliance audit trail. See §2 before describing it as one.
+**Status:** shipped as target.md item 16.
+**Filename:** this document keeps the name `activity_history.md`. The product name is **Audit Trail**.
+**API path:** `GET /api/v1/activity` and `GET /api/v1/activity/verification` stay, so existing clients keep working. The screen is `/app/activity`.
+
+The record is an append-only, hash-chained log of reads, writes, deletes, and exports of patient-derived data. It is operational traceability for a research prototype. It is not a regulatory audit system.
+
+The sentence below is `AUDIT_TRAIL_DISCLAIMER` in `backend/app/services/audit_chain.py` and `frontend/src/lib/audit.ts`. The list response copies it into `scope_note`. The page renders `scope_note` verbatim.
+
+> Access and modification events are recorded and hash-chained. This record is for operational traceability in a research prototype. It has not been assessed against 21 CFR Part 11, HIPAA technical safeguards, or any other regulatory audit standard.
+
+Nothing in the application calls the chain immutable, claims 21 CFR Part 11 or HIPAA compliance, or says the prototype is ready for departmental or clinical deployment.
 
 ---
 
-## 1. Why it was built now
+## 1. Roles
 
-The application had reached the point where it stores pathology results,
-molecular markers, treatment history and RANO criteria, with no record of who
-entered or changed any of it. Three separate forms warn users away from entering
-identifiers *because* that infrastructure did not exist. Every increment that
-added clinical data made that gap more load-bearing.
+Stored on `users.role`. Machine values and display names:
 
-## 2. What it is not, and why the name matters
-
-The roadmap called this an "audit trail". It is not one, and it is not named one
-anywhere in the product.
-
-An audit trail's purpose is **review by someone other than the actor**, with
-resistance to tampering. This has neither:
-
-- **Owner-scoped.** The only person who can read an event is the person it
-  records. There are no roles, so there is no reviewer.
-- **Operator-controlled storage.** Events live in the same SQLite database the
-  operator owns and can edit directly.
-- **No tamper detection.** Nothing signs or chains the rows.
-
-So it is called an **activity history**, and `scope_note` on every API response
-says all three limitations in full. The frontend renders that note verbatim
-rather than paraphrasing it into something softer, and a test asserts the page
-uses the phrase "audit trail" exactly once — in the backend's own disclaimer.
-
-What it *is* genuinely good for: reconstructing how a record got to its current
-state, noticing that a study date was corrected twice, and seeing when data left
-the application.
-
-## 3. Three rules in the implementation
-
-**Append only.** There is no update and no delete path, not even for the owner. A
-log that can be rewritten records nothing. A test asserts that `POST`, `PUT`,
-`PATCH` and `DELETE` on `/api/v1/activity` are all unrouted.
-
-**Events outlive their entities.** `entity_id` is a plain string, deliberately
-**not** a foreign key. The single most valuable thing this table can say is who
-deleted something, and a cascade would erase exactly that record along with the
-row it describes. Two tests cover it: deleting a case leaves both its creation
-and its deletion events; deleting a subject leaves its pathology history.
-
-**Field names, never values.** A write records which fields it touched. Copying
-the values would duplicate clinical data into a second table that nothing else
-protects, and the useful question is "who changed the IDH status" — the record
-itself answers "to what". A test asserts the recorded event for a pathology write
-contains the field names and not the value `wildtype`.
-
-## 4. Ordering is by sequence, not timestamp
-
-The first implementation ordered by `occurred_at` with the event id as a
-tiebreaker, and the ordering tests failed: several events recorded in one
-transaction share a timestamp to the second, so the feed fell back to comparing
-random UUIDs.
-
-The table therefore has a monotonic `sequence` as its primary key, and the feed
-orders by it. That also gives the table a **weak** tamper-evidence property — a
-gap means a row was removed — though only a weak one, since the operator controls
-the database and could renumber. The sequence is exposed in the API and shown in
-the UI so the ordering is inspectable rather than assumed.
-
-## 5. What is recorded
-
-A controlled vocabulary, in `app/services/activity.py`. An unknown action is
-logged and dropped rather than written, so the feed cannot fill with one-off
-spellings of the same event.
-
-| Group | Actions |
+| Value | Display name |
 |---|---|
-| Cases | `case.created`, `case.deleted`, `case.timepoint_assigned`, `case.analysis_started` |
-| Subjects | `subject.created`, `subject.updated`, `subject.deleted` |
-| Clinical records | `pathology.recorded`, `pathology.deleted`, `clinical_context.recorded`, `clinical_context.deleted`, `rano.recorded` |
-| Treatment | `treatment.added`, `treatment.updated`, `treatment.deleted` |
-| Exports | `export.measurements_csv`, `export.segmentation`, `export.capture`, `export.report_pdf`, `export.tumor_board_packet` |
+| `attending_radiologist` | Attending radiologist |
+| `resident` | Resident |
+| `oncologist` | Oncologist |
+| `researcher` | Researcher |
+| `auditor` | Auditor |
 
-`export.tumor_board_packet` is recorded only after a packet PDF has been
-assembled. The detail names the de-identification profile (`packet-v1`), the
-capture count and the result ids. It does not copy a subject label, an account
-name, an email address or a filename. A failed assembly does not record an export.
+Signup and migration both set `researcher`. Open registration has no credentialing step, so a new account is not an attending radiologist, an oncologist, or an auditor. A missing or blank role is filled with `researcher` at startup. A stored value that is not one of the five (`superuser`, empty after a hand edit that bypasses the check) grants no permissions.
 
-**Exports are recorded because an export is the moment data leaves the
-application** — the event most worth having a record of. Only the *attachment*
-form of a segmentation download counts: the viewer streams the same file inline
-on every slice change and would otherwise flood the feed. A test pins that
-distinction.
+`unrecorded` is not a role and not a permission. It is the `actor_role` written onto events that existed before this column, so a historical row is not labelled with a role the account did not have at the time.
 
-**Recording never fails the caller.** `ActivityService.record` catches
-everything: a dropped event must not fail a deletion, an export or a save. A
-failure is logged and the caller continues.
+Users cannot set a role on signup (`extra=forbid` rejects a `role` field), on profile update (name only), or through any HTTP route. `AuthService.assign_role` exists for an operator running code against the database. It is not mounted. There is no public administrator API and no role that can change another account's role.
 
-## 6. What would have to change to make it an audit trail
+## 2. Permission matrix
 
-In rough order of dependency:
+Checks live in `backend/app/auth/authorization.py`. A route dependency calls `require_permission` before the handler loads a record. The frontend hiding a control is not authorization.
 
-1. **Roles.** An administrator who can read other users' events. Without a
-   reviewer, there is no accountability — this is the blocking item.
-2. **Append-only storage.** A separate write-only destination, or hash-chained
-   rows, so the operator cannot silently edit history.
-3. **Read events.** `case.viewed` and `result.viewed`, which are not recorded
-   today. The roadmap's "who viewed what" is the half of this that is missing;
-   writes and exports are covered, reads are not.
-4. **Retention and export** of the log itself, separate from the data it
-   describes.
+| Permission | Attending | Resident | Oncologist | Researcher | Auditor |
+|---|---|---|---|---|---|
+| `patient_data.read` | yes | yes | yes | yes | yes |
+| `case.write` | yes | yes | yes | yes | |
+| `case.delete` | yes | | | yes | |
+| `segmentation.write` | yes | yes | | yes | |
+| `reference.write` | yes | yes | | yes | |
+| `subject.write` | yes | | yes | yes | |
+| `clinical.write` | yes | | yes | yes | |
+| `rano.write` | yes | | yes | yes | |
+| `treatment.write` | yes | | yes | yes | |
+| `export` | yes | yes | yes | yes | |
+| `audit.read` | yes | yes | yes | yes | |
 
-Until at least (1) and (2), the honest name is the one in use.
+`case.write` covers creating a case, uploading MRI, completing a study, assigning a timepoint, and starting prediction. `segmentation.write` covers measurements, key images, corrections, and captures. `clinical.write` covers pathology and clinical context. `export` covers CSV, report PDF, tumor-board PDF, and `download=true` on a file route.
+
+**Unresolved policy.** `attending_radiologist` and `researcher` currently hold the same owner-scoped set. Restricting the default research account would remove capabilities the product already had, and there is no public way to restore them. Resident, oncologist, and auditor are narrower. That equality is a credentialing decision left open, not a decorative label.
+
+No permission grants a global bypass. An unknown role is an empty set.
+
+## 3. Ownership stays absolute
+
+`owner_id` is unchanged. A role never opens another account's case, subject, result, volume, correction, report, pathology, clinical context, RANO row, treatment event, reference volume, or measurement.
+
+- Own record and allowed permission: the handler runs.
+- Own record and denied permission: 403 `ROLE_FORBIDDEN`, before the body is returned. A denied write does not record a successful change.
+- Another account's id and an allowed permission: 404, the same as before. The handler's owner filter still applies.
+- Another account's id and a denied permission: 403. The permission check runs before lookup, so a denied role does not learn whether the id exists.
+
+The audit list is the signed-in account's events. Verification walks the whole chain and does not return another account's event bodies.
+
+## 4. Read-route inventory
+
+A successful read of patient-derived data is recorded with `ActivityService.record_read` after the ownership check succeeds. `detail` carries an artifact name, a capture id, or `limit`/`offset`. It does not carry clinical values, MRI bytes, report text, or symptoms.
+
+| GET | Event |
+|---|---|
+| `/api/v1/cases` | `case.listed` (`entity_id` is the owner id) |
+| `/api/v1/cases/{case_id}` | `case.viewed` |
+| `/api/v1/cases/{case_id}/artifacts/{artifact}` | `case.volume_viewed` |
+| `/api/v1/cases/{case_id}/measurements` | `measurement.viewed` |
+| `/api/v1/cases/{case_id}/key-images` | `key_image.viewed` |
+| `/api/v1/cases/{case_id}/rano` | `rano.viewed` |
+| `/api/v1/cases/{case_id}/reference-volume` | `reference_volume.viewed` |
+| `/api/v1/cases/{case_id}/reference-volume/file` | `reference_volume.file_viewed` |
+| `/api/v1/cases/{case_id}/tumor-board-packet` | `tumor_board.viewed` |
+| `/api/v1/subjects` | `subject.listed` |
+| `/api/v1/subjects/{subject_id}` | `subject.viewed` |
+| `/api/v1/subjects/{subject_id}/timeline` | `subject.timeline_viewed` |
+| `/api/v1/subjects/{subject_id}/rano` | `rano.series_viewed` |
+| `/api/v1/subjects/{subject_id}/treatment` | `treatment.viewed` |
+| `/api/v1/subjects/{subject_id}/pathology` | `pathology.viewed` |
+| `/api/v1/subjects/{subject_id}/clinical-context` | `clinical_context.viewed` |
+| `/api/v1/subjects/{subject_id}/resection` | `resection.viewed` |
+| `/api/v1/results/{result_id}` | `result.viewed` |
+| `/api/v1/results/{result_id}/measurements` | `result.measurements_viewed` |
+| `/api/v1/results/{result_id}/report` | `report.viewed` |
+| `/api/v1/results/{result_id}/classification` | `result.classification_viewed` |
+| `/api/v1/results/{result_id}/who-grade` | `result.who_grade_viewed` |
+| `/api/v1/results/{result_id}/artifacts/segmentation` inline | `segmentation.viewed` |
+| `/api/v1/results/{result_id}/artifacts/segmentation-corrected` inline | `segmentation.corrected_viewed` |
+| `/api/v1/results/{result_id}/captures` | `capture.listed` |
+| `/api/v1/results/{result_id}/captures/{capture_id}` inline | `capture.viewed` |
+
+`download=true` on segmentation, corrected segmentation, or a capture is an export (`export.segmentation`, `export.segmentation_corrected`, `export.capture`) and requires `export`. It is not also recorded as a read. CSV measurements, the report PDF, and the tumor-board PDF are exports only.
+
+These GETs are not patient-data reads and are not logged as one: `/api/v1/health`, `/api/v1/model/info`, `/api/v1/auth/me`, `/api/v1/jobs`, `/api/v1/jobs/{job_id}`, `/api/v1/activity`, `/api/v1/activity/verification`. Job polling is authorized with `patient_data.read` and writes no event. Listing the trail does not record a read of the trail.
+
+An inline volume or segmentation response still sends bytes to the viewer. That is a read. An auditor can open it and cannot export CSV or PDF. Repeated fetches of the same volume, segmentation, reference file, capture, classification, or WHO-grade payload inside 15 minutes reuse the existing success event instead of appending another row. Opening a case is not coalesced. A case open is not a download.
+
+## 5. Event semantics
+
+Each row stores `event_id`, monotonic `sequence`, `occurred_at`, `user_id` (the owner whose account the event belongs to), `actor_role` at event time, `action`, `entity_type`, `entity_id` (plain string, not a foreign key), `changed_fields` (sorted field names, never values), `detail` (short operational note), `request_id` when the request middleware set one, `outcome`, `prev_hash`, and `event_hash`.
+
+`outcome` is `recorded` for a write or export and `success` for a read. A failed ownership check is not a successful read and is not written. A write that the service refuses is not written as a success.
+
+`actor_role` is copied onto the row. Changing the account's role later does not rewrite past events.
+
+## 6. Append-only
+
+There is no update and no delete route for events, and no service method that edits one. `POST`, `PUT`, `PATCH`, and `DELETE` on `/api/v1/activity` and `/api/v1/activity/verification` are unrouted. Deleting a case or a subject does not cascade into `activity_events`. A correction to the record of an event would be a new event.
+
+Users cannot delete, update, or suppress their own rows. A query parameter, header, or client flag does not turn recording off.
+
+## 7. Hash and canonical form
+
+Algorithm: SHA-256. The digest is the hex SHA-256 of the UTF-8 canonical JSON of one object, with this field order:
+
+`hash_alg`, `sequence`, `event_id`, `user_id`, `actor_role`, `occurred_at`, `action`, `entity_type`, `entity_id`, `changed_fields`, `detail`, `request_id`, `outcome`, `prev_hash`.
+
+`hash_alg` inside the payload is the string `sha256`. JSON uses `ensure_ascii=True`, separators `( ",", ":" )`, and JSON null for a missing value. `changed_fields` is the stored comma-separated sorted string, or null. Timestamps are UTC `YYYY-MM-DDTHH:MM:SS.ffffffZ`. A naive datetime is treated as UTC. The digest does not depend on Python dict insertion order.
+
+The predecessor of sequence 1 is the genesis value: 64 hex zeros. It is not itself a digest.
+
+## 8. Genesis and chain head
+
+`audit_chain_head` is one row, `id = 1`, holding the latest `sequence` and `event_hash`. A fresh database starts at sequence 0 and the genesis hash, with `event_count` 0. Verification of that state is valid.
+
+## 9. Concurrency
+
+Appends serialize on the head row: `UPDATE audit_chain_head SET sequence = sequence WHERE id = 1`, then read the head, insert the next sequence, set `prev_hash` from the head (genesis when the head is 0), compute the digest, advance the head, and flush. The insert and the head update commit in the same transaction. The sequence comes from that row, not from a process-local counter. SQLite is opened with a 30-second busy timeout so a second writer waits. A unique index on `prev_hash` rejects a second row that names the same predecessor. The code does not assume SQLite's default isolation is enough on its own.
+
+## 10. Verification
+
+`verify_chain` walks every event in sequence order and recomputes each digest. It does not update, delete, or repair a row. It reports the first invalid sequence and a reason:
+
+`invalid_genesis`, `sequence_gap`, `previous_hash_mismatch`, `missing_event_hash`, `payload_hash_mismatch`, `missing_chain_head`, `chain_head_mismatch`.
+
+A missing middle row is reported as `sequence_gap` before the predecessor check, because the next row's `prev_hash` still names the deleted event. `checked_through_sequence` is the last good sequence, or 0 when the first event fails. `scope` is `full_chain`. The UI says the chain is verified only when `valid` is true, and it shows an integrity warning otherwise, including the last verified sequence.
+
+Deleting the tail and rewinding the head to the new tail leaves a prefix that still verifies. The verifier cannot see a row that is no longer there and whose head was moved to match. That is an operator trust boundary, not a silent repair.
+
+## 11. Historical migration
+
+Startup calls `ensure_audit_chain` after the additive columns in `backend/app/db/session.py`:
+
+- `users.role` `VARCHAR(32) NOT NULL DEFAULT 'researcher'`
+- `activity_events.actor_role`, `prev_hash`, `event_hash`, `request_id`, `outcome`
+
+Existing users with a null or blank role become `researcher`. User ids, ownership, and sessions are not rewritten. Existing event payloads, timestamps, and sequences are not rewritten. Only a trailing run of rows that have no `event_hash`, after a prefix that already verifies, is hashed. Those filled rows get `actor_role = unrecorded` and `outcome = recorded`. Their hashes are a retrospective integrity baseline. They are not evidence the rows were tamper-evident before the migration. A hole in front of an already-hashed row is left alone. The head moves forward to the last chained sequence and is never rewound by migration. A second startup does not rehash a row that already has `event_hash`.
+
+## 12. Failure handling
+
+Writes and exports use `record`. It appends inside a savepoint and swallows a failure so a deletion, export, or save still completes. The dropped event is logged.
+
+Reads of patient-derived data use `record_read`. The event is committed with the request. If the append fails, the handler raises `503 AUDIT_UNAVAILABLE` and the response is not a successful unaudited read. The savepoint is rolled back before that error, so a failed attempt is not committed when the session commits the `AppError`.
+
+## 13. Trust boundary
+
+The chain detects a modified payload, a modified hash, a broken predecessor, a reorder that changes sequence or payload, a gap, an invalid genesis link, and a head that does not match the last row. It does not provide absolute immutability. Anyone who can rewrite the database file can rewrite a consistent prefix. It has not been assessed against 21 CFR Part 11, HIPAA technical safeguards, or any other regulatory audit standard. SQLite remains a single-writer database. PostgreSQL is item 19 and is not part of this work.
+
+## 14. What the screen shows
+
+The nav label and the page heading are **Audit Trail**. Each row shows the actor's role at event time, the action, whether it was a read, write, delete, or export, the entity type, the entity id, the timestamp, and the sequence. Field names are shown. Clinical values are not. Verification shows the scope `full chain` and the sequence it reached. A failed verification is an integrity warning. The account page shows the role and does not offer a control to change it.
+
+Pathology and subject warnings still say the prototype has no PHI handling and no de-identification. They no longer say there is no audit trail.

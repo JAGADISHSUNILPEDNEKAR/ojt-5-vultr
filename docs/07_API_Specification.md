@@ -107,6 +107,18 @@ Session-gated. Another account's case is 404. The study must be `READY`.
 
 This is not `GET /artifacts/{name}`. ADC, rCBV, and an MRS map are not artifact names. See `docs/reference_sequences.md`.
 
+## 6d. Roles and audit trail
+
+Session-gated. Another account's patient-derived record stays 404 when the role is allowed to read, and 403 `ROLE_FORBIDDEN` when it is not. Signup ignores a `role` field (422). `PATCH /api/v1/auth/me` still accepts `full_name` only. There is no role-assignment route.
+
+`GET /api/v1/auth/me` includes `role`.
+
+* **List:** `GET /api/v1/activity?limit=&offset=` — the signed-in account's events, newest first. Requires `audit.read`. Each event adds `actor_role`, `outcome`, and `request_id`. `changed_fields` stays a list of names. `scope_note` is the §7.12 sentence. `verification` is a recompute of the whole chain (`valid`, `scope` `full_chain`, `checked_through_sequence`, `chain_head_sequence`, `chain_head_matches`, `first_invalid_sequence`, `reason`, `event_count`) and does not include another account's event bodies.
+* **Verify:** `GET /api/v1/activity/verification` — the same verification object.
+* **Writes:** `POST`, `PUT`, `PATCH`, and `DELETE` on both paths are unrouted (405).
+
+A patient-data GET that cannot store its read event returns `503 AUDIT_UNAVAILABLE` and does not return the record. Query parameters and headers do not disable that write. See `docs/activity_history.md` for the route inventory and the canonical hash.
+
 ## 7. Aggregate Dashboard Metrics
 * **Endpoint:** `GET /api/v1/metrics`
 * **Authorization:** Session-gated

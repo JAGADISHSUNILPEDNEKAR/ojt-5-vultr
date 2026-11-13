@@ -978,8 +978,8 @@ let an untested gene read as a wildtype result.
 
 The `diagnosis` field is a diagnosis *line*, capped at 160 characters, and the
 form says not to paste a report or enter identifiers — a pathology report is
-highly identifying and this application has no PHI handling, no de-identification
-and no audit trail.
+highly identifying and this application has no PHI handling and no
+de-identification.
 
 Secondary payoff worth naming: this is the only route by which the project
 accumulates **real outcome labels** for its own models. Agreement on one subject
@@ -1015,43 +1015,51 @@ The sentence in target.md §7.11 is the disclaimer, shared as
 `REFERENCE_SEQUENCE_DISCLAIMER` and shown on the reference pane. See
 [docs/reference_sequences.md](docs/reference_sequences.md).
 
-## The activity log is a history, and is not named an audit trail
+## The audit trail records reads and writes, and is hash-chained
 
-The roadmap called for an audit trail. What can be delivered without roles is not
-one, so it is not called one: an audit trail exists for **review by someone other
-than the actor**, and this log is owner-scoped, stored in the same database the
-operator controls, with no tamper detection. `scope_note` states all three limits
-on every response, the frontend renders it verbatim, and a test asserts the page
-uses the phrase "audit trail" exactly once — inside that disclaimer.
+Five roles sit on `users.role`: attending radiologist, resident, oncologist,
+researcher, and auditor. Signup and existing accounts default to researcher.
+There is no HTTP route that assigns a role. Permissions are checked on the
+backend before a handler loads a record. `owner_id` is unchanged: a role never
+opens another account's data. Attending radiologist and researcher currently
+share the same owner-scoped permission set, because there is no credentialing
+authority and no public way to restore a capability a default account lost.
+Resident, oncologist, and auditor are narrower. That equality is an unresolved
+policy, documented in [docs/activity_history.md](docs/activity_history.md).
 
-Three rules in `app/services/activity.py`:
+Reads of patient-derived data are events. A successful read is stored before
+the response is treated as audited. If that write fails, the API returns
+`503 AUDIT_UNAVAILABLE` instead of an unaudited success. Writes and exports
+still use best-effort recording so a dropped event does not fail a deletion,
+an export, or a save. Opening a case is one event. Repeated volume and
+segmentation fetches inside 15 minutes collapse to one read. `download=true`,
+CSV, and PDF stay exports. Job polling, health, model info, auth, and the
+trail's own GET are not logged as patient-data reads.
+
+Each row commits to a canonical JSON payload, its sequence, the previous
+hash, and SHA-256. The chain head and the insert commit together. A verifier
+recomputes the chain, reports the first break, and does not repair it.
+Historical rows hashed at migration are a retrospective baseline, with
+`actor_role` `unrecorded`. The chain is tamper evidence against a reader who
+cannot rewrite the database file. It is not immutability, and it has not been
+assessed against 21 CFR Part 11 or HIPAA.
+
+`scope_note` is the §7.12 sentence, verbatim. The screen is titled Audit Trail
+and says the chain is verified only when verification returns `valid: true`.
+
+Three rules in `app/services/activity.py` still hold:
 
 - **Append only.** No update, no delete, not even for the owner; a test asserts
-  every write method on the route is unrouted.
+  every write method on the route is unrouted. Deleting a case does not cascade
+  into the event table.
 - **Events outlive their entities.** `entity_id` is a plain string and
-  deliberately **not** a foreign key — the most valuable thing this table can say
-  is who deleted something, and a cascade would erase that record along with the
-  row it describes.
+  deliberately **not** a foreign key.
 - **Field names, never values.** A write records which fields it touched.
-  Duplicating clinical values into a second table that nothing else protects
-  would be the worse trade, and the record itself already answers "to what".
 
-**Ordering is by a monotonic `sequence`, not by timestamp.** The first version
-ordered by `occurred_at` and the tests caught it: events recorded in one
-transaction share a timestamp to the second, so the feed fell back to comparing
-random UUIDs. The sequence also gives the table weak tamper evidence — a gap means
-a row was removed — and is exposed in the API and UI so the ordering is
-inspectable.
+**Ordering is by a monotonic `sequence`, not by timestamp.** The sequence is
+database-backed. A gap is one of the breaks the verifier reports.
 
-**Exports are recorded**, because an export is the moment data leaves the
-application. Only the attachment form of a segmentation download counts; the
-viewer streams the same file inline on every slice change.
-
-Recording never fails its caller: `record` catches everything, because a dropped
-event must not fail a deletion, an export or a save.
-[docs/activity_history.md](docs/activity_history.md) §6 lists what would have to
-change for the stronger name to be honest — roles first, then append-only
-storage, then read events.
+See [docs/activity_history.md](docs/activity_history.md).
 
 ## Extent of resection answers everything except the question most asked
 
@@ -1222,7 +1230,7 @@ exactly — storing pixels would break the moment the viewport resized.
 The schema **refuses a measurement that cannot be read back as one**: a distance
 with no length, or a region with no area or voxel count, is rejected rather than
 stored as a row that means nothing. Each measurement is attributable — it records
-who made it and when — and is written to the activity history like any other
+who made it and when — and is written to the audit trail like any other
 write.
 
 Ordering repeats the lesson from `activity_events`: the table has a monotonic

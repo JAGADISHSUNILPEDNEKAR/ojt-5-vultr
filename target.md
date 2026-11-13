@@ -646,23 +646,18 @@ departmental use."*
 #### 16. Roles, read events, and the upgrade to an audit trail
 **Size:** L · **Blocks:** 22, and any real deployment · **Disclaimer:** ✅ §7.12
 
-The activity history is append-only and covers writes and exports
-(`docs/activity_history.md`), and the project deliberately **does not call it an
-audit trail** because roles, read-event logging and tamper resistance are absent.
-Fix all three and the name becomes earned.
+The activity history is now the audit trail: five roles, read events, and a
+SHA-256 hash chain (`docs/activity_history.md`). Ownership is unchanged. The
+§7.12 sentence is the disclaimer. The chain is tamper evidence for a research
+prototype. It has not been assessed against 21 CFR Part 11 or HIPAA, and it
+does not make the prototype ready for departmental or clinical deployment.
 
-Roles: attending radiologist · resident · oncologist · researcher · auditor.
-Read events: viewing a case is an access to patient-derived data and is the event
-an audit asks about first. Tamper resistance: hash-chain the event rows.
-
-* **Where:** `auth/models.py` (new `role` column — none exists, §3.6),
-  `auth/dependencies.py`, `api/deps.py`, every route, `services/activity.py`
-  (`ACTIONS` grows read events), `db/session.py:20` `_ADDITIVE_COLUMNS` for the
-  migration
+* **Where:** `auth/models.py` (`role`), `auth/roles.py`, `auth/authorization.py`,
+  `services/activity.py`, `services/audit_chain.py`, `db/session.py`
+  `_ADDITIVE_COLUMNS`, the Audit Trail screen
 * **Acceptance:** roles layer onto the existing `owner_id` scoping and never
   widen it — a role grants no cross-owner access that did not exist. Read-event
-  logging cannot be disabled by a user. Renaming the feature to "audit trail" in
-  the UI is part of **this** item's acceptance and nothing earlier.
+  logging cannot be disabled by a user. The UI name is **Audit Trail**.
 
 ---
 
@@ -990,7 +985,7 @@ Maintain alongside `roadmap.md` §9.
 | 13 | RANO-LGG | 4 | M | §7.9 | **done** |
 | 14 | Demographic / clinical context record | 4 | S | §7.10 | **done** |
 | 15 | Reference-sequence viewing | 4 | M | §7.11 | **done** |
-| 16 | Roles + read events → audit trail | 5 | L | §7.12 | not started |
+| 16 | Roles + read events → audit trail | 5 | L | §7.12 | **done** |
 | 17 | De-identification on ingest | 5 | M | §7.13 | not started |
 | 18 | Retention sweep (P0-8) | 5 | S | — | not started |
 | 19 | PostgreSQL + external queue | 6 | L | — | not started |

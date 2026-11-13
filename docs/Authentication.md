@@ -6,8 +6,11 @@ analysis data work, and how to deploy them on Vercel (frontend) and Render
 
 > **Compliance.** This is a research prototype. The measures below are
 > security controls. They do **not** make the application HIPAA- or
-> GDPR-compliant. Compliance would also need, among other things, a BAA/DPA
-> with hosting providers, audit logging and retention policies, encryption at
+> GDPR-compliant. An operational hash-chained audit trail now records reads
+> and writes for the owning account (see [activity_history.md](activity_history.md)).
+> That record has not been assessed against 21 CFR Part 11 or HIPAA technical
+> safeguards. Compliance would also need, among other things, a BAA/DPA
+> with hosting providers, retention policies, encryption at
 > rest for uploads, and a documented data-subject-rights process. None of
 > these are claimed here.
 
@@ -239,8 +242,21 @@ to stay signed in.
 * Render's free tier has an ephemeral filesystem. Without a persistent disk
   for `DATABASE_URL` and uploads, accounts and cases disappear on each deploy.
 
+## Roles
+
+`users.role` is one of `attending_radiologist`, `resident`, `oncologist`,
+`researcher`, or `auditor`. Signup stores `researcher`. Profile update changes
+the name only. `AuthService.assign_role` is not an HTTP route. A permission
+check is a backend dependency and does not widen `owner_id`. The matrix, the
+read-event inventory, and the hash chain are in
+[activity_history.md](activity_history.md).
+
 ## Tests
 
+* `backend/tests/test_audit_trail.py`: roles, the permission matrix, owner scope,
+  mandatory read events, hash-chain verification, concurrency, restart, and
+  migration. `backend/tests/test_activity.py` still covers append-only history,
+  field names without values, and exports.
 * `backend/tests/test_auth.py`: signup, login, logout, `/me`, expiry, idle
   timeout, refresh rotation, CSRF, origin checks, CORS, rate limits,
   enumeration resistance, and reset (expiry, reuse, supersession, session
