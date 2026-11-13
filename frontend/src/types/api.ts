@@ -50,6 +50,31 @@ export interface CaseValidationReport {
   ready_for_evaluation: boolean;
 }
 
+export type ReferenceType = "adc" | "rcbv" | "mrs_map";
+
+/** A stored reference map. No filesystem path and no derived statistic. */
+export interface ReferenceVolumeInfo {
+  reference_id: string;
+  reference_type: ReferenceType;
+  reference_label: string;
+  original_filename: string;
+  size_bytes: number;
+  content_sha256: string;
+  shape: number[];
+  spacing: number[];
+  geometry_compatible: boolean;
+  geometry_detail: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** target.md §7.11 is `disclaimer`. `volume` is null when the study has none. */
+export interface ReferenceVolumeView {
+  present: boolean;
+  disclaimer: string;
+  volume: ReferenceVolumeInfo | null;
+}
+
 export interface CaseResponse {
   case_id: string;
   status: CaseStatus;

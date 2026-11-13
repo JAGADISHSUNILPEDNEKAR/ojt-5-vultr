@@ -42,6 +42,8 @@ import {
   type ReportResponse,
   type TumorBoardPreview,
   type ResultResponse,
+  type ReferenceType,
+  type ReferenceVolumeView,
 } from "../types/api";
 import { getCsrfToken, notifyUnauthenticated, setCsrfToken } from "../auth/session";
 
@@ -1134,6 +1136,59 @@ export async function fetchArtifact(
 ): Promise<ArrayBuffer> {
   const response = await apiFetch(
     `/api/v1/cases/${encodeURIComponent(caseId)}/artifacts/${encodeURIComponent(artifact)}`,
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+  return response.arrayBuffer();
+}
+
+/**
+ * The study's optional reference volume, or `present: false` when it has none.
+ *
+ * This is not an artifact of the four-modality contract. The file bytes, when
+ * present, come from {@link fetchReferenceVolumeFile}.
+ */
+export function fetchReferenceVolume(caseId: string): Promise<ReferenceVolumeView> {
+  return getJson<ReferenceVolumeView>(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/reference-volume`,
+  );
+}
+
+/** Store or replace the study's reference volume. Does not start inference. */
+export async function uploadReferenceVolume(
+  caseId: string,
+  file: File,
+  referenceType: ReferenceType,
+): Promise<ReferenceVolumeView> {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("reference_type", referenceType);
+  const response = await apiFetch(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/reference-volume`,
+    { method: "POST", body },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+  return (await response.json()) as ReferenceVolumeView;
+}
+
+/** Remove the reference volume only. Primary MRI and results stay. */
+export async function deleteReferenceVolume(caseId: string): Promise<void> {
+  const response = await apiFetch(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/reference-volume`,
+    { method: "DELETE" },
+  );
+  if (!response.ok) {
+    await readError(response);
+  }
+}
+
+/** The stored reference NIfTI. The download name is not a filesystem path. */
+export async function fetchReferenceVolumeFile(caseId: string): Promise<ArrayBuffer> {
+  const response = await apiFetch(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/reference-volume/file`,
   );
   if (!response.ok) {
     await readError(response);
