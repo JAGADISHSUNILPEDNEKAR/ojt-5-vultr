@@ -2,7 +2,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from app.api.deps import (
@@ -10,6 +10,7 @@ from app.api.deps import (
     get_case_service,
     get_key_image_store,
     get_measurement_store,
+    get_reference_volume_service,
     get_result_service,
     get_slice_capture_store,
     get_subject_service,
@@ -21,6 +22,8 @@ from app.core.config import Settings, get_settings
 from app.schemas.cases import CaseCreateResponse, CaseListResponse, CaseResponse
 from app.core.constants import ErrorCode
 from app.core.errors import AppError
+from app.schemas.reference_volume import ReferenceVolumeView
+from app.services.reference_volume import ReferenceVolumeService
 from app.services.rano import CRITERIA_VERSION_RANO_2_0
 from app.services.rano_lgg import CRITERIA_VERSION_RANO_LGG
 from app.schemas.subjects import (
@@ -474,6 +477,63 @@ def add_key_image(
         detail=f"{payload.modality} {payload.plane} slice {payload.slice_index}",
     )
     return store.to_response(record)
+
+
+@router.get("/{case_id}/reference-volume", response_model=ReferenceVolumeView)
+def get_reference_volume(
+    case_id: str,
+    service: ReferenceVolumeService = Depends(get_reference_volume_service),
+) -> ReferenceVolumeView:
+    """The study's optional reference volume, or `present: false` when it has none.
+
+    Owner-scoped. The body carries the §7.11 disclaimer and no filesystem path.
+    """
+    return service.get_view(case_id)
+
+
+@router.post("/{case_id}/reference-volume", response_model=ReferenceVolumeView)
+async def upload_reference_volume(
+    case_id: str,
+    file: UploadFile,
+    reference_type: str = Form(...),
+    service: ReferenceVolumeService = Depends(get_reference_volume_service),
+) -> ReferenceVolumeView:
+    """Store or replace the study's optional reference volume.
+
+    Does not change the four modality files, does not start inference, and does
+    not resample. A volume whose geometry does not match the study is stored
+    and marked incompatible so the viewer can withhold it.
+    """
+    return await service.store(case_id, file, reference_type)
+
+
+@router.get("/{case_id}/reference-volume/file")
+def get_reference_volume_file(
+    case_id: str,
+    service: ReferenceVolumeService = Depends(get_reference_volume_service),
+) -> FileResponse:
+    """Stream the stored reference NIfTI. The path is not the original filename."""
+    path, row = service.file_path(case_id)
+    media_type = "application/gzip" if path.name.endswith(".gz") else "application/octet-stream"
+    extension = ".nii.gz" if path.name.endswith(".nii.gz") else ".nii"
+    download_name = f"reference-{row.reference_type}{extension}"
+    return FileResponse(
+        path=path,
+        media_type=media_type,
+        filename=download_name,
+        content_disposition_type="inline",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.delete("/{case_id}/reference-volume", status_code=204)
+def delete_reference_volume(
+    case_id: str,
+    service: ReferenceVolumeService = Depends(get_reference_volume_service),
+) -> Response:
+    """Remove the reference volume only. Primary MRI and results stay."""
+    service.delete(case_id)
+    return Response(status_code=204)
 
 
 @router.delete("/key-images/{key_image_id}", status_code=204)

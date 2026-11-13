@@ -15,6 +15,7 @@ from app.services.activity import ActivityService
 from app.services.correction_service import CorrectionService
 from app.services.key_image_store import KeyImageStore
 from app.services.measurement_store import MeasurementStore
+from app.services.reference_volume import ReferenceVolumeService
 from app.services.slice_capture_store import SliceCaptureStore
 from app.services.subject_service import SubjectService
 
@@ -109,6 +110,14 @@ def get_who_grade_service(request: Request):
     grading runs inside the job, never inline in a request.
     """
     return request.app.state.who_grade_service
+
+
+def get_reference_volume_service(
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+    user: User = Depends(get_current_user),
+) -> Generator[ReferenceVolumeService, None, None]:
+    yield ReferenceVolumeService(session, settings, owner_id=user.id)
 
 
 def get_inference_service(request: Request):
