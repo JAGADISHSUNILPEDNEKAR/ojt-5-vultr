@@ -28,6 +28,12 @@ _ADDITIVE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("key_images", "window_p_low", "FLOAT"),
     ("key_images", "window_p_high", "FLOAT"),
     ("rano_assessments", "criteria_version", "VARCHAR(64)"),
+    ("users", "role", "VARCHAR(32) NOT NULL DEFAULT 'researcher'"),
+    ("activity_events", "actor_role", "VARCHAR(32)"),
+    ("activity_events", "prev_hash", "VARCHAR(64)"),
+    ("activity_events", "event_hash", "VARCHAR(64)"),
+    ("activity_events", "request_id", "VARCHAR(64)"),
+    ("activity_events", "outcome", "VARCHAR(16)"),
 )
 
 _engine: Engine | None = None
@@ -41,12 +47,19 @@ def configure_database(database_url: str) -> Engine:
 
     connect_args = {}
     if database_url.startswith("sqlite"):
-        connect_args = {"check_same_thread": False}
+        # timeout is sqlite3's busy wait, in seconds. Chain appends take a
+        # write lock on audit_chain_head; a second writer waits instead of
+        # forking the chain. The lock is the application's, not an assumption
+        # that SQLite's default isolation supplies it.
+        connect_args = {"check_same_thread": False, "timeout": 30}
 
     _engine = create_engine(database_url, connect_args=connect_args, future=True)
     SessionLocal.configure(bind=_engine)
     Base.metadata.create_all(_engine)
     _apply_additive_columns(_engine)
+    from app.services.audit_chain import ensure_audit_chain
+
+    ensure_audit_chain(_engine)
     return _engine
 
 

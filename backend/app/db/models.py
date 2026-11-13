@@ -291,10 +291,9 @@ class ActivityEventRecord(Base):
     second table that nothing else protects, while still answering "who changed
     the IDH status".
 
-    What this is not: a compliance audit trail. It is owner-scoped, so the only
-    person who can read it is the person it records; storage is the same SQLite
-    file the operator controls; and there is no tamper detection. See
-    docs/activity_history.md.
+    Rows are hash-chained. That is tamper evidence for someone who does not
+    control the database file. An operator who can rewrite the file can rewrite
+    the chain. It is not a regulatory audit record. See docs/activity_history.md.
     """
 
     __tablename__ = "activity_events"
@@ -323,6 +322,31 @@ class ActivityEventRecord(Base):
     changed_fields: Mapped[str | None] = mapped_column(String(512), nullable=True)
     # A short non-clinical note, e.g. a refusal reason or an export format.
     detail: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    # Role at the time of the event. Later role changes do not rewrite it.
+    # ``unrecorded`` marks rows that existed before roles were stored.
+    actor_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # SHA-256 hex of the canonical payload, which includes prev_hash.
+    prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    event_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Correlation id from the request, when the event was written inside one.
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # ``recorded`` for writes and exports, ``success`` for patient-data reads.
+    outcome: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+
+class AuditChainHead(Base):
+    """The single committed tip of the audit chain.
+
+    Event insert and this row move in one transaction. Sequence 0 and the
+    genesis hash mean no event has been appended yet. Verification reads this
+    row and does not update it.
+    """
+
+    __tablename__ = "audit_chain_head"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    event_hash: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 class PathologyRecord(Base):
