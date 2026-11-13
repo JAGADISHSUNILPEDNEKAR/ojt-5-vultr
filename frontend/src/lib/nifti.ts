@@ -13,7 +13,7 @@
 import * as nifti from "nifti-reader-js";
 import * as pako from "pako";
 
-import { fetchArtifact, fetchResultSegmentation } from "./api";
+import { fetchArtifact, fetchReferenceVolumeFile, fetchResultSegmentation } from "./api";
 import type { NiftiSource, NiftiVolume } from "../types/viewer";
 
 /** Datatype codes this reader interprets. Anything else is not written back. */
@@ -84,6 +84,16 @@ export async function loadNiftiFromUrl(
   artifact: string,
 ): Promise<NiftiVolume> {
   return parseNiftiBuffer(await fetchArtifact(caseId, artifact));
+}
+
+/**
+ * Fetch and parse the study's reference volume.
+ *
+ * Same parser as the four modalities: no resampling, no `scl_slope`. The
+ * bytes come from the reference-volume endpoint, not from an artifact slot.
+ */
+export async function loadReferenceNifti(caseId: string): Promise<NiftiVolume> {
+  return parseNiftiBuffer(await fetchReferenceVolumeFile(caseId));
 }
 
 /**

@@ -21,18 +21,37 @@ import {
   MODALITIES,
   restoredWindow,
 } from "../types/viewer";
-import { loadNiftiFromUrl, loadResultSegmentation } from "../lib/nifti";
-import { fetchCase, fetchJob, fetchResult } from "../lib/api";
-import type { CaseResponse, EvaluationInfo, JobStatusResponse, Measurements } from "../types/api";
+import { loadNiftiFromUrl, loadReferenceNifti, loadResultSegmentation } from "../lib/nifti";
+import { fetchCase, fetchJob, fetchReferenceVolume, fetchResult } from "../lib/api";
+import type {
+  CaseResponse,
+  EvaluationInfo,
+  JobStatusResponse,
+  Measurements,
+  ReferenceVolumeView,
+} from "../types/api";
+import { ApiError } from "../types/api";
 import {
   computeDisplayOrientation,
   crosshairClickToSlices,
   getPlaneCrosshair,
   getSliceCount,
   getVolumeAlignmentIssue,
+  getVolumeGridIssue,
   RAW_ORIENTATION,
   type DisplayOrientation,
 } from "../lib/sliceExtraction";
+import {
+  REFERENCE_INTENSITY_TITLE,
+  REFERENCE_INTENSITY_UNIT,
+  REFERENCE_SEQUENCE_DISCLAIMER,
+  gridMeasurementAvailable,
+  gridPaneContour,
+  referenceDisplayBlock,
+  referencePaneLabel,
+  referenceWindowFor,
+  sequencePaneKind,
+} from "../lib/referenceSequence";
 import {
   assessResultProvenance,
   canDisplaySegmentation,
@@ -84,6 +103,7 @@ import { SliceControls } from "../components/viewer/SliceControls";
 import { OverlayControls } from "../components/viewer/OverlayControls";
 import { ImageControls } from "../components/viewer/ImageControls";
 import { LayoutControls } from "../components/viewer/LayoutControls";
+import { ReferenceSequencePanel } from "../components/viewer/ReferenceSequencePanel";
 import { RegionVisibility } from "../components/viewer/RegionVisibility";
 import { Tumor3DViewer } from "../components/viewer/Tumor3DViewer";
 import { ContourEditor } from "../components/viewer/ContourEditor";
@@ -200,6 +220,14 @@ export function ViewerPage() {
   );
   const [metadataLoading, setMetadataLoading] = useState(true);
   const [metadataError, setMetadataError] = useState<string | null>(null);
+  const [referenceView, setReferenceView] = useState<ReferenceVolumeView | null>(null);
+  const [referenceError, setReferenceError] = useState<string | null>(null);
+  /** Which primary slot the reader has temporarily given to the reference volume. */
+  const [replacedModality, setReplacedModality] = useState<Modality | null>(null);
+  const [referenceWindows, setReferenceWindows] = useState<Record<string, SequenceWindow>>({});
+  const [referenceVolume, setReferenceVolume] = useState<NiftiVolume | null>(null);
+  const [referenceVolumeLoading, setReferenceVolumeLoading] = useState(false);
+  const [referenceVolumeError, setReferenceVolumeError] = useState<string | null>(null);
   const [provenance, setProvenance] = useState<ProvenanceAssessment>(
     effectiveJobId ? LOADING_RESULT : NO_RESULT,
   );
@@ -228,6 +256,79 @@ export function ViewerPage() {
     loadMetadata();
     return () => { cancelled = true; };
   }, [caseId]);
+
+  // The reference volume is a separate study asset. Loading it does not load
+  // a modality and does not start inference. A failed lookup is shown in the
+  // reference panel; the four sequences still open.
+  useEffect(() => {
+    if (!caseId) return;
+    let cancelled = false;
+    setReferenceView(null);
+    setReferenceError(null);
+    setReplacedModality(null);
+    setReferenceVolume(null);
+    setReferenceVolumeError(null);
+
+    fetchReferenceVolume(caseId).then(
+      (view) => {
+        if (cancelled) return;
+        setReferenceView(view);
+        setReferenceError(null);
+      },
+      (err) => {
+        if (cancelled) return;
+        setReferenceView(null);
+        setReferenceError(
+          err instanceof ApiError ? err.message : "The reference volume could not be loaded.",
+        );
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [caseId]);
+
+  // Parse the reference NIfTI only after the reader asks to see it, and only
+  // when the stored header already matches the study. An incompatible volume
+  // is never fetched into a pane.
+  useEffect(() => {
+    const record = referenceView?.volume;
+    if (!caseId || !replacedModality || !record?.geometry_compatible) {
+      setReferenceVolume(null);
+      setReferenceVolumeLoading(false);
+      setReferenceVolumeError(null);
+      return;
+    }
+    let cancelled = false;
+    setReferenceVolume(null);
+    setReferenceVolumeLoading(true);
+    setReferenceVolumeError(null);
+    loadReferenceNifti(caseId).then(
+      (volume) => {
+        if (cancelled) return;
+        setReferenceVolume(volume);
+        setReferenceVolumeLoading(false);
+      },
+      (err) => {
+        if (cancelled) return;
+        setReferenceVolume(null);
+        setReferenceVolumeLoading(false);
+        setReferenceVolumeError(
+          err instanceof Error && err.message
+            ? err.message
+            : "The reference volume could not be read.",
+        );
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    caseId,
+    replacedModality,
+    referenceView?.volume?.reference_id,
+    referenceView?.volume?.geometry_compatible,
+  ]);
 
   // Remember the job ID in sessionStorage for this case if present
   useEffect(() => {
@@ -402,9 +503,33 @@ export function ViewerPage() {
   const handleLayoutChange = useCallback((layout: ViewerLayout) => {
     // The shared pan is reset on the way in: a zoom left over from a previous
     // visit would put every pane somewhere the reader did not choose.
+    // Leaving the grid also puts the four sequences back. A reference pane
+    // belongs to that grid and does not follow the reader into 3 planes.
     setGridTransform({ scale: 1, offset: { x: 0, y: 0 } });
+    if (layout !== "sequences") setReplacedModality(null);
     setState((prev) => ({ ...prev, layout }));
   }, []);
+
+  const handleShowReference = useCallback((modality: Modality) => {
+    setGridTransform({ scale: 1, offset: { x: 0, y: 0 } });
+    setReplacedModality(modality);
+    setState((prev) => ({ ...prev, layout: "sequences" }));
+  }, []);
+
+  const handleReturnToSequences = useCallback(() => {
+    setGridTransform({ scale: 1, offset: { x: 0, y: 0 } });
+    setReplacedModality(null);
+  }, []);
+
+  const handleReferenceWindow = useCallback(
+    (referenceId: string, change: Partial<SequenceWindow>) => {
+      setReferenceWindows((prev) => ({
+        ...prev,
+        [referenceId]: { ...referenceWindowFor(prev, referenceId), ...change },
+      }));
+    },
+    [],
+  );
 
   const handleTogglePaneOverlay = useCallback((modality: Modality) => {
     setState((prev) => ({
@@ -866,7 +991,39 @@ export function ViewerPage() {
   const gridPanes = useMemo(() => {
     const present = caseData?.modalities_present ?? null;
     const primary = state.mriVolume;
+    const record = referenceView?.volume ?? null;
     return GRID_SEQUENCES.map((modality) => {
+      if (sequencePaneKind(modality, replacedModality, record !== null) === "reference" && record) {
+        const study = caseVolumes.volumes.t1 ?? primary;
+        const issue =
+          record.geometry_compatible && referenceVolume && study
+            ? getVolumeGridIssue(study, referenceVolume, "Reference volume")
+            : null;
+        const blocked = referenceDisplayBlock({
+          geometryCompatible: record.geometry_compatible,
+          geometryDetail: record.geometry_detail,
+          loadError: referenceVolumeError,
+          issue,
+        });
+        const missingStudy =
+          record.geometry_compatible && referenceVolume && !study
+            ? "The study MRI geometry is not available, so the reference volume is not shown in a corresponding position. Nothing was resampled."
+            : null;
+        const emptyMessage = blocked ?? missingStudy;
+        const drawable = emptyMessage ? null : referenceVolume;
+        return {
+          key: `reference:${record.reference_id}`,
+          modality,
+          label: referencePaneLabel(record),
+          volume: drawable,
+          loading: !drawable && !emptyMessage && (referenceVolumeLoading || !referenceVolume),
+          emptyMessage,
+          reference: true,
+          referenceType: record.reference_type,
+          displayWindow: referenceWindowFor(referenceWindows, record.reference_id),
+        };
+      }
+
       const volume =
         caseVolumes.volumes[modality] ??
         (modality === state.modality ? primary : null) ??
@@ -888,16 +1045,33 @@ export function ViewerPage() {
       }
 
       return {
+        key: modality,
         modality,
+        label: MODALITY_LABEL[modality],
         volume: emptyMessage ? null : volume,
         loading: !volume && !emptyMessage,
         emptyMessage,
+        reference: false,
+        referenceType: null as string | null,
+        displayWindow: state.windows[modality],
       };
     });
-  }, [caseVolumes, caseData, state.modality, state.mriVolume]);
+  }, [
+    caseVolumes,
+    caseData,
+    state.modality,
+    state.mriVolume,
+    state.windows,
+    referenceView,
+    replacedModality,
+    referenceVolume,
+    referenceVolumeLoading,
+    referenceVolumeError,
+    referenceWindows,
+  ]);
 
   const unavailableSequences = useMemo(
-    () => gridPanes.filter((pane) => pane.emptyMessage).map((pane) => pane.modality),
+    () => gridPanes.filter((pane) => pane.emptyMessage && !pane.reference).map((pane) => pane.modality),
     [gridPanes],
   );
 
@@ -912,7 +1086,8 @@ export function ViewerPage() {
    * keeps them. "No measurement is implied across panes" is the requirement,
    * and not offering one is the only way to mean it today.
    */
-  const measurementAvailable = state.layout === "planes";
+  const showingReference = replacedModality !== null && Boolean(referenceView?.volume);
+  const measurementAvailable = gridMeasurementAvailable(state.layout, showingReference);
 
 
   const handleSaveMeasurement = useCallback(
@@ -1223,6 +1398,43 @@ export function ViewerPage() {
                 />
               </div>
 
+              {caseId && (
+                <ReferenceSequencePanel
+                  caseId={caseId}
+                  view={referenceView}
+                  error={referenceError}
+                  replacedModality={replacedModality}
+                  displayWindow={
+                    referenceView?.volume
+                      ? referenceWindowFor(referenceWindows, referenceView.volume.reference_id)
+                      : null
+                  }
+                  windowing={
+                    showingReference && Boolean(referenceView?.volume?.geometry_compatible)
+                  }
+                  onUploaded={(view) => {
+                    setReferenceView(view);
+                    setReferenceError(null);
+                  }}
+                  onRemoved={() => {
+                    setReferenceView({
+                      present: false,
+                      disclaimer: REFERENCE_SEQUENCE_DISCLAIMER,
+                      volume: null,
+                    });
+                    setReferenceError(null);
+                    setReplacedModality(null);
+                  }}
+                  onError={setReferenceError}
+                  onShow={handleShowReference}
+                  onReturn={handleReturnToSequences}
+                  onWindowChange={(change) => {
+                    const referenceId = referenceView?.volume?.reference_id;
+                    if (referenceId) handleReferenceWindow(referenceId, change);
+                  }}
+                />
+              )}
+
               <LayoutControls
                 layout={state.layout}
                 onLayoutChange={handleLayoutChange}
@@ -1309,6 +1521,14 @@ export function ViewerPage() {
 
               {state.layout === "sequences" && (
                 <div className="grid gap-4 sm:grid-cols-2" data-testid="sequence-grid">
+                  {showingReference && (
+                    <p
+                      className="rounded border border-amber-300 bg-amber-50 p-3 text-sm leading-relaxed text-amber-950 sm:col-span-2"
+                      data-testid="reference-disclaimer"
+                    >
+                      {REFERENCE_SEQUENCE_DISCLAIMER}
+                    </p>
+                  )}
                   {gridPanes.map((pane) => {
                     const geometry = orientation.planes[activePlane];
                     const total = pane.volume
@@ -1320,36 +1540,49 @@ export function ViewerPage() {
                     );
                     // Overlay pixels are in THIS pane's canvas only when the
                     // segmentation is displayable and this pane's own toggle
-                    // is on.
+                    // is on. A reference pane never receives them.
                     const paneOverlayDrawn =
+                      !pane.reference &&
                       Boolean(displayedSegVolume) &&
                       state.overlayVisible &&
                       state.paneOverlay[pane.modality];
                     return (
                       <PlaneView
-                        key={pane.modality}
+                        key={pane.key}
                         plane={activePlane}
-                        label={MODALITY_LABEL[pane.modality]}
+                        label={pane.label}
+                        frame={pane.reference ? "reference" : "sequence"}
+                        referenceType={pane.referenceType}
+                        intensityUnit={pane.reference ? REFERENCE_INTENSITY_UNIT : "a.u."}
+                        intensityTitle={pane.reference ? REFERENCE_INTENSITY_TITLE : undefined}
                         mriVolume={pane.volume}
-                        segVolume={segForPlanes}
-                        contour={pane.volume ? paintFor(activePlane) : null}
+                        segVolume={pane.reference ? null : segForPlanes}
+                        contour={gridPaneContour(
+                          pane.reference,
+                          pane.volume ? paintFor(activePlane) : null,
+                        )}
                         // One index for every pane: the four volumes are on one
                         // voxel grid, so the same slice is the same anatomy.
+                        // A reference volume is drawn here only when that grid
+                        // matches. Otherwise the pane states why it is empty.
                         sliceIndex={paneSlice}
                         totalSlices={total}
                         loading={pane.loading}
                         error={null}
                         emptyMessage={pane.emptyMessage}
                         overlayVisible={
-                          state.overlayVisible && state.paneOverlay[pane.modality]
+                          pane.reference
+                            ? false
+                            : state.overlayVisible && state.paneOverlay[pane.modality]
                         }
                         overlayOpacity={state.overlayOpacity}
                         regionVisibility={state.regionVisibility}
                         viewMode={state.segmentationViewMode}
                         // Item 3's per-sequence window, which is the whole
                         // reason this grid is readable: each contrast is
-                        // windowed on its own terms.
-                        displayWindow={state.windows[pane.modality]}
+                        // windowed on its own terms. A reference map keeps a
+                        // window of its own, keyed by the stored volume.
+                        displayWindow={pane.displayWindow}
                         crosshair={getPlaneCrosshair(
                           activePlane,
                           state.slices,
@@ -1361,7 +1594,7 @@ export function ViewerPage() {
                         onSliceChange={handleSliceChange}
                         zoomPanLink={gridZoomPanLink}
                         onCapture={
-                          captureUnavailableReason
+                          pane.reference || captureUnavailableReason
                             ? undefined
                             : (canvas) =>
                                 void handleCapture(canvas, {
@@ -1373,6 +1606,11 @@ export function ViewerPage() {
                         }
                         capturing={capturing === `${activePlane}:${pane.modality}`}
                         headerAction={
+                          pane.reference ? (
+                            <span className="viewer-plane-reset" data-testid="reference-pane-slot">
+                              {`In place of ${MODALITY_LABEL[pane.modality]}`}
+                            </span>
+                          ) : (
                           <button
                             type="button"
                             onClick={() => handleTogglePaneOverlay(pane.modality)}
@@ -1390,6 +1628,7 @@ export function ViewerPage() {
                               {`Segmentation overlay on ${MODALITY_LABEL[pane.modality]}`}
                             </span>
                           </button>
+                          )
                         }
                       />
                     );

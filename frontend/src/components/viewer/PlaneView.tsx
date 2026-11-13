@@ -125,6 +125,17 @@ interface PlaneViewProps {
    * still pans, through the same zoom/pan transform.
    */
   contour?: ContourPaintProps | null;
+  /**
+   * `reference` marks a view-only parametric map. It is drawn with its own
+   * accent, it is not a primary sequence, and it does not accept paint.
+   */
+  frame?: "sequence" | "reference";
+  /** User-selected reference type, when `frame` is `reference`. */
+  referenceType?: string | null;
+  /** Suffix on the cursor readout. Primary sequences stay "a.u.". */
+  intensityUnit?: string;
+  /** Tooltip for the cursor readout. */
+  intensityTitle?: string;
 }
 
 /**
@@ -203,6 +214,10 @@ export function PlaneView({
   capturing = false,
   emptyMessage = null,
   contour = null,
+  frame = "sequence",
+  referenceType = null,
+  intensityUnit = "a.u.",
+  intensityTitle = "Stored voxel value under the cursor, in arbitrary units",
 }: PlaneViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasAreaRef = useRef<HTMLDivElement>(null);
@@ -229,7 +244,7 @@ export function PlaneView({
     transformStyle,
     getFractionsFromClick,
   } = useCanvasZoomPan(1, zoomPanLink);
-  const accent = PLANE_ACCENT[plane];
+  const accent = frame === "reference" ? "#b45309" : PLANE_ACCENT[plane];
   // Edge letters come from the same affine-derived geometry that lays out the
   // pixels, so they always describe the image actually drawn.
   const orientLabels = geometry.labels;
@@ -693,6 +708,10 @@ export function PlaneView({
     <div
       className="viewer-plane-card"
       data-plane={plane}
+      data-role={frame}
+      data-editable={frame === "reference" ? "false" : "true"}
+      data-reference-type={referenceType ?? undefined}
+      data-testid={frame === "reference" ? "reference-pane" : undefined}
       data-contour={contour ? "on" : "off"}
       // The percentile pair this pane is windowed at. Exposed because in a
       // grid of four, "which window is this pane on" is otherwise only
@@ -700,7 +719,8 @@ export function PlaneView({
       data-window={`${displayWindow.pLow}-${displayWindow.pHigh}`}
       style={{
         "--plane-accent": accent,
-        borderColor: active ? `${accent}44` : "rgba(148, 163, 184, 0.24)",
+        borderColor:
+          frame === "reference" ? "#b45309" : active ? `${accent}44` : "rgba(148, 163, 184, 0.24)",
       } as React.CSSProperties}
     >
       {/* Header */}
@@ -756,10 +776,12 @@ export function PlaneView({
             <span
               className="viewer-plane-probe"
               data-testid={`${plane}-intensity-readout`}
-              title="Stored voxel value under the cursor, in arbitrary units"
+              title={intensityTitle}
             >
               {formatStoredValue(probedValue)}
-              <span className="viewer-plane-probe-unit">a.u.</span>
+              <span className="viewer-plane-probe-unit" data-testid={`${plane}-intensity-unit`}>
+                {intensityUnit}
+              </span>
             </span>
           )}
           <span className="viewer-plane-slice-counter">

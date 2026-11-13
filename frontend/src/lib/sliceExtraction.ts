@@ -357,6 +357,39 @@ export function crosshairClickToSlices(
 }
 
 /**
+ * Whether two volumes share a voxel grid.
+ *
+ * Shape, spacing, and affine must agree. Matching dimensions alone are not
+ * enough: a different affine is a different coordinate system. This does not
+ * resample either volume. `subject` is the noun in the message ("Segmentation",
+ * "Reference volume").
+ */
+export function getVolumeGridIssue(
+  primary: Pick<NiftiVolume, "shape" | "spacing" | "affine">,
+  other: Pick<NiftiVolume, "shape" | "spacing" | "affine">,
+  subject = "Volume",
+): string | null {
+  if (primary.shape.some((size, axis) => size !== other.shape[axis])) {
+    return `${subject} grid does not match the MRI dimensions.`;
+  }
+
+  const approximatelyEqual = (a: number, b: number) =>
+    Math.abs(a - b) <= 1e-4 + 1e-5 * Math.max(Math.abs(a), Math.abs(b));
+
+  if (!primary.spacing.every((value, axis) => approximatelyEqual(value, other.spacing[axis]!))) {
+    return `${subject} voxel spacing does not match the MRI.`;
+  }
+
+  for (let index = 0; index < 16; index += 1) {
+    if (!approximatelyEqual(primary.affine[index] ?? 0, other.affine[index] ?? 0)) {
+      return `${subject} affine/orientation does not match the MRI.`;
+    }
+  }
+
+  return null;
+}
+
+/**
  * The viewer never guesses an overlay transform. Segmentation is rendered only
  * when its voxel grid and affine match the selected MRI volume.
  */
@@ -364,24 +397,7 @@ export function getVolumeAlignmentIssue(
   mri: NiftiVolume,
   segmentation: NiftiVolume,
 ): string | null {
-  if (mri.shape.some((size, axis) => size !== segmentation.shape[axis])) {
-    return "Segmentation grid does not match the MRI dimensions.";
-  }
-
-  const approximatelyEqual = (a: number, b: number) =>
-    Math.abs(a - b) <= 1e-4 + 1e-5 * Math.max(Math.abs(a), Math.abs(b));
-
-  if (!mri.spacing.every((value, axis) => approximatelyEqual(value, segmentation.spacing[axis]!))) {
-    return "Segmentation voxel spacing does not match the MRI.";
-  }
-
-  for (let index = 0; index < 16; index += 1) {
-    if (!approximatelyEqual(mri.affine[index] ?? 0, segmentation.affine[index] ?? 0)) {
-      return "Segmentation affine/orientation does not match the MRI.";
-    }
-  }
-
-  return null;
+  return getVolumeGridIssue(mri, segmentation, "Segmentation");
 }
 
 // ─── Normalization ───────────────────────────────────────────────────────────

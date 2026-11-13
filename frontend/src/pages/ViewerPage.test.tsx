@@ -16,6 +16,7 @@ import { ViewerPage } from "./ViewerPage";
 // Mock the nifti loader to avoid real network requests
 vi.mock("../lib/nifti", () => ({
   loadNiftiFromUrl: vi.fn(),
+  loadReferenceNifti: vi.fn(),
   loadResultSegmentation: vi.fn(),
   NIFTI_DATATYPE: { UINT8: 2, INT16: 4, INT32: 8, FLOAT32: 16, FLOAT64: 64, UINT16: 512 },
 }));
@@ -30,6 +31,13 @@ vi.mock("../lib/api", () => ({
   deleteSliceCapture: vi.fn(),
   downloadSliceCapture: vi.fn(),
   fetchSliceCaptureImage: vi.fn(),
+  fetchReferenceVolume: vi.fn(async () => ({
+    present: false,
+    disclaimer: "",
+    volume: null,
+  })),
+  uploadReferenceVolume: vi.fn(),
+  deleteReferenceVolume: vi.fn(),
 }));
 
 // Mock react-three-fiber since jsdom doesn't support WebGL
@@ -44,15 +52,18 @@ vi.mock("@react-three/drei", () => ({
 }));
 
 import userEventDefault from "@testing-library/user-event";
-import { loadNiftiFromUrl, loadResultSegmentation } from "../lib/nifti";
+import { loadNiftiFromUrl, loadReferenceNifti, loadResultSegmentation } from "../lib/nifti";
 import {
   fetchCase,
   fetchJob,
+  fetchReferenceVolume,
   fetchResult,
   fetchSliceCaptures,
   uploadSliceCapture,
 } from "../lib/api";
-import type { CaseResponse, JobStatusResponse, ResultResponse } from "../types/api";
+import type { CaseResponse, JobStatusResponse, ReferenceVolumeView, ResultResponse } from "../types/api";
+import { ApiError } from "../types/api";
+import { REFERENCE_SEQUENCE_DISCLAIMER } from "../lib/referenceSequence";
 import type { NiftiVolume } from "../types/viewer";
 import { capture, captureList } from "../test/captureFixtures";
 import { realProvenance } from "../test/provenanceFixtures";
@@ -1278,5 +1289,141 @@ describe("ViewerPage — capturing a slice", () => {
     expect(
       getWithin(grid).queryByRole("button", { name: /capture this T2 slice/i }),
     ).not.toBeInTheDocument();
+  });
+});
+
+const REFERENCE_DISCLAIMER =
+  "This is a reference sequence, shown for viewing only. It is not part of the " +
+  "four-modality input contract: no model received it, no measurement is derived " +
+  "from it, and the input-similarity check does not cover it. Parametric maps such " +
+  "as ADC and rCBV depend on acquisition and post-processing parameters that this " +
+  "application does not read and cannot verify. Interpret it in your own reading " +
+  "environment.";
+
+function referenceView(patch: Partial<NonNullable<ReferenceVolumeView["volume"]>> = {}): ReferenceVolumeView {
+  return {
+    present: true,
+    disclaimer: REFERENCE_DISCLAIMER,
+    volume: {
+      reference_id: "ref-adc",
+      reference_type: "adc",
+      reference_label: "ADC",
+      original_filename: "adc-map.nii.gz",
+      size_bytes: 128,
+      content_sha256: "abc",
+      shape: [8, 8, 8],
+      spacing: [1, 1, 1],
+      geometry_compatible: true,
+      geometry_detail:
+        "The reference volume header matches the study MRI on shape, spacing, and affine. This comparison is not a registration.",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      ...patch,
+    },
+  };
+}
+
+describe("ViewerPage — reference sequence", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(fetchCase).mockResolvedValue(mockCase);
+    vi.mocked(loadNiftiFromUrl).mockResolvedValue(mockVolume);
+    vi.mocked(loadReferenceNifti).mockResolvedValue(mockVolume);
+    vi.mocked(fetchReferenceVolume).mockResolvedValue(referenceView());
+  });
+
+  it("keeps the four sequences until the reader chooses a reference pane", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    await screen.findByText("AXIAL");
+    await user.click(screen.getByRole("button", { name: /4 sequences/i }));
+
+    const grid = screen.getByTestId("sequence-grid");
+    const labels = Array.from(grid.querySelectorAll(".viewer-plane-label")).map(
+      (node) => node.textContent,
+    );
+    expect(labels).toEqual(["T1", "T1ce", "T2", "FLAIR"]);
+    expect(screen.queryByTestId("reference-disclaimer")).not.toBeInTheDocument();
+    expect(loadReferenceNifti).not.toHaveBeenCalled();
+    expect(screen.getByTestId("image-controls")).toHaveAttribute("data-modality", "flair");
+  });
+
+  it("shows the reference volume in a chosen slot and returns to the four sequences", async () => {
+    const user = userEvent.setup();
+    renderViewer();
+    await screen.findByRole("button", { name: "Show in place of T2" });
+    await user.click(screen.getByRole("button", { name: "Show in place of T2" }));
+
+    const grid = screen.getByTestId("sequence-grid");
+    const pane = getWithin(grid).getByTestId("reference-pane");
+    expect(pane).toHaveAttribute("data-role", "reference");
+    expect(pane).toHaveAttribute("data-reference-type", "adc");
+    expect(pane).toHaveAttribute("data-editable", "false");
+    expect(pane).toHaveAttribute("data-contour", "off");
+    expect(pane).toHaveTextContent("Reference · ADC");
+    expect(getWithin(grid).getByTestId("reference-pane-slot")).toHaveTextContent("In place of T2");
+    expect(getWithin(grid).getByTestId("reference-disclaimer")).toHaveTextContent(
+      REFERENCE_SEQUENCE_DISCLAIMER,
+    );
+    expect(REFERENCE_SEQUENCE_DISCLAIMER).toBe(REFERENCE_DISCLAIMER);
+    const labels = Array.from(grid.querySelectorAll(".viewer-plane-label")).map(
+      (node) => node.textContent,
+    );
+    expect(labels).toEqual(["T1", "T1ce", "Reference · ADC", "FLAIR"]);
+    expect(getWithin(grid).queryByRole("button", { name: /capture this reference/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("measurement-controls")).not.toBeInTheDocument();
+    expect(screen.getByTestId("measurement-unavailable")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "This map, 5–95%" }));
+    expect(pane).toHaveAttribute("data-window", "5-95");
+    const flair = getWithin(grid).getByText("FLAIR").closest(".viewer-plane-card");
+    expect(flair).toHaveAttribute("data-window", "1-99");
+    expect(screen.getByTestId("image-controls")).toHaveAttribute("data-modality", "flair");
+
+    await user.click(screen.getByRole("button", { name: "Return to four sequences" }));
+    const restored = Array.from(
+      screen.getByTestId("sequence-grid").querySelectorAll(".viewer-plane-label"),
+    ).map((node) => node.textContent);
+    expect(restored).toEqual(["T1", "T1ce", "T2", "FLAIR"]);
+    expect(screen.queryByTestId("reference-disclaimer")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("reference-pane")).not.toBeInTheDocument();
+  });
+
+  it("states incompatible geometry and does not load the volume into the grid", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchReferenceVolume).mockResolvedValue(
+      referenceView({
+        geometry_compatible: false,
+        geometry_detail:
+          "Reference spacing does not match T1. It is withheld rather than resampled. This application does not register, resample, or interpolate reference volumes.",
+      }),
+    );
+    renderViewer();
+    await screen.findByRole("button", { name: "Show in place of T1" });
+    await user.click(screen.getByRole("button", { name: "Show in place of T1" }));
+
+    expect(loadReferenceNifti).not.toHaveBeenCalled();
+    const pane = screen.getByTestId("reference-pane");
+    expect(pane).toHaveTextContent(/withheld rather than resampled/i);
+    expect(pane).toHaveTextContent("Reference · ADC");
+    expect(screen.getByTestId("reference-disclaimer")).toHaveTextContent(REFERENCE_DISCLAIMER);
+    expect(screen.queryByTestId("reference-window-presets")).not.toBeInTheDocument();
+  });
+
+  it("shows a retrieval error without replacing the four sequences", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchReferenceVolume).mockRejectedValue(
+      new ApiError("Reference volume not found for this study.", 404, "REFERENCE_VOLUME_NOT_FOUND"),
+    );
+    renderViewer();
+    expect(await screen.findByTestId("reference-error")).toHaveTextContent(
+      "Reference volume not found for this study.",
+    );
+    await user.click(screen.getByRole("button", { name: /4 sequences/i }));
+    const labels = Array.from(
+      screen.getByTestId("sequence-grid").querySelectorAll(".viewer-plane-label"),
+    ).map((node) => node.textContent);
+    expect(labels).toEqual(["T1", "T1ce", "T2", "FLAIR"]);
+    expect(screen.queryByTestId("reference-disclaimer")).not.toBeInTheDocument();
   });
 });

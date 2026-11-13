@@ -21,6 +21,7 @@ import type { NiftiVolume } from "../types/viewer";
 
 vi.mock("../lib/nifti", () => ({
   loadNiftiFromUrl: vi.fn(),
+  loadReferenceNifti: vi.fn(),
   loadResultSegmentation: vi.fn(),
   NIFTI_DATATYPE: { UINT8: 2, INT16: 4, INT32: 8, FLOAT32: 16, FLOAT64: 64, UINT16: 512 },
 }));
@@ -28,6 +29,9 @@ vi.mock("../lib/api", () => ({
   fetchCase: vi.fn(),
   fetchJob: vi.fn(),
   fetchResult: vi.fn(),
+  fetchReferenceVolume: vi.fn(async () => ({ present: false, disclaimer: "", volume: null })),
+  uploadReferenceVolume: vi.fn(),
+  deleteReferenceVolume: vi.fn(),
 }));
 
 type Tagged = NiftiVolume & { tag: string };
