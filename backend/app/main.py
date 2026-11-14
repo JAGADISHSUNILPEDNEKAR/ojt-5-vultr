@@ -17,8 +17,17 @@ from app.core.logging import configure_logging
 from app.core.middleware import RequestIdMiddleware
 from app.db.session import configure_database
 from app.inference.classification.factory import build_classification_service
+from app.inference.classification.unavailable import (
+    NOT_REGISTERED_REASON,
+    UnavailableClassificationService,
+)
+from app.inference.dispatch import ConfiguredBackend
 from app.inference.factory import build_inference_service
 from app.inference.grade.factory import build_who_grade_service
+from app.inference.grade.unavailable import (
+    NOT_REGISTERED_REASON as GRADE_NOT_REGISTERED_REASON,
+    UnavailableWhoGradeService,
+)
 from app.services.job_queue import JobQueue
 from app.services.retention import RetentionScheduler
 from app.services.voice.session import VoiceSessionService
@@ -26,46 +35,46 @@ from app.services.voice.session import VoiceSessionService
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Application lifespan: start/stop the FIFO job queue worker."""
+    """Start the outbox publisher. Load models only in a process that executes jobs."""
     settings = get_settings()
     upload_root = Path(settings.upload_dir).resolve()
+    execute = settings.app_role != "api"
 
-    # Built once per process: the checkpoint is loaded at startup and every
-    # job reuses the same in-memory model. A real backend that cannot load
-    # yields an UnavailableInferenceService rather than aborting startup, so
-    # /health can report the problem instead of the API failing to come up.
-    inference_service = build_inference_service(settings)
+    if execute:
+        def load_models():
+            return (
+                build_inference_service(settings),
+                build_classification_service(settings),
+                build_who_grade_service(settings),
+            )
 
-    # Independent second pipeline. Its checkpoint is loaded here too, but a
-    # failure to load yields an UnavailableClassificationService rather than
-    # affecting `inference_service` in any way: a server with no classifier is
-    # a fully functional segmentation server.
-    classification_service = build_classification_service(settings)
-
-    # Independent third pipeline: the frozen Phase 24 WHO CNS grade
-    # ensemble. All three checkpoints are hash-verified and loaded here; a
-    # missing, altered or partial set yields an UnavailableWhoGradeService,
-    # so a server with no grade model is a fully functional segmentation and
-    # tumour-type server.
-    who_grade_service = build_who_grade_service(settings)
-
-    queue = JobQueue(
-        inference_service,
-        upload_root,
-        classification_service=classification_service,
-        who_grade_service=who_grade_service,
-    )
+        queue = JobQueue(
+            ConfiguredBackend(settings),
+            upload_root,
+            model_loader=load_models,
+            execute=True,
+        )
+    else:
+        # The API process accepts work. The worker process loads checkpoints
+        # after it holds the single GPU lease.
+        queue = JobQueue(
+            ConfiguredBackend(settings),
+            upload_root,
+            classification_service=UnavailableClassificationService(NOT_REGISTERED_REASON),
+            who_grade_service=UnavailableWhoGradeService(GRADE_NOT_REGISTERED_REASON),
+            execute=False,
+        )
 
     scheduler = RetentionScheduler(settings)
     app.state.job_queue = queue
     app.state.retention_scheduler = scheduler
-    app.state.inference_service = inference_service
-    app.state.classification_service = classification_service
-    app.state.who_grade_service = who_grade_service
 
-    # The worker recovers stale QUEUED/RUNNING rows before the sweep can run.
-    # The sweep itself waits out its interval, so startup does not delete cases.
+    # Recovery runs before the scheduler. The worker acquires the GPU slot
+    # before loading checkpoints. An API process does not load them.
     await queue.start()
+    app.state.inference_service = queue.inference_service
+    app.state.classification_service = queue.classification_service
+    app.state.who_grade_service = queue.who_grade_service
     await scheduler.start()
     try:
         yield

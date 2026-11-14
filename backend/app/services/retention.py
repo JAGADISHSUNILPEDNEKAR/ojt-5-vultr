@@ -7,8 +7,11 @@ the case row was stored — and nothing else. `updated_at` is the last row
 mutation. `study_date` is a clinical date the user typed. Neither is last
 use, and this module does not treat them as the retention clock.
 
-Celery is not available. One asyncio task waits the configured interval, runs
-one bounded sweep, and waits again. It is not a second inference worker.
+Celery is not the retention scheduler. One asyncio task in each API process
+waits the configured interval and runs one bounded sweep. On PostgreSQL a
+session-level advisory lock means a second API replica skips the sweep
+instead of deleting the same case twice. The lock is not an inference
+worker and it does not take the GPU slot.
 """
 
 from __future__ import annotations
@@ -34,6 +37,54 @@ from app.services.case_service import CaseService
 logger = logging.getLogger(__name__)
 
 _sweep_lock = threading.Lock()
+_RETENTION_ADVISORY_KEY = 190720
+
+
+def _try_postgres_sweep_lock():
+    """Hold a session advisory lock for the sweep. False if another replica has it.
+
+    SQLite returns None and relies on the process lock. The PostgreSQL
+    connection is dedicated so the lock is not returned to the pool still held.
+    """
+    from app.db.session import SessionLocal
+
+    probe = SessionLocal()
+    try:
+        bind = probe.get_bind()
+        if bind is None or bind.dialect.name != "postgresql":
+            return None
+        connection = bind.connect()
+    finally:
+        probe.close()
+    try:
+        got = connection.execute(
+            text("SELECT pg_try_advisory_lock(:key)"),
+            {"key": _RETENTION_ADVISORY_KEY},
+        ).scalar()
+        connection.commit()
+        if not got:
+            connection.close()
+            return False
+        return connection
+    except Exception:
+        connection.close()
+        logger.exception("retention_sweep_lock_failed")
+        return False
+
+
+def _release_postgres_sweep_lock(connection) -> None:
+    if connection is None or connection is False:
+        return
+    try:
+        connection.execute(
+            text("SELECT pg_advisory_unlock(:key)"),
+            {"key": _RETENTION_ADVISORY_KEY},
+        )
+        connection.commit()
+    except Exception:
+        logger.exception("retention_sweep_lock_failed")
+    finally:
+        connection.close()
 
 _REASON_ACTIVE_JOB = "active_job"
 _REASON_UNUSABLE = "timestamp_unusable"
@@ -95,9 +146,15 @@ def run_retention_sweep(settings: Settings, *, now: datetime | None = None) -> S
     if not _sweep_lock.acquire(blocking=False):
         logger.info("retention_sweep_overlap", extra={"reason": "already_running"})
         return SweepSummary(sweep_id="", enabled=True, overlap_skipped=True)
+    connection = _try_postgres_sweep_lock()
+    if connection is False:
+        _sweep_lock.release()
+        logger.info("retention_sweep_overlap", extra={"reason": "other_replica"})
+        return SweepSummary(sweep_id="", enabled=True, overlap_skipped=True)
     try:
         return _execute_sweep(settings, now=now)
     finally:
+        _release_postgres_sweep_lock(connection)
         _sweep_lock.release()
 
 

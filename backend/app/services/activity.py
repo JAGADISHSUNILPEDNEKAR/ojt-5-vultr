@@ -29,7 +29,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
-from app.auth.roles import RETENTION_SWEEP_ACTOR, UNRECORDED_ROLE, is_assignable_role
+from app.auth.roles import JOB_RECOVERY_ACTOR, RETENTION_SWEEP_ACTOR, UNRECORDED_ROLE, is_assignable_role
 from app.core.constants import ErrorCode
 from app.core.errors import AppError
 from app.core.logging import request_id_ctx
@@ -113,6 +113,9 @@ ACTIONS: frozenset[str] = frozenset(
         "export.segmentation_corrected",
         "export.capture",
         "export.report_pdf",
+        "job.recovered",
+        "job.requeued",
+        "job.recovery_failed",
         "export.tumor_board_packet",
     }
 )
@@ -271,6 +274,8 @@ class ActivityService:
         # the event is filed under the case owner's id so the trail can show it.
         if self.actor_role == RETENTION_SWEEP_ACTOR:
             return RETENTION_SWEEP_ACTOR
+        if self.actor_role == JOB_RECOVERY_ACTOR:
+            return JOB_RECOVERY_ACTOR
         if self.actor_role and is_assignable_role(self.actor_role):
             return self.actor_role
         if self.owner_id:

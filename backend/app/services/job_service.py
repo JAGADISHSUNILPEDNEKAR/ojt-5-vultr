@@ -10,8 +10,15 @@ from app.core.constants import ErrorCode, JobStatus, JobType
 from app.core.errors import AppError
 from app.db.models import JobRecord
 from app.schemas.jobs import JobStatusResponse
+from app.services.leases import utcnow
 
 logger = logging.getLogger(__name__)
+
+
+def _as_aware(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 # Valid state transitions. A queued job must never jump directly to COMPLETED.
 _VALID_TRANSITIONS: dict[JobStatus, set[JobStatus]] = {
@@ -114,6 +121,10 @@ class JobService:
             job.started_at = now
         if to_status in (JobStatus.COMPLETED, JobStatus.FAILED):
             job.completed_at = now
+            job.worker_id = None
+            job.lease_token = None
+            job.lease_expires_at = None
+            job.execution_phase = None
         if progress is not None:
             job.progress = progress
         self.session.flush()
@@ -157,6 +168,10 @@ class JobService:
             job.started_at = now
         job.error_code = error_code
         job.error_message = error_message
+        job.worker_id = None
+        job.lease_token = None
+        job.lease_expires_at = None
+        job.execution_phase = None
         self.session.flush()
 
         logger.warning(
@@ -189,26 +204,73 @@ class JobService:
             .all()
         )
 
-    def recover_stale_jobs(self) -> int:
-        """Find any jobs stuck in QUEUED or RUNNING and fail them."""
-        stale_jobs = self.session.query(JobRecord).filter(
-            JobRecord.status.in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value])
-        ).all()
-        count = 0
-        now = datetime.now(timezone.utc)
-        for job in stale_jobs:
-            job.status = JobStatus.FAILED.value
-            job.error_code = ErrorCode.INVALID_JOB_STATE
-            job.error_message = "Job was abandoned due to process restart."
-            job.completed_at = now
-            count += 1
-            logger.warning(
-                "job_recovered_as_failed",
-                extra={"job_id": job.job_id, "case_id": job.case_id},
+    def claim_for_execution(
+        self,
+        job_id: str,
+        *,
+        worker_id: str,
+        lease_token: str,
+        ttl_seconds: int,
+    ) -> bool:
+        """Move QUEUED to RUNNING for this worker, or confirm we already own it.
+
+        A second delivery for a job this worker does not own returns False
+        and does not start inference. The row is locked for the update.
+        """
+        from datetime import timedelta
+
+        job = (
+            self.session.query(JobRecord)
+            .filter(JobRecord.job_id == job_id)
+            .with_for_update()
+            .one_or_none()
+        )
+        if job is None:
+            return False
+        now = utcnow()
+        if job.status == JobStatus.RUNNING.value:
+            return (
+                job.worker_id == worker_id
+                and job.lease_token == lease_token
+                and job.lease_expires_at is not None
+                and _as_aware(job.lease_expires_at) > now
             )
-        if count > 0:
-            self.session.flush()
-        return count
+        if job.status != JobStatus.QUEUED.value:
+            return False
+        job.status = JobStatus.RUNNING.value
+        job.started_at = now
+        job.progress = 10
+        job.worker_id = worker_id
+        job.lease_token = lease_token
+        job.lease_expires_at = now + timedelta(seconds=ttl_seconds)
+        job.execution_phase = "claimed"
+        self.session.flush()
+        logger.info(
+            "job_claimed",
+            extra={"job_id": job.job_id, "case_id": job.case_id, "worker_id": worker_id},
+        )
+        return True
+
+    def recover_stale_jobs(self) -> int:
+        """Recover interrupted jobs. Does not fail a job that is still leased.
+
+        Returns how many jobs were requeued, completed from an existing
+        result, failed, or republished. A QUEUED job with a pending outbox
+        row is left QUEUED.
+        """
+        from pathlib import Path
+
+        from app.core.config import get_settings
+        from app.services.job_recovery import recover_jobs
+
+        settings = get_settings()
+        report = recover_jobs(
+            self.session,
+            upload_root=Path(settings.upload_dir),
+            max_attempts=settings.max_job_recovery_attempts,
+            visibility_timeout_seconds=settings.queue_visibility_timeout_seconds,
+        )
+        return report.changed
 
     def to_response(self, job: JobRecord) -> JobStatusResponse:
         """Convert a JobRecord to an API response."""

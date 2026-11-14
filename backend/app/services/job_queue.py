@@ -1,16 +1,13 @@
-"""Async FIFO job queue with a single worker.
+"""Inference worker fed by an external broker.
 
-This is a process-local, in-memory queue suitable for the MVP.
-It prevents parallel inference execution (which would OOM on a single GPU)
-by processing jobs sequentially through a single worker coroutine.
+PostgreSQL (or the test database) is the source of truth for job status.
+The broker message is a job id. A single GPU lease, held for the life of
+the worker process, is what keeps a second process from loading a second
+copy of the checkpoints. The threading lock is only a backstop inside
+this process.
 
-LIMITATIONS (documented, acceptable for Phase 3):
-- The queue is process-local. If Docker later runs two backend replicas,
-  jobs are NOT globally coordinated between them.
-- Jobs in the asyncio.Queue are lost if the process crashes. The persistent
-  JobRecord remains in the database as QUEUED/RUNNING and can be detected
-  on restart (recovery is not implemented in Phase 3).
-- No retry logic. A failed job stays FAILED and is not re-enqueued.
+With no REDIS_URL the broker is an in-memory stand-in. It is not shared
+across processes. Deployment uses Redis Streams, which are at-least-once.
 """
 
 from __future__ import annotations
@@ -19,15 +16,21 @@ import asyncio
 import gc
 import json
 import logging
+import os
 import threading
+import time
+from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from app.core.config import get_settings
 
 from app.core.constants import ErrorCode, JobStatus, JobType
+from app.db.models import JobRecord, ResourceLeaseRecord
 from app.db.session import SessionLocal
-from app.inference.base import InferenceService, inference_source_of
+from app.inference.base import InferenceService, inference_source_of, model_loaded_of
 from app.inference.classification.base import ClassificationService
 from app.inference.classification.unavailable import (
     NOT_REGISTERED_REASON,
@@ -37,7 +40,18 @@ from app.inference.grade.unavailable import (
     NOT_REGISTERED_REASON as GRADE_NOT_REGISTERED_REASON,
     UnavailableWhoGradeService,
 )
+from app.services.broker import BrokerMessage, get_broker, set_broker_consumer
 from app.services.job_service import JobService
+from app.services.leases import (
+    GPU_RESOURCE,
+    commit_allowed,
+    record_heartbeat,
+    release_gpu,
+    renew_gpu,
+    try_acquire_gpu,
+    utcnow,
+)
+from app.services.outbox import publish_pending
 from app.services.result_service import ResultService
 from app.storage.filesystem import CaseStorage
 
@@ -92,6 +106,32 @@ def _classification_payload(status: str, *, message: str) -> dict:
     }
 
 
+def _try_recovery_lock(session) -> bool:
+    """One recovery pass at a time across processes. Released when the caller commits.
+
+    PostgreSQL uses a transaction advisory lock. SQLite updates the
+    ``job_recovery`` coordination row, which the writer lock holds until
+    commit. A missing seed row does not skip recovery: a single process
+    still has to finish the pass.
+    """
+    from sqlalchemy import text
+
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        held = session.execute(
+            text("SELECT pg_try_advisory_xact_lock(:key)"),
+            {"key": 190721},
+        ).scalar()
+        return bool(held)
+    result = session.execute(
+        text("UPDATE coordination_locks SET name = name WHERE name = :name"),
+        {"name": "job_recovery"},
+    )
+    if result.rowcount != 1:
+        logger.error("job_recovery_lock_missing", extra={"reason": "coordination_locks"})
+    return True
+
+
 def _who_grade_payload(status: str, *, message: str) -> dict:
     """A WHO-grade block with NO grade in it.
 
@@ -117,14 +157,16 @@ def _who_grade_payload(status: str, *, message: str) -> dict:
     }
 
 
-class JobQueue:
-    """Application-level async FIFO queue with a single inference worker.
+class _LeaseLost(RuntimeError):
+    """This worker's GPU lease or job token was no longer valid."""
 
-    Usage:
-        queue = JobQueue(inference_service, upload_root)
-        await queue.start()    # in FastAPI lifespan startup
-        queue.enqueue(job_id, case_id, job_type, has_ground_truth)
-        await queue.stop()     # in FastAPI lifespan shutdown
+
+class JobQueue:
+    """Broker-backed inference worker with one GPU slot.
+
+    ``execute=False`` publishes outbox rows and does not load models.
+    That is the API process. The worker process uses ``execute=True`` and
+    loads checkpoints only after ``try_acquire_gpu`` succeeds.
     """
 
     def __init__(
@@ -134,61 +176,93 @@ class JobQueue:
         *,
         classification_service: ClassificationService | None = None,
         who_grade_service=None,
+        model_loader: Callable[[], tuple] | None = None,
+        execute: bool = True,
     ) -> None:
         self._settings = get_settings()
         self._inference_service = inference_service
-        # Optional second pipeline. Defaulting to the unavailable service (not
-        # to None) means every downstream code path has one shape to handle,
-        # and a caller that forgets to pass a classifier gets an honest
-        # "not_available" rather than a crash or a missing field.
         self._classification_service = (
             classification_service or UnavailableClassificationService(NOT_REGISTERED_REASON)
         )
-        # Third pipeline, same rule: defaulting to the unavailable service
-        # rather than to None means every downstream path has one shape to
-        # handle, and a caller that forgets to pass a grade model gets an
-        # honest "not_available" rather than a crash or a missing field.
         self._who_grade_service = who_grade_service or UnavailableWhoGradeService(
             GRADE_NOT_REGISTERED_REASON
         )
         self._upload_root = upload_root
-        # Limit queue depth to prevent memory exhaustion from queued jobs
-        self._queue: asyncio.Queue[_JobItem] = asyncio.Queue(maxsize=100)
+        self._model_loader = model_loader
+        self._execute = execute
+        self._worker_id = os.environ.get("WORKER_ID") or uuid4().hex
+        set_broker_consumer(self._worker_id)
+        self._broker = get_broker(self._settings)
+        # Kept so the depth-limit check still has a maxsize to read.
+        # The broker stores job ids, not MRI volumes.
+        self._queue = self._broker
         self._worker_task: asyncio.Task[None] | None = None
-        # Guarantee single-GPU safety even if multiple workers are spawned
+        self._publisher_task: asyncio.Task[None] | None = None
+        self._stop = asyncio.Event()
         self._inference_lock = threading.Lock()
+        self._lease_token: str | None = None
+        self._holds_gpu = False
+        self._lease_lost = threading.Event()
+        self._heartbeat_stop = threading.Event()
+        self._heartbeat_thread: threading.Thread | None = None
+        self._models_ready = model_loader is None
+
+    @property
+    def inference_service(self):
+        return self._inference_service
+
+    @property
+    def classification_service(self):
+        return self._classification_service
+
+    @property
+    def who_grade_service(self):
+        return self._who_grade_service
 
     async def start(self) -> None:
-        """Start the single worker coroutine."""
-        # Recover any stale jobs from a previous crash
-        session = SessionLocal()
-        try:
-            job_svc = JobService(session)
-            recovered = job_svc.recover_stale_jobs()
-            if recovered > 0:
-                session.commit()
-                logger.info("job_queue_recovered_stale_jobs", extra={"count": recovered})
-        except Exception:
-            session.rollback()
-            logger.exception("job_queue_recovery_failed")
-        finally:
-            session.close()
-
-        self._worker_task = asyncio.create_task(self._worker(), name="job_queue_worker")
-        logger.info("job_queue_started")
+        """Recover interrupted jobs, then publish. Load models only with the GPU slot."""
+        await asyncio.to_thread(self._recover)
+        if self._execute:
+            acquired = await asyncio.to_thread(self._acquire_gpu)
+            if acquired and self._model_loader is not None and not self._models_ready:
+                await asyncio.to_thread(self._load_models)
+            self._start_heartbeat()
+            self._worker_task = asyncio.create_task(self._worker(), name="job_queue_worker")
+        self._publisher_task = asyncio.create_task(self._publish_loop(), name="job_outbox_publisher")
+        logger.info(
+            "job_queue_started",
+            extra={"worker_id": self._worker_id, "execute": self._execute, "broker": self._broker.kind()},
+        )
 
     async def stop(self) -> None:
-        """Signal the worker to stop and wait for it."""
-        if self._worker_task is not None:
-            # Enqueue a sentinel to unblock the worker
-            await self._queue.put(_STOP_SENTINEL)
+        """Stop taking new work. The in-flight job is given the shutdown timeout."""
+        self._stop.set()
+        logger.info("worker_shutdown", extra={"worker_id": self._worker_id, "status": "stopping"})
+        for task in (self._worker_task, self._publisher_task):
+            if task is None:
+                continue
             try:
-                await asyncio.wait_for(self._worker_task, timeout=30.0)
+                await asyncio.wait_for(task, timeout=30.0)
             except asyncio.TimeoutError:
-                logger.warning("job_queue_shutdown_timeout")
-                self._worker_task.cancel()
-            self._worker_task = None
-        logger.info("job_queue_stopped")
+                logger.warning("job_queue_shutdown_timeout", extra={"worker_id": self._worker_id})
+                task.cancel()
+        self._heartbeat_stop.set()
+        if self._heartbeat_thread is not None:
+            self._heartbeat_thread.join(timeout=2)
+            self._heartbeat_thread = None
+        if self._holds_gpu and self._lease_token:
+            session = SessionLocal()
+            try:
+                release_gpu(session, worker_id=self._worker_id, token=self._lease_token)
+            except Exception:
+                session.rollback()
+                logger.exception("gpu_lease_release_failed", extra={"worker_id": self._worker_id})
+            finally:
+                session.close()
+            self._holds_gpu = False
+        self._worker_task = None
+        self._publisher_task = None
+        logger.info("job_queue_stopped", extra={"worker_id": self._worker_id})
 
     def enqueue(
         self,
@@ -198,48 +272,237 @@ class JobQueue:
         *,
         has_ground_truth: bool = False,
     ) -> None:
-        """Add a job to the FIFO queue. Non-blocking."""
-        item = _JobItem(
-            job_id=job_id,
-            case_id=case_id,
-            job_type=job_type,
-            has_ground_truth=has_ground_truth,
-        )
+        """Publish a committed outbox row. The arguments besides job_id are not sent.
+
+        A broker failure is logged and left pending. The job stays QUEUED.
+        """
+        del case_id, job_type, has_ground_truth
         try:
-            self._queue.put_nowait(item)
-        except asyncio.QueueFull:
-            logger.error("job_queue_full", extra={"job_id": job_id})
-            raise RuntimeError("Inference queue is full. Try again later.")
+            publish_pending(limit=20)
+        except Exception:
+            logger.exception("queue_publication_failed", extra={"job_id": job_id})
         logger.info(
             "job_enqueued",
-            extra={
-                "job_id": job_id,
-                "case_id": case_id,
-                "job_type": job_type.value,
-                "queue_size": self._queue.qsize(),
-            },
+            extra={"job_id": job_id, "broker": self._broker.kind()},
         )
 
+    async def _publish_loop(self) -> None:
+        """Publish the outbox, and recover stranded jobs while this process stays up.
+
+        Startup recovery does not help a message that is lost after the process
+        has already started. The pass is idempotent and skips a job whose lease
+        is still valid.
+        """
+        last_recovery = time.monotonic()
+        while not self._stop.is_set():
+            try:
+                await asyncio.to_thread(publish_pending, limit=20)
+            except Exception:
+                logger.exception("queue_publication_failed", extra={"reason": "publisher_loop"})
+            now = time.monotonic()
+            if now - last_recovery >= 15:
+                last_recovery = now
+                await asyncio.to_thread(self._recover)
+            try:
+                await asyncio.wait_for(self._stop.wait(), timeout=0.25)
+            except asyncio.TimeoutError:
+                continue
+
     async def _worker(self) -> None:
-        """Single worker that processes jobs sequentially."""
-        logger.info("job_worker_started")
-        while True:
-            item = await self._queue.get()
-            if item is _STOP_SENTINEL:
-                self._queue.task_done()
+        """One job at a time, and only while this process holds the GPU slot."""
+        logger.info("job_worker_started", extra={"worker_id": self._worker_id})
+        while not self._stop.is_set():
+            if not self._holds_gpu:
+                acquired = await asyncio.to_thread(self._acquire_gpu)
+                if not acquired:
+                    logger.info("gpu_lease_unavailable", extra={"worker_id": self._worker_id})
+                    try:
+                        await asyncio.wait_for(self._stop.wait(), timeout=0.5)
+                    except asyncio.TimeoutError:
+                        pass
+                    continue
+                if self._model_loader is not None and not self._models_ready:
+                    await asyncio.to_thread(self._load_models)
+            if self._lease_lost.is_set():
+                self._holds_gpu = False
+                self._lease_token = None
+                continue
+            try:
+                message = await asyncio.to_thread(self._broker.reserve, 0.5)
+            except Exception:
+                logger.exception("broker_unavailable", extra={"worker_id": self._worker_id})
+                try:
+                    await asyncio.wait_for(self._stop.wait(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    pass
+                continue
+            if message is None:
+                continue
+            if self._stop.is_set():
+                # Not acknowledged: the broker can redeliver it.
                 break
+            item = _JobItem(
+                job_id=message.job_id,
+                case_id="",
+                job_type=JobType.PREDICT,
+                has_ground_truth=False,
+            )
             try:
                 await self._execute_job(item)
             except Exception:
-                # Should not happen — _execute_job catches everything.
-                # But don't let the worker die.
-                logger.exception(
-                    "job_worker_unexpected_error",
-                    extra={"job_id": item.job_id},
-                )
+                logger.exception("job_worker_unexpected_error", extra={"job_id": message.job_id})
             finally:
-                self._queue.task_done()
-        logger.info("job_worker_stopped")
+                self._ack(message)
+        logger.info("job_worker_stopped", extra={"worker_id": self._worker_id})
+
+    def _ack(self, message: BrokerMessage) -> None:
+        try:
+            self._broker.ack(message)
+        except Exception:
+            logger.exception("queue_ack_failed", extra={"job_id": message.job_id})
+
+    def _recover(self) -> None:
+        session = SessionLocal()
+        try:
+            if not _try_recovery_lock(session):
+                logger.info("job_recovery_skipped", extra={"reason": "lock_held", "worker_id": self._worker_id})
+                return
+            recovered = JobService(session).recover_stale_jobs()
+            session.commit()
+            if recovered:
+                logger.info("job_queue_recovered_stale_jobs", extra={"count": recovered})
+        except Exception:
+            session.rollback()
+            logger.exception("job_queue_recovery_failed")
+        finally:
+            session.close()
+
+    def _acquire_gpu(self) -> bool:
+        token = self._lease_token or uuid4().hex
+        session = SessionLocal()
+        try:
+            acquired = try_acquire_gpu(
+                session,
+                worker_id=self._worker_id,
+                token=token,
+                ttl_seconds=self._settings.lease_ttl_seconds,
+            )
+        except Exception:
+            session.rollback()
+            logger.exception("gpu_lease_unavailable", extra={"worker_id": self._worker_id})
+            return False
+        finally:
+            session.close()
+        if acquired:
+            self._lease_token = token
+            self._holds_gpu = True
+            self._lease_lost.clear()
+        return acquired
+
+    def _load_models(self) -> None:
+        if self._model_loader is None:
+            self._models_ready = True
+            return
+        inference, classification, grade = self._model_loader()
+        self._inference_service = inference
+        if classification is not None:
+            self._classification_service = classification
+        if grade is not None:
+            self._who_grade_service = grade
+        self._models_ready = True
+        logger.info(
+            "inference_models_loaded",
+            extra={
+                "worker_id": self._worker_id,
+                "inference_source": inference_source_of(inference),
+                "model_loaded": model_loaded_of(inference),
+            },
+        )
+
+    def _start_heartbeat(self) -> None:
+        self._heartbeat_stop.clear()
+        self._heartbeat_thread = threading.Thread(
+            target=self._heartbeat_loop,
+            name="job_lease_heartbeat",
+            daemon=True,
+        )
+        self._heartbeat_thread.start()
+
+    def _heartbeat_loop(self) -> None:
+        interval = self._settings.lease_heartbeat_seconds
+        while not self._heartbeat_stop.wait(interval):
+            self._beat()
+
+    def _beat(self) -> None:
+        if not self._holds_gpu or not self._lease_token:
+            return
+        session = SessionLocal()
+        try:
+            renewed = renew_gpu(
+                session,
+                worker_id=self._worker_id,
+                token=self._lease_token,
+                ttl_seconds=self._settings.lease_ttl_seconds,
+            )
+            if renewed:
+                expiry = utcnow() + timedelta(seconds=self._settings.lease_ttl_seconds)
+                session.query(JobRecord).filter(
+                    JobRecord.worker_id == self._worker_id,
+                    JobRecord.status == JobStatus.RUNNING.value,
+                    JobRecord.lease_token == self._lease_token,
+                ).update({JobRecord.lease_expires_at: expiry}, synchronize_session=False)
+            record_heartbeat(
+                session,
+                worker_id=self._worker_id,
+                status="stopping" if self._stop.is_set() else "alive",
+                inference_source=inference_source_of(self._inference_service),
+                model_loaded=model_loaded_of(self._inference_service),
+                app_role=self._settings.app_role,
+            )
+            if not renewed:
+                self._lease_lost.set()
+                self._holds_gpu = False
+                logger.warning("gpu_lease_expired", extra={"worker_id": self._worker_id})
+        except Exception:
+            session.rollback()
+            logger.exception("worker_heartbeat_failed", extra={"worker_id": self._worker_id})
+        finally:
+            session.close()
+
+    def _owns(self, session, job_id: str) -> bool:
+        if self._lease_lost.is_set() or not self._lease_token:
+            return False
+        job = session.get(JobRecord, job_id)
+        lease = session.get(ResourceLeaseRecord, GPU_RESOURCE)
+        if job is None or lease is None:
+            return False
+        session.flush()
+        session.refresh(job)
+        session.refresh(lease)
+        return commit_allowed(
+            session,
+            job_worker_id=job.worker_id,
+            job_token=job.lease_token,
+            job_expires_at=job.lease_expires_at,
+            job_status=job.status,
+            worker_id=self._worker_id,
+            lease_token=self._lease_token,
+        )
+
+    def _commit_owned(self, session, job_id: str) -> None:
+        if not self._owns(session, job_id):
+            session.rollback()
+            raise _LeaseLost(job_id)
+        session.commit()
+
+    def _set_phase(self, session, job_id: str, phase: str, progress: int | None = None) -> None:
+        job = session.get(JobRecord, job_id)
+        if job is None:
+            raise _LeaseLost(job_id)
+        job.execution_phase = phase
+        if progress is not None:
+            job.progress = progress
+        self._commit_owned(session, job_id)
 
     async def _execute_job(self, item: _JobItem) -> None:
         """Execute a single job: transition → infer → persist result."""
@@ -273,11 +536,26 @@ class JobQueue:
             result_svc = ResultService(session)
             storage = CaseStorage(self._upload_root)
 
-            # Transition: QUEUED → RUNNING
-            try:
-                job_svc.transition(
-                    item.job_id, JobStatus.QUEUED, JobStatus.RUNNING, progress=10
+            if not self._lease_token or self._lease_lost.is_set():
+                logger.info(
+                    "job_claim_skipped",
+                    extra={"job_id": item.job_id, "worker_id": self._worker_id, "reason": "no_gpu_lease"},
                 )
+                return
+            try:
+                owned = job_svc.claim_for_execution(
+                    item.job_id,
+                    worker_id=self._worker_id,
+                    lease_token=self._lease_token,
+                    ttl_seconds=self._settings.lease_ttl_seconds,
+                )
+                if not owned:
+                    session.rollback()
+                    logger.info(
+                        "job_claim_skipped",
+                        extra={"job_id": item.job_id, "worker_id": self._worker_id},
+                    )
+                    return
                 session.commit()
             except Exception:
                 logger.exception(
@@ -285,27 +563,42 @@ class JobQueue:
                     extra={"job_id": item.job_id, "transition": "QUEUED→RUNNING"},
                 )
                 session.rollback()
-                # Try to fail the job
-                try:
-                    job_svc.fail_job(
-                        item.job_id,
-                        ErrorCode.INVALID_JOB_STATE,
-                        "Failed to start job execution.",
-                    )
-                    session.commit()
-                except Exception:
-                    session.rollback()
                 return
+
+            job = session.get(JobRecord, item.job_id)
+            if job is None:
+                return
+            item.case_id = job.case_id
+            try:
+                item.job_type = JobType(job.job_type)
+            except ValueError:
+                item.job_type = JobType.PREDICT
+            from app.db.models import CaseRecord
+
+            case = session.get(CaseRecord, job.case_id)
+            if case is None:
+                job_svc.fail_job(
+                    item.job_id,
+                    ErrorCode.JOB_INTERRUPTED,
+                    "This analysis was interrupted and the case is no longer available. No result was stored.",
+                )
+                session.commit()
+                return
+            item.has_ground_truth = bool(case.has_ground_truth)
+            self._pause_if_requested(item.job_id)
 
             # Execute inference
             try:
+                self._set_phase(session, item.job_id, "inferring", progress=30)
+                logger.info(
+                    "inference_started",
+                    extra={"job_id": item.job_id, "case_id": item.case_id, "worker_id": self._worker_id},
+                )
                 paths = storage.paths_for(item.case_id)
                 # Job-scoped output: a re-run of the same case writes into its
                 # own directory and can never overwrite an earlier result.
                 job_output_dir = storage.job_output_dir(item.case_id, item.job_id)
                 job_output_dir.mkdir(parents=True, exist_ok=True)
-                job_svc.update_progress(item.job_id, 30)
-                session.commit()
 
                 with self._inference_lock:
                     inference_result = self._inference_service.predict(
@@ -316,8 +609,7 @@ class JobQueue:
                     )
                 gc.collect()
 
-                job_svc.update_progress(item.job_id, 80)
-                session.commit()
+                self._set_phase(session, item.job_id, "outputs_on_disk", progress=80)
                 
                 # Load segmentation for measurements
                 import nibabel as nib
@@ -388,7 +680,7 @@ class JobQueue:
                 # attached to the result metadata whatever it is, so the API
                 # always reports a status rather than an absent field.
                 job_svc.update_progress(item.job_id, 90)
-                session.commit()
+                self._commit_owned(session, item.job_id)
                 # ── Input similarity ─────────────────────────────────────────
                 # Describes the case's own MRI, so it is independent of whether
                 # inference, classification or grading succeeded. Its own error
@@ -431,7 +723,11 @@ class JobQueue:
                 )
                 gc.collect()
 
-                # Persist result
+                self._set_phase(session, item.job_id, "persisting")
+                if not self._owns(session, item.job_id):
+                    raise _LeaseLost(item.job_id)
+                # Persist result in the same transaction as completion so a
+                # crash cannot leave a result row on a RUNNING job.
                 result_svc.create_result(
                     job_id=item.job_id,
                     case_id=item.case_id,
@@ -484,8 +780,21 @@ class JobQueue:
                     },
                 )
 
+            except _LeaseLost:
+                session.rollback()
+                logger.warning(
+                    "job_lease_lost",
+                    extra={"job_id": item.job_id, "case_id": item.case_id, "worker_id": self._worker_id},
+                )
+                return
             except Exception:
                 session.rollback()
+                if not self._owns(session, item.job_id):
+                    logger.warning(
+                        "job_lease_lost",
+                        extra={"job_id": item.job_id, "case_id": item.case_id, "worker_id": self._worker_id},
+                    )
+                    return
                 # Persist failure — safe user-facing message, never a traceback
                 # and never a filesystem path.
                 safe_message = _failure_message(
@@ -516,8 +825,22 @@ class JobQueue:
                     session.rollback()
 
         finally:
-            storage.cleanup_temp_files(item.case_id)
+            if item.case_id:
+                storage.cleanup_temp_files(item.case_id)
             session.close()
+
+    def _pause_if_requested(self, job_id: str) -> None:
+        """Test hook. Ignored in production. The process can be killed here."""
+        if self._settings.is_production:
+            return
+        pause = os.environ.get("JOB_PAUSE_FILE")
+        if not pause:
+            return
+        path = Path(pause)
+        path.write_text(job_id, encoding="utf-8")
+        logger.info("job_pause_waiting", extra={"job_id": job_id, "worker_id": self._worker_id})
+        while path.exists():
+            time.sleep(0.05)
 
 
     def _assess_input_volumes(
@@ -761,12 +1084,3 @@ class _JobItem:
         self.case_id = case_id
         self.job_type = job_type
         self.has_ground_truth = has_ground_truth
-
-
-# Sentinel value to signal worker shutdown
-_STOP_SENTINEL = _JobItem(
-    job_id="__STOP__",
-    case_id="__STOP__",
-    job_type=JobType.PREDICT,
-    has_ground_truth=False,
-)

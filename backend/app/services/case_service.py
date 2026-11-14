@@ -168,7 +168,7 @@ class CaseService:
         order could leave a case listed with no files behind it. A filesystem
         error does not restore the rows.
         """
-        with case_files_guard():
+        with case_files_guard(self.session):
             # Drop cached jobs so a QUEUED row committed by another session
             # before we took the guard is visible.
             self.session.expire_all()

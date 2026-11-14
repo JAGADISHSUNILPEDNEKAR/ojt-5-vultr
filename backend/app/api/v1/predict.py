@@ -24,6 +24,7 @@ from app.services.case_guard import case_files_guard
 from app.services.case_service import CaseService
 from app.services.job_queue import JobQueue
 from app.services.job_service import JobService
+from app.services.outbox import attach_outbox
 
 router = APIRouter(tags=["ingest"], dependencies=[Depends(get_current_user)])
 
@@ -316,7 +317,7 @@ def _commit_queued_job(
     Returns `(job_id, case_id, status, has_ground_truth)` captured before
     commit expires the instances.
     """
-    with case_files_guard():
+    with case_files_guard(session):
         session.expire_all()
         case = service.get_case(case_id)
         if require_ready and case.status != CaseStatus.READY:
@@ -336,6 +337,7 @@ def _commit_queued_job(
             inference_source=inference_source,
             model_version=model_version,
         )
+        attach_outbox(session, job.job_id)
         captured = (job.job_id, case.case_id, job.status, bool(case.has_ground_truth))
         session.commit()
         return captured
