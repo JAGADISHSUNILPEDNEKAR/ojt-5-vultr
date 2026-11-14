@@ -55,6 +55,13 @@ _LOGGED_EXTRA_FIELDS: tuple[str, ...] = (
     "status",
     "count",
     "timeout",
+    "worker_id",
+    "attempt",
+    "attempts",
+    "broker",
+    "limit",
+    "model_loaded",
+    "execute",
     # Authentication. Account id only — never email, password, or tokens.
     "user_id",
 )

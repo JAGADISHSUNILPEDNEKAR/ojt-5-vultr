@@ -54,6 +54,9 @@ UNRECORDED_ROLE = "unrecorded"
 # assignable, and not a permission grant. `permissions_for` returns nothing.
 RETENTION_SWEEP_ACTOR = "retention_sweep"
 
+# Stored on crash-recovery events. Not a user role and not a permission grant.
+JOB_RECOVERY_ACTOR = "job_recovery"
+
 ROLE_LABELS: dict[Role, str] = {
     Role.ATTENDING_RADIOLOGIST: "Attending radiologist",
     Role.RESIDENT: "Resident",
@@ -124,6 +127,8 @@ def role_label(role: str | None) -> str:
         return "Not recorded"
     if role == RETENTION_SWEEP_ACTOR:
         return "Retention sweep"
+    if role == JOB_RECOVERY_ACTOR:
+        return "Job recovery"
     try:
         return ROLE_LABELS[Role(role or "")]
     except ValueError:

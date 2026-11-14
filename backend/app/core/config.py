@@ -77,6 +77,17 @@ class Settings(BaseSettings):
         # Validate concurrent jobs vs workers constraint
         if self.max_concurrent_jobs > self.inference_workers:
             raise ValueError(f"MAX_CONCURRENT_JOBS ({self.max_concurrent_jobs}) cannot exceed INFERENCE_WORKERS ({self.inference_workers})")
+
+        role = self.app_role.strip().lower()
+        if role not in {"api", "worker", "all"}:
+            raise ValueError("APP_ROLE must be one of: api, worker, all")
+        object.__setattr__(self, "app_role", role)
+        if self.redis_url is not None and not str(self.redis_url).strip():
+            object.__setattr__(self, "redis_url", None)
+        if self.lease_heartbeat_seconds >= self.lease_ttl_seconds:
+            raise ValueError(
+                "LEASE_HEARTBEAT_SECONDS must be lower than LEASE_TTL_SECONDS"
+            )
         
         return self
 
@@ -178,6 +189,23 @@ class Settings(BaseSettings):
     inference_workers: int = 1
     max_concurrent_jobs: int = 1
     job_timeout_seconds: int = 600
+
+    # api: HTTP process. Publishes jobs, does not load checkpoints.
+    # worker: inference process. Loads checkpoints only after the GPU lease.
+    # all: one process for local runs and the test suite.
+    app_role: str = "all"
+    # Empty uses the in-memory broker. That broker is not shared across
+    # processes and does not survive a crash. Deployment sets a Redis URL.
+    redis_url: str | None = None
+    # How long a worker may stay silent before its GPU slot and running job
+    # are treated as abandoned. The heartbeat must be shorter than this.
+    lease_ttl_seconds: int = Field(default=120, ge=2, le=3600)
+    lease_heartbeat_seconds: int = Field(default=15, ge=1, le=600)
+    # A published job that is still QUEUED after this long is published again.
+    queue_visibility_timeout_seconds: int = Field(default=120, ge=5, le=3600)
+    # Extra requeues after a crash with no stored result. Inference failures
+    # are not retried. 1 means one requeue, then JOB_INTERRUPTED.
+    max_job_recovery_attempts: int = Field(default=1, ge=0, le=5)
 
     # ── Retention sweep (in-process; not a second inference worker) ─────────
     # Disabled until an operator sets BOTH the flag and a window. There is no

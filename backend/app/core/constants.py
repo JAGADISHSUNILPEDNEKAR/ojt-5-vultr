@@ -200,6 +200,8 @@ class ErrorCode(StrEnum):
     MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
     RESULT_CREATION_FAILED = "RESULT_CREATION_FAILED"
     INVALID_JOB_STATE = "INVALID_JOB_STATE"
+    # Crash recovery refused to run the job again, or the case was already gone.
+    JOB_INTERRUPTED = "JOB_INTERRUPTED"
 
     # Measurements and Metrics (Phase 5)
     MEASUREMENT_FAILED = "MEASUREMENT_FAILED"
