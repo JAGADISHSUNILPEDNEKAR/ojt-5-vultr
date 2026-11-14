@@ -22,6 +22,9 @@ def _explicit_mock_inference(monkeypatch: pytest.MonkeyPatch):
     .env from leaking a different backend into the suite.
     """
     monkeypatch.setenv("INFERENCE_BACKEND", "mock")
+    # A developer .env must not arm destructive cleanup during the suite.
+    monkeypatch.delenv("RETENTION_SWEEP_ENABLED", raising=False)
+    monkeypatch.delenv("RETENTION_WINDOW_DAYS", raising=False)
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
