@@ -66,6 +66,8 @@ EXCLUDED_GETS = {
     "/api/v1/activity/verification",
     "/api/v1/auth/me",
     "/api/v1/health",
+    # Profile inventory. No case, no header text, no patient-derived bytes.
+    "/api/v1/deidentification/profiles/ingest-nifti-v1",
     "/api/v1/jobs",
     "/api/v1/jobs/{job_id}",
     "/api/v1/model/info",

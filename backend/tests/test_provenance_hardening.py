@@ -7,7 +7,7 @@ These tests pin the guarantees the medical viewer relies on:
 * missing / malformed / contradictory provenance is `invalid`, never "real"
 * every job writes to its own directory, so a re-run cannot overwrite an
   earlier result's segmentation, and the served file is hash-verified
-* each result records hashes of the exact MRI inputs and output it used
+* each result records hashes of the MRI bytes inference read and of the output it wrote
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+
+from app.services.ingest_deidentify import transform_nifti_bytes
 
 from app.core.config import get_settings
 from app.services.provenance import assess_provenance
@@ -127,10 +129,13 @@ def test_mock_result_is_reported_synthetic_with_hashes(client: TestClient, tmp_p
     assert provenance["case_id"] == body["case_id"]
     assert provenance["job_id"] == body["job_id"]
 
-    # Input hashes are the hashes of the exact bytes that were uploaded.
+    # Input hashes are the bytes inference reads. Ingest de-identification
+    # rewrites the stored NIfTI before that read, so the digest is the
+    # post-profile file, not the pre-profile gzip wrapper.
     for modality in REQUIRED:
         uploaded = (tmp_path / f"{modality}.nii.gz").read_bytes()
-        assert provenance["input_sha256"][modality] == hashlib.sha256(uploaded).hexdigest()
+        stored, _outcome = transform_nifti_bytes(uploaded)
+        assert provenance["input_sha256"][modality] == hashlib.sha256(stored).hexdigest()
 
     served = client.get(f"/api/v1/results/{job['result_id']}/artifacts/segmentation")
     assert served.status_code == 200

@@ -203,8 +203,10 @@ def test_activity_is_owner_scoped(client: TestClient, app, tmp_path: Path) -> No
     theirs = _activity(other)
 
     assert all(e["entity_id"] != other_case for e in mine["events"])
-    assert theirs["total"] == 1
-    assert theirs["events"][0]["entity_id"] == other_case
+    # case.created plus one ingest event for each of the four stored volumes.
+    assert theirs["total"] == 5
+    assert {event["entity_id"] for event in theirs["events"]} == {other_case}
+    assert _actions(theirs).count("case.ingest_deidentified") == 4
 
 
 def test_activity_requires_authentication(anon_client: TestClient) -> None:
@@ -240,8 +242,9 @@ def test_filtering_by_entity_returns_only_its_events(client: TestClient, tmp_pat
 
     body = _activity(client, entity_id=kept)
 
-    assert body["total"] == 1
-    assert body["events"][0]["entity_id"] == kept
+    assert body["total"] == 5
+    assert {event["entity_id"] for event in body["events"]} == {kept}
+    assert _actions(body).count("case.ingest_deidentified") == 4
 
 
 # ── The field-name helper ────────────────────────────────────────────────────
@@ -276,9 +279,10 @@ def test_events_in_one_request_are_ordered_by_sequence_not_timestamp(
 ) -> None:
     """Several events can share a timestamp to the second.
 
-    Creating a case records one event, and assigning a timepoint records another
-    moments later; ordering them by `occurred_at` alone would leave the feed's
-    order undefined, so a monotonic sequence decides it.
+    Creating a case records one event, each stored volume records ingest
+    de-identification, and assigning a timepoint records another moments later.
+    Ordering them by `occurred_at` alone would leave the feed's order undefined,
+    so a monotonic sequence decides it.
     """
     subject_id = client.post("/api/v1/subjects", json={"label": "SEQ"}).json()["subject_id"]
     case_id = _ready_case(client, tmp_path)
@@ -289,11 +293,26 @@ def test_events_in_one_request_are_ordered_by_sequence_not_timestamp(
 
     assert sequences == sorted(sequences, reverse=True)
     assert len(set(sequences)) == len(sequences)
-    # The actual order of these three, which timestamps alone could not settle.
+    # Newest first. Ingest events sit between creation and the timepoint write.
     assert _actions(_activity(client)) == [
         "case.timepoint_assigned",
+        "case.ingest_deidentified",
+        "case.ingest_deidentified",
+        "case.ingest_deidentified",
+        "case.ingest_deidentified",
         "case.created",
         "subject.created",
+    ]
+    ingest_slots = [
+        event["detail"]
+        for event in events
+        if event["action"] == "case.ingest_deidentified"
+    ]
+    assert ingest_slots == [
+        "ingest-nifti-v1 version 1; slot flair",
+        "ingest-nifti-v1 version 1; slot t2",
+        "ingest-nifti-v1 version 1; slot t1ce",
+        "ingest-nifti-v1 version 1; slot t1",
     ]
 
 
@@ -301,10 +320,14 @@ def test_the_sequence_survives_the_deletion_of_its_entity(
     client: TestClient, tmp_path: Path
 ) -> None:
     case_id = _ready_case(client, tmp_path)
-    before = _activity(client, entity_id=case_id)["events"][0]["sequence"]
+    prior = _activity(client, entity_id=case_id)["events"]
+    newest_before = prior[0]["sequence"]
+    oldest_before = prior[-1]["sequence"]
 
     client.delete(f"/api/v1/cases/{case_id}")
 
     events = _activity(client, entity_id=case_id)["events"]
-    assert events[0]["sequence"] > before
-    assert events[-1]["sequence"] == before
+    assert events[0]["action"] == "case.deleted"
+    assert events[0]["sequence"] > newest_before
+    assert any(event["sequence"] == newest_before for event in events)
+    assert events[-1]["sequence"] == oldest_before
