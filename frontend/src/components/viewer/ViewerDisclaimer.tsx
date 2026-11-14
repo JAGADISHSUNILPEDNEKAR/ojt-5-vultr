@@ -1,5 +1,6 @@
 import { BrainCircuit, Loader2, ScanLine, ShieldAlert, TestTube2 } from "lucide-react";
 
+import { DISPLAY_CALIBRATION_NOTE } from "../../lib/dicomCopy";
 import type { ProvenanceAssessment } from "../../lib/provenance";
 
 interface ViewerDisclaimerProps {
@@ -11,6 +12,17 @@ interface ViewerDisclaimerProps {
  * verified provenance — never from a hardcoded assumption.
  */
 export function ViewerDisclaimer({ provenance }: ViewerDisclaimerProps) {
+  return (
+    <div className="space-y-3">
+      <ProvenanceBanner provenance={provenance} />
+      <p className="text-xs leading-relaxed text-ink-600" data-testid="display-calibration-note">
+        {DISPLAY_CALIBRATION_NOTE}
+      </p>
+    </div>
+  );
+}
+
+function ProvenanceBanner({ provenance }: ViewerDisclaimerProps) {
   switch (provenance.kind) {
     case "loading":
       return (

@@ -9,6 +9,7 @@ import { SubjectsPage } from "./pages/SubjectsPage";
 import { ComparePage } from "./pages/ComparePage";
 import { ActivityPage } from "./pages/ActivityPage";
 import { UploadPage } from "./pages/UploadPage";
+import { DicomIngestPage } from "./pages/DicomIngestPage";
 import { ResultsPage } from "./pages/ResultsPage";
 import { ReportPage } from "./pages/ReportPage";
 import { TumorBoardPage } from "./pages/TumorBoardPage";
@@ -57,6 +58,8 @@ export function AppRoutes() {
           <Route path="subjects/:subjectId" element={<SubjectsPage />} />
           <Route path="subjects/:subjectId/compare" element={<ComparePage />} />
           <Route path="upload" element={<UploadPage />} />
+          <Route path="dicom" element={<DicomIngestPage />} />
+          <Route path="dicom/:studyRowId" element={<DicomIngestPage />} />
           <Route path="deidentification/ingest-nifti-v1" element={<DeidentificationProfilePage />} />
           <Route path="activity" element={<ActivityPage />} />
           <Route path="account" element={<AccountPage />} />

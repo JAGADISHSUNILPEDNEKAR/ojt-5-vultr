@@ -780,9 +780,14 @@ describe("ViewerPage — cursor intensity readout", () => {
     for (const banned of [/hounsfield/i, /\bHU\b/, /signal intensity unit/i]) {
       expect(container.textContent).not.toMatch(banned);
     }
-    // The only mention of calibration is the denial of it.
+    // Calibration is denied: the tissue-window sentence, plus the standing
+    // §7.17 note (uncalibrated display; a calibrated diagnostic display is
+    // somewhere else). The readout itself does not use the word.
     expect(container.textContent).toMatch(/not calibrated tissue windows/i);
-    expect(container.textContent?.match(/calibrated/gi)).toHaveLength(1);
+    expect(container.textContent).toMatch(/uncalibrated display/i);
+    expect(container.textContent).toMatch(/calibrated diagnostic display/i);
+    expect(container.textContent?.match(/calibrated/gi)).toHaveLength(3);
+    expect(screen.getByTestId("axial-intensity-readout").textContent).not.toMatch(/calibrated/i);
     // And the readout itself is labelled in arbitrary units.
     expect(screen.getByTestId("axial-intensity-readout")).toHaveTextContent("a.u.");
   });

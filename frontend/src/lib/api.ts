@@ -1232,3 +1232,84 @@ export interface VoiceSessionResponse {
 export function createVoiceSession(): Promise<VoiceSessionResponse> {
   return sendJson<VoiceSessionResponse>("/api/v1/voice/session", { method: "POST", cache: "no-store" });
 }
+
+export interface DicomStageView {
+  name: string;
+  status: string;
+  detail?: string | null;
+}
+
+export interface DicomSeriesView {
+  series_instance_uid: string;
+  series_description: string | null;
+  suggested_modality: string | null;
+  assigned_modality: string | null;
+  decision: string;
+  evidence: string[];
+  excluded_reason: string | null;
+  echo_time: number | null;
+  repetition_time: number | null;
+  inversion_time: number | null;
+  contrast_agent: string | null;
+}
+
+export interface DicomStudyView {
+  study_row_id: string;
+  case_id: string;
+  transport: string;
+  status: string;
+  inference_eligible: boolean;
+  error_code: string | null;
+  error_detail: string | null;
+  reader_intervention_possible: boolean;
+  retry_possible: boolean;
+  disclaimer: string;
+  display_calibration_note: string;
+  profile: string;
+  profile_version: number;
+  deidentification_profile: string;
+  stages: DicomStageView[];
+  series: DicomSeriesView[];
+  similarity: { status: string; treated_as_pass?: boolean; source?: string | null };
+  job_id: string | null;
+  runs: { run_id: string; status: string; attempt: number; inference_eligible: boolean }[];
+}
+
+export interface DicomProfile {
+  profile: string;
+  enhanced_mr: string;
+  clinical_validation: boolean;
+  sri24_registration: string;
+  skull_stripping: string;
+  display_calibration_note: string;
+}
+
+export function fetchDicomProfile(): Promise<DicomProfile> {
+  return getJson<DicomProfile>("/api/v1/dicom/profile");
+}
+
+export function fetchDicomStudy(studyRowId: string): Promise<DicomStudyView> {
+  return getJson<DicomStudyView>(`/api/v1/dicom/studies/${encodeURIComponent(studyRowId)}`);
+}
+
+export async function uploadDicomStudy(files: File[]): Promise<DicomStudyView> {
+  const body = new FormData();
+  for (const file of files) {
+    body.append("files", file);
+  }
+  const response = await apiFetch("/api/v1/dicom/studies", { method: "POST", body });
+  if (!response.ok) {
+    await readError(response);
+  }
+  return (await response.json()) as DicomStudyView;
+}
+
+export function confirmDicomModalities(
+  studyRowId: string,
+  assignments: { series_instance_uid: string; modality: string; reason?: string }[],
+): Promise<DicomStudyView> {
+  return sendJson<DicomStudyView>(
+    `/api/v1/dicom/studies/${encodeURIComponent(studyRowId)}/modality-confirmation`,
+    jsonBody("POST", { assignments }),
+  );
+}
