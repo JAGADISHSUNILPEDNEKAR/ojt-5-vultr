@@ -106,11 +106,19 @@ def _write_cover(pdf: FlowDocument, packet: TumorBoardPacket) -> None:
     pdf.field("Generated", _timestamp(packet.generated_at))
     pdf.field("De-identification profile", PROFILE_LABEL)
     pdf.field("Profile version", "1")
+    _write_ingest_summary(pdf, packet)
     pdf.ln(1)
     pdf.subheading("Disclaimer")
     pdf.paragraph(packet.disclaimer, size=9)
     pdf.ln(1)
     pdf.paragraph(profile_statement(), size=9)
+    pdf.ln(1)
+    ingest = packet.ingest_deidentification
+    if ingest.disclaimer:
+        pdf.paragraph(ingest.disclaimer, size=9)
+    else:
+        pdf.paragraph(ingest.statement, size=9)
+    pdf.paragraph(ingest.packet_note, size=9)
     pdf.ln(1)
     pdf.subheading("What this profile left out")
     for omission in packet.omissions:
@@ -496,6 +504,7 @@ def _write_provenance(pdf: FlowDocument, packet: TumorBoardPacket, verdict: str)
     )
     pdf.field("De-identification profile", PROFILE_LABEL)
     pdf.field("Strictest provenance verdict", verdict)
+    _write_ingest_detail(pdf, packet)
     pdf.paragraph(
         "Measurements in section 3 were read from each result's stored "
         "measurements. They were not recomputed.",
@@ -541,6 +550,56 @@ def _write_provenance(pdf: FlowDocument, packet: TumorBoardPacket, verdict: str)
         "This is de-identification, not anonymisation. Do not treat this packet as anonymous data.",
         size=9,
     )
+
+
+def _write_ingest_summary(pdf: FlowDocument, packet: TumorBoardPacket) -> None:
+    """Cover line for the case this packet was requested for."""
+    view = packet.ingest_deidentification
+    if view.recorded and view.profile_id and view.profile_version:
+        pdf.field("Ingest profile", f"{view.profile_id} version {view.profile_version}")
+        pdf.field("Ingest status", "De-identification applied")
+        return
+    pdf.field("Ingest profile", "No ingest profile recorded")
+
+
+def _write_ingest_detail(pdf: FlowDocument, packet: TumorBoardPacket) -> None:
+    """Per-study ingest record. Packet-v1 above is not this record."""
+    pdf.subheading("Ingest de-identification")
+    studies = packet.ingest_studies
+    if not studies:
+        studies_views = [(packet.case_id, packet.ingest_deidentification)]
+    else:
+        studies_views = [(item.case_id, item.view) for item in studies]
+    anchor_disclaimer: str | None = None
+    anchor_note = packet.ingest_deidentification.packet_note
+    for case_id, view in studies_views:
+        if view.recorded and view.profile_id and view.profile_version:
+            pdf.field("Case", case_id)
+            pdf.field("Ingest status", "De-identification applied")
+            pdf.field("Profile", view.profile_id)
+            pdf.field("Profile version", view.profile_version)
+            removed = ", ".join(view.categories_removed) if view.categories_removed else "none"
+            pdf.paragraph(f"Categories sanitized: {removed}.", size=9)
+            if view.unsupported_fields:
+                pdf.paragraph(
+                    "Unsupported fields: " + ", ".join(view.unsupported_fields) + ".",
+                    size=9,
+                )
+            else:
+                pdf.paragraph(
+                    "No unsupported metadata fields remained on the stored volumes.",
+                    size=9,
+                )
+            if case_id == packet.case_id and view.disclaimer:
+                anchor_disclaimer = view.disclaimer
+        else:
+            pdf.field("Case", case_id)
+            pdf.field("Ingest status", "No ingest profile recorded")
+    pdf.paragraph(anchor_note, size=9)
+    if anchor_disclaimer:
+        pdf.paragraph(anchor_disclaimer, size=9)
+    for limitation in packet.ingest_deidentification.residual_limitations:
+        pdf.bullet(limitation)
 
 
 def _volume_row(row: VolumeRow) -> list[str]:

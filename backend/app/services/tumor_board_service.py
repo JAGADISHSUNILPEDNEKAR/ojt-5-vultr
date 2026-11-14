@@ -32,6 +32,7 @@ from app.db.models import (
     SliceCaptureRecord,
 )
 from app.schemas.slice_captures import CAPTURE_NOTE
+from app.schemas.deidentification import IngestDeidentificationView
 from app.schemas.tumor_board import (
     CapturePreview,
     DeidentificationPreview,
@@ -45,6 +46,7 @@ from app.services.clinical_context import (
     display_sex,
     display_symptoms,
 )
+from app.services.ingest_deidentify import view_from_stored
 from app.services.deidentify import (
     PROFILE_ID,
     PROFILE_LABEL,
@@ -238,6 +240,12 @@ class ProvenanceItem:
 
 
 @dataclass
+class IngestStudy:
+    case_id: str
+    view: IngestDeidentificationView
+
+
+@dataclass
 class TumorBoardPacket:
     case_id: str
     subject_id: str | None
@@ -265,6 +273,10 @@ class TumorBoardPacket:
     clinical_context: ClinicalContextSection = field(
         default_factory=empty_clinical_context_section
     )
+    ingest_deidentification: IngestDeidentificationView = field(
+        default_factory=IngestDeidentificationView
+    )
+    ingest_studies: list[IngestStudy] = field(default_factory=list)
 
 
 def parse_stored_measurements(raw: str | None) -> StoredMeasurements | None:
@@ -427,6 +439,14 @@ class TumorBoardService:
             resection_items=resection_items,
             resection_recorded=resection_recorded,
             provenance=provenance,
+            ingest_deidentification=view_from_stored(case.ingest_deidentification_json),
+            ingest_studies=[
+                IngestStudy(
+                    case_id=item.case_id,
+                    view=view_from_stored(item.ingest_deidentification_json),
+                )
+                for item in allowed
+            ],
         )
         return packet
 
@@ -443,6 +463,7 @@ class TumorBoardService:
                 omissions=list(packet.omissions),
                 residual_limitations=list(RESIDUAL_LIMITATIONS),
             ),
+            ingest_deidentification=packet.ingest_deidentification,
             sections=_sections(packet),
             captures=[
                 CapturePreview(

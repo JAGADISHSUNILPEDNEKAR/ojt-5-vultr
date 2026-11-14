@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.deidentification import IngestDeidentificationView
+
 
 class TumorBoardPacketRequest(BaseModel):
     """Which stored captures to place in the packet.
@@ -78,6 +80,11 @@ class TumorBoardPreview(BaseModel):
     case_id: str
     subject_id: str | None = None
     deidentification: DeidentificationPreview
+    # Separate from `deidentification`, which is packet-v1 presentation.
+    # The default is an explicit "no ingest profile recorded" view.
+    ingest_deidentification: IngestDeidentificationView = Field(
+        default_factory=IngestDeidentificationView
+    )
     sections: list[SectionPreview]
     captures: list[CapturePreview] = Field(default_factory=list)
     disclaimer: str

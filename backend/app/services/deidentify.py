@@ -3,6 +3,15 @@
 This is a profile applied to an export. It does not edit the stored case, the
 subject, or any clinical record, and it does not claim the result is anonymous.
 
+Ingest uses a different profile, ``ingest-nifti-v1``, which rewrites NIfTI
+header bytes when a study volume is stored. ``packet-v1`` on a packet does
+not mean that ingest profile was applied. A case with no ingest record says
+so. Neither profile is anonymisation.
+
+Ingest de-identification is a different profile, `ingest-nifti-v1`, applied
+when a NIfTI study volume is stored. This module does not edit those volumes.
+A packet that names `packet-v1` does not prove `ingest-nifti-v1` ran.
+
 `packet-v1` is the profile the tumor board packet always uses. There is no
 switch that selects another profile or turns this one off.
 
