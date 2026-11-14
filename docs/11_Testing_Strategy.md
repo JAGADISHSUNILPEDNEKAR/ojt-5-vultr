@@ -20,7 +20,11 @@
 
 `backend/tests/test_tumor_board_packet.py` opens the assembled PDF with pypdf. It checks section order, the §7.6 cover disclaimer, profile `packet-v1`, an embedded stored PNG, preserved volumes including a null that stays unavailable and a zero that stays zero, RANO criteria version and reader attribution, treatment order, explicit empty treatment / pathology / resection states, identifier leakage, owner scope, a capture from another case, an export recorded only on success, and that the Item 6 report PDF still carries §7.5 and does not carry this profile.
 
-`frontend/src/pages/TumorBoardPage.test.tsx` checks the section preview, missing-information text, the de-identification notice, the absence of a control that disables it, generate and download, a loading state that ignores a second click, and an API failure that re-enables the button. `SubjectsPage.test.tsx` checks the subject-page entry point.
+`frontend/src/pages/TumorBoardPage.test.tsx` checks the section preview, missing-information text, the de-identification notice, the absence of a control that disables it, generate and download, a loading state that ignores a second click, and an API failure that re-enables the button. A preview without an ingest record says "No ingest profile recorded" and does not show the §7.13 sentence. A preview with `ingest-nifti-v1` shows that profile and the sentence. `SubjectsPage.test.tsx` checks the subject-page entry point.
+
+## Ingest de-identification
+
+`backend/tests/test_ingest_deidentification.py` checks profile `ingest-nifti-v1` version `1`, deterministic header clearing, NIfTI-1 and NIfTI-2 `descrip` and `aux_file`, extension payloads, malformed extensions, trailing bytes, a big-endian header, gzip filenames, the upload path, provenance, filename hiding, rejection without storage, ownership, the auditor's read-only boundary, historical cases, and the same profile text on the packet preview and PDF. See `docs/deidentification_ingest.md`.
 
 ## RANO criteria versions
 

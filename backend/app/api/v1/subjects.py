@@ -41,9 +41,9 @@ def create_subject(
 ) -> SubjectResponse:
     """Create a subject so several studies can be compared over time.
 
-    The label is a pseudonymous study identifier. This application has no PHI
-    handling — no de-identification, no audit log, no roles — so it must not be
-    given a patient name or a medical record number.
+    The label is a pseudonymous study identifier. Ingest profile
+    ingest-nifti-v1 does not clear it, so it must not be a patient name or a
+    medical record number.
     """
     return service.to_response(service.create_subject(payload.label))
 

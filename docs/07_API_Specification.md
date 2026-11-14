@@ -93,7 +93,13 @@ Session-gated. Another account's case is 404.
 * **PDF response:** `application/pdf`, `Content-Disposition: attachment`, header `X-Deidentification-Profile: packet-v1`.
 * **Errors:** `404` unknown case, other owner, or a capture that is not part of this case; `409` a capture whose provenance no longer matches its result; `422` a bad id or an attempt to disable de-identification; `500` `PACKET_PDF_FAILED` if composition throws. Failed generation does not record `export.tumor_board_packet`.
 
-De-identification here is not anonymisation. Dates and image content remain. See `ARCHITECTURE.md`.
+De-identification here is not anonymisation. Dates and image content remain. `deidentification` is packet profile `packet-v1`. `ingest_deidentification` is the separate ingest record from item 17 (`ingest-nifti-v1`, or `not_recorded` when the case has none). See `docs/deidentification_ingest.md`.
+
+## 6b-2. Ingest de-identification
+
+* **Inventory:** `GET /api/v1/deidentification/profiles/ingest-nifti-v1`. Read-only. Session required. No case body. `POST` and `PUT` are 405.
+* **Case response:** `ingest_deidentification` on `GET /api/v1/cases/{case_id}`. `status` is `applied` or `not_recorded`. A historical case has `profile_id`, `profile_version`, `applied_at`, and `disclaimer` null. The §7.13 `disclaimer` is present only when a profile was applied.
+* **Upload:** the profile runs inside case-file upload. There is no flag to skip it. Unsafe metadata is 422 `METADATA_REQUIRES_REVIEW` and the file is not stored. The client filename is not returned.
 
 ## 6c. Reference sequence
 

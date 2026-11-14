@@ -746,6 +746,11 @@ is not written as zero. RANO categories and resection figures are the
 calculations the subject pages already perform on read. Neither is saved back
 as a new assessment, and neither is attributed to the segmentation model.
 
+**Ingest profile `ingest-nifti-v1` (version 1)** runs when a study NIfTI is
+stored. It is a different operation from the packet profile below. A case
+with an empty ingest record is shown as having no ingest profile recorded.
+See `docs/deidentification_ingest.md`.
+
 **De-identification profile `packet-v1` (version 1)** is applied to every
 packet and cannot be turned off. A query parameter or a JSON field that tries
 to disable it is rejected with 422. The profile is named on the cover, in the
@@ -810,11 +815,11 @@ attached, rather than silently detaching several — the destructive reading of
 "delete this group" is the one a user would not expect.
 
 **The subject label is a pseudonymous study identifier, not a patient
-identifier.** This application has no de-identification on ingest, no audit
-log and no roles, so a field that invited a name or an MRN would invite data
-it is not built to hold. The form says so where the label is typed. The tumor
-board packet is the exception on the way out: profile `packet-v1` omits the
-label from that document and does not change the stored row.
+identifier.** Ingest profile `ingest-nifti-v1` clears NIfTI header fields when
+a study volume is stored. It does not edit this label. The form says so where
+the label is typed. Packet profile `packet-v1` omits the label from the tumor
+board packet and does not change the stored row. See
+`docs/deidentification_ingest.md`.
 
 **The timeline is a table, not a line chart.** A series here is two or three
 sparse acquisitions; a line between them implies the volume took a path it was
@@ -977,9 +982,10 @@ looked at is not a marker that came back negative, and collapsing the two would
 let an untested gene read as a wildtype result.
 
 The `diagnosis` field is a diagnosis *line*, capped at 160 characters, and the
-form says not to paste a report or enter identifiers — a pathology report is
-highly identifying and this application has no PHI handling and no
-de-identification.
+form says not to paste a report or enter identifiers. A pathology report is
+highly identifying. Ingest de-identification does not clear this line.
+Packet profile `packet-v1` may scrub identifier-shaped tokens when a packet
+is assembled. That is presentation sanitization, not ingest de-identification.
 
 Secondary payoff worth naming: this is the only route by which the project
 accumulates **real outcome labels** for its own models. Agreement on one subject

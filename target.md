@@ -664,11 +664,24 @@ does not make the prototype ready for departmental or clinical deployment.
 #### 17. De-identification on ingest
 **Size:** M · **Blocks:** 20 · **Disclaimer:** ✅ §7.13
 
-Named in `roadmap.md` §5 and still unbuilt. Required before item 20, where DICOM
-arrives carrying patient name, MRN, birth date, accession number, institution,
-device serials and private tags.
+**Shipped.** Profile `ingest-nifti-v1` version `1` runs inside study-volume
+upload (`CaseService.add_file`), which is the path used by the case-file route,
+the token upload route, and predict/evaluate. It clears NIfTI-1 and NIfTI-2
+text fields, well-formed extension payloads, unstructured pre-voxel bytes, and
+the gzip filename. Voxel values, dimensions, spacing, affine, orientation, and
+datatype stay byte-identical. A file whose extra metadata cannot be checked is
+rejected with `METADATA_REQUIRES_REVIEW` and is not stored. The applied profile
+is stored on the case and shown on the tumor board preview and PDF, beside
+packet profile `packet-v1`, which remains a separate presentation step. A case
+with a null ingest record, including every case stored before this profile, is
+reported as having no ingest profile recorded. No profile, version, timestamp,
+or §7.13 sentence is invented for it. Reference volumes and correction masks
+are not rewritten. DICOM ingest, private tags, DICOMweb, and clinical
+preprocessing are item 20 and are not implemented here. See
+`docs/deidentification_ingest.md`.
 
-* **Where:** `api/v1/upload.py`, `services/case_service.py`, a new profile module
+* **Where:** `services/ingest_deidentify.py`, `services/case_service.py`,
+  `api/v1/deidentification.py`, the tumor board packet
 * **Acceptance:** the profile applied is **recorded on the case** and shown in the
   packet from item 7. A NIfTI's own limited header fields are handled in the same
   pass, so the policy is one policy and not two. De-identification is **never
@@ -986,7 +999,7 @@ Maintain alongside `roadmap.md` §9.
 | 14 | Demographic / clinical context record | 4 | S | §7.10 | **done** |
 | 15 | Reference-sequence viewing | 4 | M | §7.11 | **done** |
 | 16 | Roles + read events → audit trail | 5 | L | §7.12 | **done** |
-| 17 | De-identification on ingest | 5 | M | §7.13 | not started |
+| 17 | De-identification on ingest | 5 | M | §7.13 | **done** |
 | 18 | Retention sweep (P0-8) | 5 | S | — | not started |
 | 19 | PostgreSQL + external queue | 6 | L | — | not started |
 | 20 | DICOM / DICOMweb ingest + preprocessing | 6 | XL | §7.14 | not started |

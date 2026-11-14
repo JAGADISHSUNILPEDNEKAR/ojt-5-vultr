@@ -102,7 +102,7 @@ A successful read of patient-derived data is recorded with `ActivityService.reco
 
 `download=true` on segmentation, corrected segmentation, or a capture is an export (`export.segmentation`, `export.segmentation_corrected`, `export.capture`) and requires `export`. It is not also recorded as a read. CSV measurements, the report PDF, and the tumor-board PDF are exports only.
 
-These GETs are not patient-data reads and are not logged as one: `/api/v1/health`, `/api/v1/model/info`, `/api/v1/auth/me`, `/api/v1/jobs`, `/api/v1/jobs/{job_id}`, `/api/v1/activity`, `/api/v1/activity/verification`. Job polling is authorized with `patient_data.read` and writes no event. Listing the trail does not record a read of the trail.
+These GETs are not patient-data reads and are not logged as one: `/api/v1/health`, `/api/v1/model/info`, `/api/v1/auth/me`, `/api/v1/jobs`, `/api/v1/jobs/{job_id}`, `/api/v1/activity`, `/api/v1/activity/verification`, `/api/v1/deidentification/profiles/ingest-nifti-v1`. The profile inventory names fields and does not return a case. Job polling is authorized with `patient_data.read` and writes no event. Listing the trail does not record a read of the trail.
 
 An inline volume or segmentation response still sends bytes to the viewer. That is a read. An auditor can open it and cannot export CSV or PDF. Repeated fetches of the same volume, segmentation, reference file, capture, classification, or WHO-grade payload inside 15 minutes reuse the existing success event instead of appending another row. Opening a case is not coalesced. A case open is not a download.
 
@@ -113,6 +113,8 @@ Each row stores `event_id`, monotonic `sequence`, `occurred_at`, `user_id` (the 
 `outcome` is `recorded` for a write or export and `success` for a read. A failed ownership check is not a successful read and is not written. A write that the service refuses is not written as a success.
 
 `actor_role` is copied onto the row. Changing the account's role later does not rewrite past events.
+
+Ingest de-identification records `case.ingest_deidentified` after a study volume is stored under `ingest-nifti-v1`. `detail` is the profile label and the modality slot. It does not include header text or the client filename. `case.ingest_rejected` is recorded when the profile refuses the file (`METADATA_REQUIRES_REVIEW`). `detail` is the reason code. A file that is not a NIfTI stays `INVALID_NIFTI` and does not use that action.
 
 ## 6. Append-only
 
@@ -171,4 +173,4 @@ The chain detects a modified payload, a modified hash, a broken predecessor, a r
 
 The nav label and the page heading are **Audit Trail**. Each row shows the actor's role at event time, the action, whether it was a read, write, delete, or export, the entity type, the entity id, the timestamp, and the sequence. Field names are shown. Clinical values are not. Verification shows the scope `full chain` and the sequence it reached. A failed verification is an integrity warning. The account page shows the role and does not offer a control to change it.
 
-Pathology and subject warnings still say the prototype has no PHI handling and no de-identification. They no longer say there is no audit trail.
+Pathology and subject warnings say ingest de-identification does not clear those free-text fields. They no longer say there is no audit trail, and they no longer say the application has no de-identification.
