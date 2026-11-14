@@ -320,6 +320,15 @@ def _commit_queued_job(
     with case_files_guard(session):
         session.expire_all()
         case = service.get_case(case_id)
+        from app.dicom.service import case_blocks_inference
+
+        if case_blocks_inference(session, case.case_id):
+            raise AppError(
+                ErrorCode.INVALID_CASE_STATE,
+                "This study was ingested from DICOM and has not passed the preprocessing contract. Inference was not started.",
+                status_code=409,
+                case_id=case.case_id,
+            )
         if require_ready and case.status != CaseStatus.READY:
             raise AppError(
                 ErrorCode.INVALID_CASE_STATE,

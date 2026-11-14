@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.activity import router as activity_router
 from app.api.v1.cases import router as cases_router
 from app.api.v1.deidentification import router as deidentification_router
+from app.api.v1.dicom import router as dicom_router
 from app.api.v1.health import router as health_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.predict import router as predict_router
@@ -17,6 +18,7 @@ api_router.include_router(health_router)
 api_router.include_router(auth_router)
 api_router.include_router(cases_router)
 api_router.include_router(deidentification_router)
+api_router.include_router(dicom_router)
 api_router.include_router(predict_router)
 api_router.include_router(jobs_router)
 api_router.include_router(results_router)
