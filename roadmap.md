@@ -165,7 +165,7 @@ not make this prototype ready for that use.
 | P0-5 Composite Dice / HD95 | **done** |
 | P0-6 Exports | **done** — measurements CSV, segmentation NIfTI, and the server-assembled PDF. The browser renders the slices; `POST /api/v1/results/{id}/report.pdf` composes them with the stored result. The tumor board packet is a separate document |
 | P0-7 Worklist | **done** |
-| P0-8 Deletion + retention | **partly done** — owner-scoped delete with files removed and a 409 guard while a job is active; no scheduled retention sweep yet |
+| P0-8 Deletion + retention | **done** — owner-scoped delete, the 409 guard while a job is `QUEUED` or `RUNNING`, and a scheduled sweep that calls that same delete. Off until `RETENTION_SWEEP_ENABLED` and `RETENTION_WINDOW_DAYS` are both set. See [docs/retention_sweep.md](docs/retention_sweep.md) |
 | P0-9 Domain-shift flag | **done** — shipped as the input-similarity check; see [docs/input_domain_check.md](docs/input_domain_check.md) |
 | P1-1 Subject + study date + timepoint | **done** |
 | P1-2 Longitudinal volume panel | **done** |
@@ -191,4 +191,4 @@ not make this prototype ready for that use.
 | Reference-sequence viewing (target.md item 15) | **done** — one optional `.nii` or `.nii.gz` per ready study (`adc`, `rcbv`, or `mrs_map`), stored outside `input/` and shown in the item 4 grid only when the reader puts it in one pane. Header mismatch is stored and withheld; nothing is resampled. No measurement, and no path into segmentation, grade, tumour type, or input similarity. The §7.11 sentence is on the pane. 4D DSC/DCE, pharmacokinetic modelling, and MRS spectra stay deferred. See [docs/reference_sequences.md](docs/reference_sequences.md) |
 | Client-side NIfTI writer (target.md item 9) | **done** — `frontend/src/lib/niftiWriter.ts` round-trips little-endian NIfTI-1 and NIfTI-2. Header geometry is copied, not rebuilt. Unchanged voxel bytes are preserved. Correction labels stay `{0, 1, 2, 4}`. A file it writes is accepted by `PUT /api/v1/results/{id}/correction`. Item 10 reuses this writer for the working correction |
 | De-identification on ingest (target.md item 17) | **done** — `ingest-nifti-v1` version `1` on the four-modality NIfTI upload. Provenance is stored on the case. Historical cases stay `not_recorded`. DICOM remains item 20. See [docs/deidentification_ingest.md](docs/deidentification_ingest.md) |
-| P2 (remaining) | scheduled retention sweep (target.md item 18) |
+| Scheduled retention sweep (target.md item 18) | **done** — in-process sweep beside the single worker. Reuses `delete_case` and the 409 guard. Window is `RETENTION_WINDOW_DAYS` on `cases.created_at`; there is no default, and the task does not start until that window is set. Rows commit before files. `case_files_orphaned` is unchanged. See [docs/retention_sweep.md](docs/retention_sweep.md) |

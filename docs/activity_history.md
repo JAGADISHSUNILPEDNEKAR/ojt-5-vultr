@@ -116,6 +116,8 @@ Each row stores `event_id`, monotonic `sequence`, `occurred_at`, `user_id` (the 
 
 Ingest de-identification records `case.ingest_deidentified` after a study volume is stored under `ingest-nifti-v1`. `detail` is the profile label and the modality slot. It does not include header text or the client filename. `case.ingest_rejected` is recorded when the profile refuses the file (`METADATA_REQUIRES_REVIEW`). `detail` is the reason code. A file that is not a NIfTI stays `INVALID_NIFTI` and does not use that action.
 
+The retention sweep, when an operator has configured it, records `retention.sweep_started`, `retention.case_deleted`, `retention.skipped_active_job`, `retention.skipped_ineligible`, `retention.files_orphaned`, `retention.case_failed`, `retention.sweep_completed`, and `retention.sweep_failed`. Case events are filed under the account that owned the case so that account's audit trail shows the removal. `actor_role` is `retention_sweep`, which is not a user role and grants no permission. Sweep-level events have no account. `detail` is a reason code or a count (`active_job`, `timestamp_unusable`, `case_files_orphaned`, `jobs=N`, `window_days=N`). It does not include filenames, header text, or patient demographics. A user deleting their own case still records `case.deleted` with that user's role. See [docs/retention_sweep.md](docs/retention_sweep.md).
+
 ## 6. Append-only
 
 There is no update and no delete route for events, and no service method that edits one. `POST`, `PUT`, `PATCH`, and `DELETE` on `/api/v1/activity` and `/api/v1/activity/verification` are unrouted. Deleting a case or a subject does not cascade into `activity_events`. A correction to the record of an event would be a new event.

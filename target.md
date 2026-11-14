@@ -693,11 +693,25 @@ preprocessing are item 20 and are not implemented here. See
 #### 18. Scheduled retention sweep — completes P0-8
 **Size:** S · **Blocks:** nothing · **Disclaimer:** —
 
-Owner-scoped delete with file removal and a 409 guard ships. The automated sweep
-does not, so patient-derived volumes are retained until someone remembers.
+**Shipped.** Cleanup stays off until an operator sets both
+`RETENTION_SWEEP_ENABLED` and `RETENTION_WINDOW_DAYS`. There is no default
+window. The clock is `cases.created_at` (when the row was stored), not
+`updated_at`, `study_date`, or last access. One in-process asyncio task, started
+from the application lifespan and kept separate from the single inference
+worker, waits the configured interval and then runs one bounded batch through
+`CaseService.delete_case`. That is the same delete as the public route, including
+the 409 refusal while a job is `QUEUED` or `RUNNING`. Job submission and that
+check share one process lock through the row commit, so a job cannot attach
+after the check and before the rows are gone. The lock is not held while files
+are removed. Rows are committed first. An `OSError` does not restore them; the
+log line remains `case_files_orphaned`. Every sweep action is an activity event
+with actor `retention_sweep`, which is not a user role. The sweep does not
+rewrite ingest de-identification records. It is not a regulatory retention
+program, and an ephemeral disk can still lose files the sweep never saw. See
+`docs/retention_sweep.md`.
 
-* **Where:** `app/main.py:27` `lifespan` (an in-process scheduler alongside the
-  job-queue worker — Celery is not available, §3.7), `services/case_service.py`,
+* **Where:** `app/main.py` lifespan, `services/retention.py`,
+  `services/case_service.py`, `services/case_guard.py`, `api/v1/predict.py`,
   `storage/filesystem.py`
 * **Acceptance:** the sweep reuses the **existing** delete path and its 409
   guard — it must not delete files from under the single worker. Every sweep
@@ -1000,7 +1014,7 @@ Maintain alongside `roadmap.md` §9.
 | 15 | Reference-sequence viewing | 4 | M | §7.11 | **done** |
 | 16 | Roles + read events → audit trail | 5 | L | §7.12 | **done** |
 | 17 | De-identification on ingest | 5 | M | §7.13 | **done** |
-| 18 | Retention sweep (P0-8) | 5 | S | — | not started |
+| 18 | Retention sweep (P0-8) | 5 | S | — | **done** |
 | 19 | PostgreSQL + external queue | 6 | L | — | not started |
 | 20 | DICOM / DICOMweb ingest + preprocessing | 6 | XL | §7.14 | not started |
 | 21 | DICOM-SEG + RTSTRUCT export | 6 | L | §7.15 | not started |

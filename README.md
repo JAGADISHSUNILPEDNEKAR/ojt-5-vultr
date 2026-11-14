@@ -43,6 +43,10 @@ Transformed the functional Phase 6 prototype into a robust, observable deploymen
 
 See [docs/Phase7_Production_Hardening.md](docs/Phase7_Production_Hardening.md) for full configuration and deployment details.
 
+### Retention sweep
+
+Scheduled cleanup is off until an operator sets `RETENTION_SWEEP_ENABLED=true` and `RETENTION_WINDOW_DAYS` to a positive number of days. There is no default retention period. The window is the age of `cases.created_at`. The sweep reuses case deletion, including the active-job 409 guard, and runs in-process beside the single inference worker. It does not provide regulatory retention compliance. The Space disk is ephemeral unless a persistent disk is attached. See [docs/retention_sweep.md](docs/retention_sweep.md).
+
 ### Phase 6: Real PyTorch Model Integration [✓]
 
 Connected the trained research pipeline to the production application with documented notebook parity.
