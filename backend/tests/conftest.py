@@ -22,6 +22,19 @@ def _explicit_mock_inference(monkeypatch: pytest.MonkeyPatch):
     .env from leaking a different backend into the suite.
     """
     monkeypatch.setenv("INFERENCE_BACKEND", "mock")
+    # A developer .env must not point the suite at a shared broker or turn
+    # the API process into a worker-only process.
+    monkeypatch.setenv("REDIS_URL", "")
+    monkeypatch.setenv("APP_ROLE", "all")
+    # A developer .env must not register the additive models. Tests that
+    # want a classifier or a grade model install one, or set these themselves.
+    monkeypatch.setenv("CLASSIFIER_ENABLED", "false")
+    monkeypatch.setenv("CLASSIFIER_MODEL_PATH", "")
+    monkeypatch.setenv("WHO_GRADE_ENABLED", "false")
+    monkeypatch.setenv("WHO_GRADE_CHECKPOINT_20240517", "")
+    monkeypatch.setenv("WHO_GRADE_CHECKPOINT_20240518", "")
+    monkeypatch.setenv("WHO_GRADE_CHECKPOINT_20240519", "")
+    monkeypatch.delenv("JOB_PAUSE_FILE", raising=False)
     # A developer .env must not arm destructive cleanup during the suite.
     monkeypatch.delenv("RETENTION_SWEEP_ENABLED", raising=False)
     monkeypatch.delenv("RETENTION_WINDOW_DAYS", raising=False)
