@@ -321,6 +321,8 @@ two cannot drift.
 
 Product requirements: `docs/Complete_PRD.md`. Architecture notes: `ARCHITECTURE.md`.
 
+DICOM ingest is partial. Classic MR can be uploaded and is refused before inference because SRI24 registration and skull stripping are not in this repository. See `docs/dicom_preprocessing_contract.md`, `docs/dicom_architecture.md`, and `docs/dicom_ingest_operations.md`.
+
 Tumour-type classification:
 
 | Document | Contents |

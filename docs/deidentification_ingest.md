@@ -7,7 +7,7 @@
 
 This is de-identification, not anonymisation. The profile does not claim that every identifier has been removed. It does not claim HIPAA Safe Harbor, Expert Determination, GDPR compliance, or any other regulatory certification.
 
-Item 17 does not implement DICOM ingestion, DICOM private-tag processing, DICOMweb, or clinical preprocessing. Those remain target.md item 20. A future DICOM profile would be a new profile identifier. It would not be a silent edit of `ingest-nifti-v1`.
+Item 17 does not rewrite DICOM. DICOM de-identification is a separate profile, `ingest-dicom-v1`, on the item 20 path. It is not a silent edit of `ingest-nifti-v1`. See [dicom_ingest_operations.md](dicom_ingest_operations.md).
 
 ## What the profile does
 

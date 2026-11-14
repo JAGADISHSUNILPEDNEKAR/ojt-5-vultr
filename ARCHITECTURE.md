@@ -11,6 +11,11 @@ replaceable inference service, extracts quantitative measurements, evaluates
 accuracy against ground truth, classifies the tumour type, and visualizes the
 result.
 
+Clinical DICOM ingest (`clinical-dicom-v1`) is a separate path. It records
+what it can reconstruct and refuses a study before inference when SRI24
+registration or skull stripping cannot be reproduced. See
+[docs/dicom_architecture.md](docs/dicom_architecture.md).
+
 Two implementations sit behind that boundary, selected by `INFERENCE_BACKEND`:
 `MockInferenceService` (synthetic geometric mask, no checkpoint) and
 `RealBraTSInferenceService` (the trained 3D U-Net from the notebook). See

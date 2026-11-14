@@ -783,6 +783,13 @@ Feeding them in unprocessed produces a confident, invalid segmentation.
   / `EchoTime` / `RepetitionTime` — header reading, not guessing, which is the
   only form of it this project should ever ship (§6.5).
 
+**Status: partial / blocked.** Upload of classic MR, optional QIDO-RS/WADO-RS,
+`ingest-dicom-v1`, metadata modality assignment, LPS reorientation, and 1 mm
+resampling are implemented and recorded. SRI24 registration and skull stripping
+are not in this repository, so no study is inference-eligible and input
+similarity is recorded as `not_run` rather than scored on DICOM pixels. See
+`docs/dicom_preprocessing_contract.md`.
+
 ---
 
 #### 21. DICOM-SEG and RTSTRUCT export
@@ -1033,7 +1040,7 @@ Maintain alongside `roadmap.md` §9.
 | 17 | De-identification on ingest | 5 | M | §7.13 | **done** |
 | 18 | Retention sweep (P0-8) | 5 | S | — | **done** |
 | 19 | PostgreSQL + external queue | 6 | L | — | **done** |
-| 20 | DICOM / DICOMweb ingest + preprocessing | 6 | XL | §7.14 | not started |
+| 20 | DICOM / DICOMweb ingest + preprocessing | 6 | XL | §7.14 | **partial / blocked** — refused before inference; SRI24 and skull stripping unavailable |
 | 21 | DICOM-SEG + RTSTRUCT export | 6 | L | §7.15 | not started |
 | 22 | HL7 ORU / FHIR DiagnosticReport | 6 | L | §7.16 | not started |
 

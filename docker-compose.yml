@@ -70,6 +70,9 @@ services:
       MAX_UPLOAD_SIZE_MB: "500"
       # Authentication. Set AUTH_SECRET for anything beyond local development.
       AUTH_SECRET: "${AUTH_SECRET:-}"
+      # Optional. Empty means DICOM is uploaded. Retrieve stays on this API process.
+      DICOMWEB_BASE_URL: "${DICOMWEB_BASE_URL:-}"
+      DICOMWEB_BEARER_TOKEN: "${DICOMWEB_BEARER_TOKEN:-}"
       FRONTEND_ORIGIN: "${FRONTEND_ORIGIN:-http://localhost:3000}"
       COOKIE_SAMESITE: lax
       EMAIL_PROVIDER: "${EMAIL_PROVIDER:-console}"
@@ -125,6 +128,9 @@ services:
       DATABASE_URL: postgresql+psycopg://mts:mts-local-dev@postgres:5432/mts
       REDIS_URL: redis://redis:6379/0
       APP_ROLE: worker
+      # DICOM_PREPROCESS jobs use this same worker and the same Redis stream.
+      # They do not load a checkpoint, but the process still holds the GPU lease.
+      # Raise the 4G limit below before sending clinical-size studies.
       LEASE_TTL_SECONDS: "120"
       LEASE_HEARTBEAT_SECONDS: "15"
       QUEUE_VISIBILITY_TIMEOUT_SECONDS: "120"

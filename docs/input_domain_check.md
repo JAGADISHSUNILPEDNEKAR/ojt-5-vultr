@@ -134,6 +134,15 @@ that is missing, and a study whose statistic cannot be formed all report it
 rather than the reassuring `within_reference`, and the panel never styles it as
 reassurance.
 
+## DICOM studies
+
+`clinical-dicom-v1` calls this check only after the four preprocessed model
+inputs exist (`source = preprocessed_model_inputs`). Until SRI24 registration
+and skull stripping can be reproduced from this repository, the DICOM
+provenance records `not_run`. `not_run` is not a pass and does not make a study
+eligible for inference. `below_reference` stays a caution and does not gate
+NIfTI jobs.
+
 ## 7. Limits worth stating plainly
 
 - The reference is **7 studies**, not the 1251-case training set. The spread is

@@ -1,5 +1,13 @@
 # Document 8 — Low-Level Design (LLD)
 
+This document is an early design sketch. The DICOM ingest that shipped is
+described in [dicom_architecture.md](dicom_architecture.md) and
+[dicom_preprocessing_contract.md](dicom_preprocessing_contract.md). It does not
+use the pipeline-stage interfaces drawn below, and it does not resample a study
+into model inputs.
+
+
+
 ## Module Architecture & Design Patterns
 
 ### Repository Pattern (Data Access Layer)
