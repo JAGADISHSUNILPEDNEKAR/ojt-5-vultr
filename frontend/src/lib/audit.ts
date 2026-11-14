@@ -11,6 +11,7 @@ export const ROLE_LABEL: Record<string, string> = {
   auditor: "Auditor",
   unrecorded: "Not recorded",
   retention_sweep: "Retention sweep",
+  job_recovery: "Job recovery",
 };
 
 export function roleLabel(role: string | null | undefined): string {

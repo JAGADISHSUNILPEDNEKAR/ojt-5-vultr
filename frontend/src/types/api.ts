@@ -10,6 +10,14 @@ export interface HealthResponse {
   classifier_loaded?: boolean;
   /** False is a normal state: the WHO-grade ensemble is additive too. */
   who_grade_loaded?: boolean;
+  /** ok or error. Present when the API probed the database. */
+  database?: string;
+  /** ok, error, or memory. memory is the single-process stand-in. */
+  broker?: string;
+  /** available, unavailable, or embedded. */
+  worker?: string;
+  /** Simultaneous inference jobs allowed on the accelerator. This is 1. */
+  gpu_concurrency_limit?: number;
 }
 
 export interface ModelInfoResponse {

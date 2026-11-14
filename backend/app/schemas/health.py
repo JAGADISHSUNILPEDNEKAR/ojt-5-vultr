@@ -28,6 +28,22 @@ class HealthResponse(BaseModel):
             "by it. A partial ensemble is never reported as loaded."
         ),
     )
+    database: str = Field(
+        default="ok",
+        description="ok or error. PostgreSQL (or the configured database) answered.",
+    )
+    broker: str = Field(
+        default="memory",
+        description="ok, error, or memory. memory is the single-process stand-in.",
+    )
+    worker: str = Field(
+        default="embedded",
+        description="available, unavailable, or embedded. embedded means this process runs inference.",
+    )
+    gpu_concurrency_limit: int = Field(
+        default=1,
+        description="How many inference jobs may hold the accelerator. This is 1.",
+    )
 
 
 class ModelInfoResponse(BaseModel):

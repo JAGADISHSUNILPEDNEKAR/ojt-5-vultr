@@ -202,6 +202,9 @@ function HealthPanel({ state }: { state: LoadState<HealthResponse> }) {
       <StatusRow label="API status" value={data.status} />
       <StatusRow label="Model loaded" value={data.model_loaded ? "yes" : "no"} />
       <StatusRow label="Inference source" value={String(data.inference_source)} />
+      {data.database ? <StatusRow label="Database" value={data.database} /> : null}
+      {data.broker ? <StatusRow label="Queue" value={data.broker} /> : null}
+      {data.worker ? <StatusRow label="Worker" value={data.worker} /> : null}
     </dl>
   );
 }

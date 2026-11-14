@@ -6,13 +6,20 @@ from disk and loaded into the network — never because a backend was merely
 configured.
 """
 
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.api.deps import (
     get_classification_service,
     get_inference_service,
     get_who_grade_service,
 )
+from app.core.config import get_settings
+from app.db.models import WorkerHeartbeatRecord
+from app.db.session import SessionLocal
 from app.inference.base import (
     describe_service,
     inference_source_of,
@@ -25,6 +32,8 @@ from app.inference.classification.base import (
 )
 from app.inference.grade.base import describe_who_grade, who_grade_model_loaded
 from app.schemas.health import HealthResponse, ModelInfoResponse
+from app.services.broker import get_broker
+from app.services.leases import GPU_CONCURRENCY_LIMIT, as_utc, utcnow
 
 router = APIRouter(tags=["system"])
 
@@ -47,14 +56,57 @@ def get_health(
     # Neither `classifier_loaded=False` nor `who_grade_loaded=False` degrades
     # `status`: a segmentation server with neither additive model is healthy,
     # and reporting otherwise would make an additive feature look like an
-    # outage.
-    return HealthResponse(
-        status="ok",
+    # outage. A database that cannot be reached does.
+    settings = get_settings()
+    database, broker, worker = _infrastructure(settings)
+    body = HealthResponse(
+        status="ok" if database == "ok" else "unavailable",
         model_loaded=model_loaded_of(service),
         inference_source=inference_source_of(service),
         classifier_loaded=classifier_model_loaded(classifier),
         who_grade_loaded=who_grade_model_loaded(who_grade),
+        database=database,
+        broker=broker,
+        worker=worker,
+        gpu_concurrency_limit=GPU_CONCURRENCY_LIMIT,
     )
+    if database != "ok":
+        return JSONResponse(status_code=503, content=body.model_dump())
+    return body
+
+
+def _infrastructure(settings) -> tuple[str, str, str]:
+    database = "ok"
+    session = SessionLocal()
+    try:
+        session.execute(text("SELECT 1"))
+    except Exception:
+        session.close()
+        return "error", "error", "unavailable"
+    try:
+        broker_client = get_broker(settings)
+        if broker_client.kind() == "memory":
+            broker = "memory"
+        else:
+            broker = broker_client.health()
+        worker = "embedded" if settings.app_role == "all" else "unavailable"
+        cutoff = utcnow() - timedelta(seconds=settings.lease_ttl_seconds)
+        rows = session.query(WorkerHeartbeatRecord).all()
+        fresh = False
+        for row in rows:
+            seen = as_utc(row.last_seen_at)
+            if row.status == "alive" and seen is not None and seen >= cutoff:
+                fresh = True
+                if row.model_loaded and settings.app_role == "api":
+                    pass
+        if settings.app_role != "all":
+            worker = "available" if fresh else "unavailable"
+    except Exception:
+        broker = "error"
+        worker = "unavailable"
+    finally:
+        session.close()
+    return database, broker, worker
 
 
 @router.get("/model/info", response_model=ModelInfoResponse)
