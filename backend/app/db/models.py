@@ -675,9 +675,22 @@ class JobRecord(Base):
     progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     inference_source: Mapped[str] = mapped_column(String(20), nullable=False, default="mock")
     model_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Set only while a worker holds this job. Cleared on completion, failure,
+    # and requeue. A commit is refused when the token no longer matches.
+    worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # How many times crash recovery has requeued this job. An inference
+    # failure does not increment it and is not retried.
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # claimed, inferring, outputs_on_disk, persisting. Null while queued.
+    execution_phase: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     case: Mapped[CaseRecord] = relationship(back_populates="jobs")
     result: Mapped[ResultRecord | None] = relationship(
+        back_populates="job", uselist=False, cascade="all, delete-orphan"
+    )
+    outbox: Mapped["JobOutboxRecord | None"] = relationship(
         back_populates="job", uselist=False, cascade="all, delete-orphan"
     )
 
@@ -847,3 +860,79 @@ class ReferenceVolumeRecord(Base):
     )
 
     case: Mapped[CaseRecord] = relationship(back_populates="reference_volume")
+
+
+class JobOutboxRecord(Base):
+    """One publication intent for one job.
+
+    Written in the same transaction as the QUEUED job. The broker is not
+    part of that transaction. A row stays ``pending`` until a publisher
+    observes a successful publish, so a crash between commit and publish
+    is retryable. The payload is the job id and nothing else.
+    """
+
+    __tablename__ = "job_outbox"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    job_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("jobs.job_id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    job: Mapped[JobRecord] = relationship(back_populates="outbox")
+
+
+class WorkerHeartbeatRecord(Base):
+    """Liveness of one worker process. Recovery treats a silent worker as dead."""
+
+    __tablename__ = "worker_heartbeats"
+
+    worker_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="alive")
+    inference_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    model_loaded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    app_role: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+
+class ResourceLeaseRecord(Base):
+    """One named capacity slot.
+
+    ``gpu`` is the inference slot. There is one row, so one worker process
+    may hold the accelerator. ``retention_sweep`` is unused as a lease; the
+    sweep uses a PostgreSQL advisory lock instead. The row exists so a
+    deployment can see the name.
+    """
+
+    __tablename__ = "resource_leases"
+
+    resource_name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    holder_worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    job_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    acquired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CoordinationLockRecord(Base):
+    """A row locked with the surrounding transaction.
+
+    PostgreSQL case-file exclusion uses an advisory lock. This row is the
+    SQLite stand-in: updating it reserves the database write lock until
+    commit, which is what the single-process tests already depend on.
+    """
+
+    __tablename__ = "coordination_locks"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
