@@ -1,4 +1,31 @@
 services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: mts
+      POSTGRES_PASSWORD: mts-local-dev
+      POSTGRES_DB: mts
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mts -d mts"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     build:
       context: .
@@ -32,7 +59,14 @@ services:
       UPLOAD_DIR: /data/uploads
       RESULTS_DIR: /data/results
       TEMP_DIR: /data/tmp
-      DATABASE_URL: sqlite:////data/app.db
+      # Local compose password. Change it before any shared deployment.
+      DATABASE_URL: postgresql+psycopg://mts:mts-local-dev@postgres:5432/mts
+      REDIS_URL: redis://redis:6379/0
+      APP_ROLE: api
+      LEASE_TTL_SECONDS: "120"
+      LEASE_HEARTBEAT_SECONDS: "15"
+      QUEUE_VISIBILITY_TIMEOUT_SECONDS: "120"
+      MAX_JOB_RECOVERY_ATTEMPTS: "1"
       MAX_UPLOAD_SIZE_MB: "500"
       # Authentication. Set AUTH_SECRET for anything beyond local development.
       AUTH_SECRET: "${AUTH_SECRET:-}"
@@ -49,6 +83,11 @@ services:
         limits:
           memory: 4G
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
       interval: 30s
@@ -59,6 +98,54 @@ services:
       # Mount the host directory holding best_model.pth read-only, then point
       # MODEL_PATH at /models/best_model.pth.
       - ./models:/models:ro
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    command: ["python", "-m", "app.worker"]
+    environment:
+      ENVIRONMENT: development
+      LOG_LEVEL: INFO
+      INFERENCE_BACKEND: "${INFERENCE_BACKEND:-pytorch}"
+      MODEL_PATH: "${MODEL_PATH:-/models/best_model.pth}"
+      MODEL_VERSION: "${MODEL_VERSION:-}"
+      INFERENCE_DEVICE: "${INFERENCE_DEVICE:-auto}"
+      CLASSIFIER_ENABLED: "${CLASSIFIER_ENABLED:-true}"
+      CLASSIFIER_MODEL_PATH: "${CLASSIFIER_MODEL_PATH:-/models/classifier.pth}"
+      CLASSIFIER_DEVICE: "${CLASSIFIER_DEVICE:-auto}"
+      WHO_GRADE_ENABLED: "${WHO_GRADE_ENABLED:-true}"
+      WHO_GRADE_CHECKPOINT_20240517: "${WHO_GRADE_CHECKPOINT_20240517:-/models/stage_b_cf_1p75_seed20240517.pth}"
+      WHO_GRADE_CHECKPOINT_20240518: "${WHO_GRADE_CHECKPOINT_20240518:-/models/stage_b_cf_1p75_seed20240518.pth}"
+      WHO_GRADE_CHECKPOINT_20240519: "${WHO_GRADE_CHECKPOINT_20240519:-/models/stage_b_cf_1p75_seed20240519.pth}"
+      WHO_GRADE_DEVICE: "${WHO_GRADE_DEVICE:-auto}"
+      UPLOAD_DIR: /data/uploads
+      RESULTS_DIR: /data/results
+      TEMP_DIR: /data/tmp
+      DATABASE_URL: postgresql+psycopg://mts:mts-local-dev@postgres:5432/mts
+      REDIS_URL: redis://redis:6379/0
+      APP_ROLE: worker
+      LEASE_TTL_SECONDS: "120"
+      LEASE_HEARTBEAT_SECONDS: "15"
+      QUEUE_VISIBILITY_TIMEOUT_SECONDS: "120"
+      MAX_JOB_RECOVERY_ATTEMPTS: "1"
+      AUTH_SECRET: "${AUTH_SECRET:-}"
+    volumes:
+      - app-data:/data
+      - ./models:/models:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # The image healthcheck calls the HTTP API. This process is not that API.
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 4G
 
   frontend:
     build:
@@ -75,3 +162,5 @@ services:
 
 volumes:
   app-data:
+  postgres-data:
+  redis-data:

@@ -697,12 +697,13 @@ preprocessing are item 20 and are not implemented here. See
 `RETENTION_SWEEP_ENABLED` and `RETENTION_WINDOW_DAYS`. There is no default
 window. The clock is `cases.created_at` (when the row was stored), not
 `updated_at`, `study_date`, or last access. One in-process asyncio task, started
-from the application lifespan and kept separate from the single inference
-worker, waits the configured interval and then runs one bounded batch through
+from the application lifespan and kept separate from the inference worker, waits the configured interval and then runs one bounded batch through
 `CaseService.delete_case`. That is the same delete as the public route, including
 the 409 refusal while a job is `QUEUED` or `RUNNING`. Job submission and that
-check share one process lock through the row commit, so a job cannot attach
-after the check and before the rows are gone. The lock is not held while files
+check share one critical section through the row commit, so a job cannot attach
+after the check and before the rows are gone. On PostgreSQL that section is a
+transaction advisory lock, so two API replicas exclude each other. On a single
+process it is also the original thread lock. The lock is not held while files
 are removed. Rows are committed first. An `OSError` does not restore them; the
 log line remains `case_files_orphaned`. Every sweep action is an activity event
 with actor `retention_sweep`, which is not a user role. The sweep does not
@@ -730,11 +731,27 @@ Each is a project with its own plan. They are listed in the only order that work
 #### 19. PostgreSQL and an external task queue
 **Size:** L · **Blocks:** 20, 21, 22 · **Disclaimer:** —
 
-`sqlite:////app/data/app.db` and a process-local `asyncio.Queue` with one worker
-(`services/job_queue.py:1-14`: jobs lost on crash, no retry, no coordination
-between replicas). This **cannot serve concurrent readers** regardless of what is
-built on top, and the Space filesystem is ephemeral besides.
+**Shipped.** PostgreSQL is the supported application database. Job status stays
+in PostgreSQL. Redis Streams deliver a job id only, at least once, not exactly
+once. The job row and an outbox row commit together; a publisher retries until
+the broker accepts the id. A crash does not leave a committed job queued or
+running forever: startup and a 15-second pass requeue an expired `RUNNING` job
+once when no result row exists, mark it completed when a result row does, and
+fail it with `JOB_INTERRUPTED` when the output directory cannot be removed or
+the job was already interrupted once. A live lease is left alone. One GPU lease
+row, held for the life of the worker process, is the concurrency limit. It is
+1, because parallel inference can exhaust a single accelerator, and this item
+did not measure a higher budget. `APP_ROLE=api` does not load checkpoints.
+`python -m app.worker` does, and only after it holds the lease. SQLite remains
+the default URL so the existing test suite and the Hugging Face entry still
+boot; that single-process mode uses an in-memory broker and is not the
+deployment. Copying an existing SQLite file is an explicit command and does not
+run at startup. Historical audit hashes are copied, not recomputed. See
+`docs/infrastructure_postgres_queue.md`.
 
+* **Where:** `app/db/migrate.py`, `app/db/sqlite_to_postgres.py`,
+  `services/broker.py`, `services/outbox.py`, `services/job_queue.py`,
+  `services/job_recovery.py`, `services/leases.py`, `app/worker.py`
 * **Acceptance:** job recovery on restart — the documented gap where a crashed
   process leaves rows `QUEUED`/`RUNNING` forever — is **in scope for this item**,
   not deferred again. Queue concurrency stays bounded by available accelerator
@@ -1015,7 +1032,7 @@ Maintain alongside `roadmap.md` §9.
 | 16 | Roles + read events → audit trail | 5 | L | §7.12 | **done** |
 | 17 | De-identification on ingest | 5 | M | §7.13 | **done** |
 | 18 | Retention sweep (P0-8) | 5 | S | — | **done** |
-| 19 | PostgreSQL + external queue | 6 | L | — | not started |
+| 19 | PostgreSQL + external queue | 6 | L | — | **done** |
 | 20 | DICOM / DICOMweb ingest + preprocessing | 6 | XL | §7.14 | not started |
 | 21 | DICOM-SEG + RTSTRUCT export | 6 | L | §7.15 | not started |
 | 22 | HL7 ORU / FHIR DiagnosticReport | 6 | L | §7.16 | not started |

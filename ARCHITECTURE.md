@@ -25,19 +25,20 @@ flowchart LR
     BE --> Cases[CaseService]
     Cases --> Val[NIfTI validation]
     Cases --> Store[Isolated filesystem]
-    Cases --> DB[(SQLite metadata)]
-    BE --> Queue[JobQueue single worker]
-    Queue --> Inf[InferenceService protocol]
+    Cases --> DB[(PostgreSQL)]
+    BE --> Queue[Outbox and Redis job id]
+    Queue --> Worker[Inference worker, one GPU lease]
+    Worker --> Inf[InferenceService protocol]
     Inf --> Mock[MockInferenceService]
     Inf --> Real[RealBraTSInferenceService]
     Real --> Ckpt[(best_model.pth)]
-    Queue --> Measure[MeasurementService]
-    Queue --> Metrics[MetricsService]
-    Queue --> Cls[ClassificationService protocol]
+    Worker --> Measure[MeasurementService]
+    Worker --> Metrics[MetricsService]
+    Worker --> Cls[ClassificationService protocol]
     Cls --> ClsReal[TumourTypeClassificationService]
     Cls --> ClsNone[UnavailableClassificationService]
     ClsReal --> ClsCkpt[(classifier.pth)]
-    Queue --> Res[ResultService]
+    Worker --> Res[ResultService]
     Res --> Artifacts[segmentation.nii.gz + result.json]
     FE -->|artifact stream| Artifacts
 ```
@@ -132,12 +133,14 @@ architecturally incompatible, startup still succeeds but installs
 **503 `MODEL_UNAVAILABLE`** rather than accepting doomed jobs or silently
 falling back to synthetic output.
 
-Execution runs through `JobQueue`: an in-process asyncio FIFO with a **single**
-worker, so two cases can never contend for the same GPU. Phase 6 added no
-parallelism — real inference runs in a thread executor off the event loop,
-strictly one case at a time. Documented limits: the
-queue is process-local (it does not coordinate across replicas), queued items are
-lost on crash while the DB row stays QUEUED/RUNNING, and there is no retry.
+Execution runs through `JobQueue`. PostgreSQL is the source of truth for job
+status. Redis Streams deliver a job id, at least once. One database lease
+allows a single worker process to load checkpoints, so two replicas cannot
+run inference on one GPU at the same time. The in-process threading lock is
+only a backstop inside that process. With no `REDIS_URL` the broker is an
+in-memory stand-in used by tests and by a single local process; it does not
+survive a crash and it is not shared. See
+[docs/infrastructure_postgres_queue.md](docs/infrastructure_postgres_queue.md).
 
 ## Frontend (`frontend/`)
 

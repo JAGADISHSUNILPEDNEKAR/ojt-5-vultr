@@ -1,12 +1,41 @@
-# UNTESTED GPU DEPLOYMENT TEMPLATE
-# Use this with `docker-compose -f docker-compose.gpu.yml up`
-# Requires nvidia-container-toolkit and a host GPU.
+# GPU DEPLOYMENT TEMPLATE
+# Use this with `docker compose -f docker-compose.gpu.yml up`
+# Requires nvidia-container-toolkit and one host GPU.
+# This file has not been started in this change. The GPU reservation is on
+# the worker only. The API process does not load checkpoints.
 
 services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: mts
+      POSTGRES_PASSWORD: mts-local-dev
+      POSTGRES_DB: mts
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mts -d mts"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     build:
       context: .
-      dockerfile: docker/Dockerfile.backend.gpu
+      dockerfile: docker/Dockerfile.backend
     ports:
       - "8000:8000"
     environment:
@@ -15,16 +44,61 @@ services:
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
       INFERENCE_BACKEND: "pytorch"
       MODEL_PATH: "/models/best_model.pth"
-      MODEL_VERSION: "${MODEL_VERSION:-}"
-      INFERENCE_DEVICE: "cuda:0"
-      INFERENCE_WORKERS: "1"
-      MAX_CONCURRENT_JOBS: "1"
-      JOB_TIMEOUT_SECONDS: "600"
+      INFERENCE_DEVICE: "cpu"
+      APP_ROLE: api
       UPLOAD_DIR: /data/uploads
       RESULTS_DIR: /data/results
       TEMP_DIR: /data/tmp
-      DATABASE_URL: sqlite:////data/app.db
+      DATABASE_URL: postgresql+psycopg://mts:mts-local-dev@postgres:5432/mts
+      REDIS_URL: redis://redis:6379/0
       MAX_UPLOAD_SIZE_MB: "500"
+      AUTH_SECRET: "${AUTH_SECRET:-}"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    volumes:
+      - app-data:/data
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend.gpu
+    command: ["python", "-m", "app.worker"]
+    environment:
+      ENVIRONMENT: production
+      LOG_LEVEL: INFO
+      INFERENCE_BACKEND: "pytorch"
+      MODEL_PATH: "/models/best_model.pth"
+      MODEL_VERSION: "${MODEL_VERSION:-}"
+      INFERENCE_DEVICE: "cuda:0"
+      APP_ROLE: worker
+      UPLOAD_DIR: /data/uploads
+      RESULTS_DIR: /data/results
+      TEMP_DIR: /data/tmp
+      DATABASE_URL: postgresql+psycopg://mts:mts-local-dev@postgres:5432/mts
+      REDIS_URL: redis://redis:6379/0
+      LEASE_TTL_SECONDS: "120"
+      LEASE_HEARTBEAT_SECONDS: "15"
+      AUTH_SECRET: "${AUTH_SECRET:-}"
+    volumes:
+      - app-data:/data
+      - ./models:/models:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: unless-stopped
     deploy:
       resources:
         limits:
@@ -34,15 +108,6 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-    volumes:
-      - app-data:/data
-      - ./models:/models:ro
 
   frontend:
     build:
@@ -59,3 +124,5 @@ services:
 
 volumes:
   app-data:
+  postgres-data:
+  redis-data:

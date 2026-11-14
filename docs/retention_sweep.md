@@ -1,8 +1,8 @@
 # Retention sweep
 
 **Status:** shipped as target.md item 18. Completes P0-8.
-**Scheduler:** one in-process asyncio task beside the existing job-queue worker.
-**Not in this item:** PostgreSQL, Celery, Redis, or any other external queue. Those are item 19.
+**Scheduler:** one in-process asyncio task beside the inference worker.
+**Coordination:** on PostgreSQL the sweep takes session advisory lock `190720` so a second API replica skips the pass. Job submission and case deletion take transaction advisory lock `190719` through the row commit. SQLite uses the `coordination_locks` row plus the process thread lock. A `QUEUED` or `RUNNING` job is still the 409, including a job delivered by Redis.
 
 This is operational cleanup for a research prototype. It is not a regulatory retention program. It has not been assessed against HIPAA, GDPR, or any clinical-record retention schedule. Turning it on does not make the prototype fit for departmental or clinical use.
 

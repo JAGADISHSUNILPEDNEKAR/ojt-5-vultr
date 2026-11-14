@@ -11,10 +11,11 @@ The environment configuration via `.env` now imposes strict startup validation:
 ## Concurrency and Memory Safety
 
 Inference workloads (specifically full 128³ patch processing) are highly resource-intensive:
-- **Single-worker Locking**: The `JobQueue` now implements a strict `threading.Lock()` enforcing that only one active ML job accesses the inference device at a time, preventing Out-Of-Memory (OOM) crashes on the GPU or CPU host.
-- **Queue Limits**: `JobQueue` imposes a strict size limit (`maxsize=100`) to prevent unbound queuing.
+- **Resource Management**: One GPU lease, held for the life of the inference worker, keeps a second process from loading a second copy of the checkpoints. A `threading.Lock` inside that process still surrounds predict, classify, and grade. `INFERENCE_WORKERS` and `MAX_CONCURRENT_JOBS` do not raise the lease above 1.
+- **Queue**: Job state is in the database. Redis Streams, when `REDIS_URL` is set, deliver a job id. Publication goes through an outbox so a broker outage does not drop a committed job. See [infrastructure_postgres_queue.md](infrastructure_postgres_queue.md).
+- **Queue depth**: The broker refuses to track more than 100 unacknowledged job ids. MRI bytes are not stored in the broker.
 - **CPU Garbage Collection**: Explicit `gc.collect()` calls are strategically placed after job completion and inside sliding-window operations to clear dangling memory buffers, crucial for long-running worker stability.
-- **Job Recovery**: On API startup, `JobService.recover_stale_jobs()` identifies any jobs left in `RUNNING` state due to a host crash and transitions them cleanly to `FAILED`.
+- **Job Recovery**: A startup pass and a 15-second pass reclaim an expired `RUNNING` job. A stored result is completed and not run again. Otherwise the job is requeued once, or failed with `JOB_INTERRUPTED` when retry is not safe. A live lease is not touched.
 
 ## API Security
 

@@ -37,7 +37,7 @@ Transformed the functional Phase 6 prototype into a robust, observable deploymen
 - **Strict Startup Validation**: Fails fast if configuration limits are impossible (e.g., max concurrent jobs > inference workers) or if the PyTorch backend is selected but the checkpoint is missing.
 - **Resource Management**: Single-worker asyncio JobQueue protected by a `threading.Lock` prevents multiple PyTorch inference jobs from colliding on the GPU. Explicit CPU `gc.collect()` prevents memory ballooning over time.
 - **API Security**: Added `X-Content-Type-Options: nosniff` headers, strict NIfTI magic-byte sniffing (`\x1f\x8b` for gzip), file size upload limits, and path traversal prevention for artifacts.
-- **Job Reliability**: Automatically detects and transitions "stale/abandoned" `RUNNING` jobs back to `FAILED` during API startup, recovering from ungraceful host crashes or container restarts.
+- **Job Reliability**: A committed job is not left `QUEUED` or `RUNNING` after a crash. Recovery requeues an interrupted job once when no result was stored, completes it when a result row already exists, and fails it with `JOB_INTERRUPTED` when another run would mix two outputs. See [docs/infrastructure_postgres_queue.md](docs/infrastructure_postgres_queue.md).
 - **Observability**: Added structured JSON logging for inference telemetry (timings, backend, patch counts) via `_LOGGED_EXTRA_FIELDS` allowlist, plus a startup configuration log.
 - **Docker Profiles**: Hardened CPU deployment (`Dockerfile.backend`) with a non-root `appuser` and healthcheck, plus UNTESTED template architectures for `Dockerfile.backend.gpu` and `docker-compose.gpu.yml` for future NVIDIA integration.
 
@@ -158,7 +158,9 @@ Copy `.env.example` to `.env` and adjust if needed. Do not commit secrets.
 | `MAX_CONCURRENT_JOBS` | GPU protection concurrency limit (default 1) |
 | `JOB_TIMEOUT_SECONDS` | Run timeout before aborting job (default 1800) |
 | `UPLOAD_DIR` / `RESULTS_DIR` / `TEMP_DIR` | Isolated storage directories |
-| `DATABASE_URL` | SQLite URL for case metadata |
+| `DATABASE_URL` | Application database. `sqlite:///./data/app.db` is the single-process default. Deployment uses PostgreSQL. See [docs/infrastructure_postgres_queue.md](docs/infrastructure_postgres_queue.md) |
+| `REDIS_URL` | Redis Streams URL. Empty uses an in-memory broker in this process only |
+| `APP_ROLE` | `api` (no checkpoints), `worker` (`python -m app.worker`), or `all` (one process, the test default) |
 | `MAX_UPLOAD_SIZE_MB` | Limit for the **entire case** (sum of files), default 500 |
 | `OPENAI_API_KEY` | Optional. Enables the viewer's imaging assistant. Server-side only — never a `VITE_*` variable |
 | `VOICE_REALTIME_MODEL` / `VOICE_NAME` | Realtime model and voice (default `gpt-realtime` / `marin`) |
