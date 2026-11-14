@@ -26,8 +26,53 @@ export interface ModelInfoResponse {
   who_grade?: Record<string, unknown> | null;
 }
 
+/** Ingest profile record. Absent fields mean no profile was recorded. */
+export interface IngestFileProvenance {
+  slot: string;
+  nifti_version: 1 | 2;
+  fields_cleared: string[];
+  extension_ecodes_cleared: number[];
+  pre_voxel_gap_cleared: boolean;
+}
+
+export interface IngestDeidentification {
+  recorded: boolean;
+  profile_id: string | null;
+  profile_version: string | null;
+  status: "applied" | "not_recorded";
+  applied_at: string | null;
+  passed: boolean | null;
+  categories_removed: string[];
+  categories_retained: string[];
+  unsupported_fields: string[];
+  files: IngestFileProvenance[];
+  disclaimer: string | null;
+  statement: string;
+  packet_note: string;
+  residual_limitations: string[];
+}
+
+export interface IngestProfileDocument {
+  profile_id: string;
+  profile_version: string;
+  label: string;
+  inventory_path: string;
+  disclaimer: string;
+  description: string;
+  removed: { field: string; where: string; action: string }[];
+  retained: { field: string; where: string; action: string }[];
+  rejected: { condition: string; behavior: string }[];
+  residual_limitations: string[];
+  historical_cases: string;
+  filename_handling: string;
+  reference_volumes: string;
+  packet_distinction: string;
+  out_of_scope: string[];
+}
+
 export interface ModalityFileInfo {
   modality: string;
+  /** Storage basename. Not the name supplied by the client. */
   original_filename: string;
   size_bytes: number;
   shape: number[] | null;
@@ -91,6 +136,7 @@ export interface CaseResponse {
   error: string | null;
   detail: string | null;
   inference: string;
+  ingest_deidentification?: IngestDeidentification;
 }
 
 export interface CaseCreateResponse {
@@ -1494,6 +1540,8 @@ export interface TumorBoardPreview {
     omissions: string[];
     residual_limitations: string[];
   };
+  /** Ingest profile for the case this packet was opened on. Omitted only by older fixtures. */
+  ingest_deidentification?: IngestDeidentification;
   sections: TumorBoardSectionPreview[];
   captures: TumorBoardCapturePreview[];
   disclaimer: string;

@@ -10,6 +10,7 @@ import { ArrowLeft, Download, FileText, Loader2, AlertTriangle } from "lucide-re
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
+import { IngestDeidentificationNotice } from "../components/deidentification/IngestDeidentificationNotice";
 import { fetchTumorBoardPreview, requestTumorBoardPacket } from "../lib/api";
 import { ApiError, type TumorBoardPreview, type TumorBoardSectionPreview } from "../types/api";
 
@@ -151,9 +152,11 @@ export function TumorBoardPage() {
         <p className="mt-1">{preview.deidentification.statement}</p>
         <p className="mt-2 text-xs text-ink-600">
           Profile {preview.deidentification.profile_id} version {preview.deidentification.version}.
-          This cannot be turned off.
+          This cannot be turned off. This is packet presentation, not ingest de-identification.
         </p>
       </section>
+
+      <IngestDeidentificationNotice record={preview.ingest_deidentification} />
 
       <section aria-label="Packet sections" className="space-y-3">
         <h2 className="font-display text-xl text-ink-950">What will be included</h2>

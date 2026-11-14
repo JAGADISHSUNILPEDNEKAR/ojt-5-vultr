@@ -89,10 +89,10 @@ describe("SubjectsPage — list", () => {
     vi.mocked(fetchSubjects).mockResolvedValue({ subjects: [], total: 0 });
     renderList();
 
-    // The application has no de-identification, no audit log and no roles, so
-    // the form must not invite a name or an MRN.
+    // The label is not cleared by ingest de-identification, so the form must
+    // not invite a name or an MRN.
     expect(await screen.findByText(/do not enter a patient name/i)).toBeInTheDocument();
-    expect(screen.getByText(/no PHI handling/i)).toBeInTheDocument();
+    expect(screen.getByText(/does not clear this label/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText("SUBJ-001")).toBeInTheDocument();
   });
 

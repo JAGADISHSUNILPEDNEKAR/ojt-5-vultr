@@ -2,9 +2,8 @@
  * Subjects: the grouping that makes "did it change?" answerable.
  *
  * A subject label is a **pseudonymous study identifier**, never a patient
- * identifier. This application has no PHI handling — no de-identification on
- * ingest, no audit log, no roles — so the form says so where the label is typed
- * rather than leaving a free-text box to be filled with a name.
+ * identifier. Ingest de-identification clears NIfTI header fields. It does
+ * not clear this label, so the form says not to type a name or a record number.
  */
 
 import { AlertTriangle, ChevronLeft, Loader2, Plus, Trash2, Users } from "lucide-react";
@@ -124,8 +123,7 @@ function SubjectList() {
               Do not enter a patient name, a medical record number, or any other
               identifying information
             </strong>{" "}
-            — this is a research prototype with no PHI handling and no
-            de-identification.
+            — ingest de-identification does not clear this label.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

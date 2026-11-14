@@ -8,6 +8,7 @@ import {
   type CaseResponse,
   type CaseTimepointUpdate,
   type HealthResponse,
+  type IngestProfileDocument,
   type JobStatusResponse,
   type ActivityListResponse,
   type CorrectionInfo,
@@ -931,6 +932,10 @@ export async function requestReportPdf(
     blob: await response.blob(),
     filename: filenameFromDisposition(response, `report_${resultId}.pdf`),
   };
+}
+
+export function fetchIngestProfile(): Promise<IngestProfileDocument> {
+  return getJson<IngestProfileDocument>("/api/v1/deidentification/profiles/ingest-nifti-v1");
 }
 
 export function fetchTumorBoardPreview(caseId: string): Promise<TumorBoardPreview> {

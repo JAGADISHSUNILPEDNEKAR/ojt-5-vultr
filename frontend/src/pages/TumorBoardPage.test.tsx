@@ -110,6 +110,48 @@ describe("TumorBoardPage", () => {
     expect(screen.getByTestId("generate-tumor-board-packet")).toBeEnabled();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByTestId("ingest-deidentification-notice")).toHaveTextContent(
+      "No ingest profile recorded",
+    );
+    expect(screen.getByTestId("ingest-deidentification-notice")).not.toHaveTextContent(
+      "removed the identifiers listed in",
+    );
+  });
+
+  it("shows the applied ingest profile and the §7.13 disclaimer", async () => {
+    const disclaimer =
+      "De-identification profile ingest-nifti-v1 version 1 removed the identifiers listed in /app/deidentification/ingest-nifti-v1. This is de-identification, not anonymisation: residual identifiability from image content — facial structure in particular — and from dates and rare findings is not eliminated. Do not treat the output as anonymous data.";
+    vi.mocked(fetchTumorBoardPreview).mockResolvedValue(
+      preview({
+        ingest_deidentification: {
+          recorded: true,
+          profile_id: "ingest-nifti-v1",
+          profile_version: "1",
+          status: "applied",
+          applied_at: "2026-11-13T12:00:00+00:00",
+          passed: true,
+          categories_removed: ["descrip", "aux_file"],
+          categories_retained: ["voxel_data"],
+          unsupported_fields: [],
+          files: [],
+          disclaimer,
+          statement: "De-identification applied.",
+          packet_note:
+            "Ingest de-identification and packet presentation are separate.",
+          residual_limitations: [],
+        },
+      }),
+    );
+    renderPage();
+    const notice = await screen.findByTestId("ingest-deidentification-notice");
+    expect(notice).toHaveTextContent("De-identification applied");
+    expect(notice).toHaveTextContent("Profile: ingest-nifti-v1");
+    expect(notice).toHaveTextContent("Profile version: 1");
+    expect(notice).toHaveTextContent(disclaimer);
+    expect(screen.getByRole("link", { name: "/app/deidentification/ingest-nifti-v1" })).toHaveAttribute(
+      "href",
+      "/app/deidentification/ingest-nifti-v1",
+    );
   });
 
   it("generates the packet once and offers the download", async () => {

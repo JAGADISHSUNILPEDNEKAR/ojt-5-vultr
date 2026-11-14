@@ -8,7 +8,7 @@
  *    marker nobody looked at is not a marker that came back negative, and
  *    collapsing them would make an untested gene read as a wildtype result.
  *  - **The diagnosis field is short and says not to paste a report.** A pathology
- *    report is highly identifying and this application has no PHI handling.
+ *    report is highly identifying. Ingest de-identification does not clear this line.
  */
 
 import { Loader2 } from "lucide-react";
@@ -216,7 +216,7 @@ export function PathologyDialog({
             <strong className="font-semibold text-ink-700">
               Do not paste the pathology report and do not enter identifiers
             </strong>{" "}
-            — this is a research prototype with no PHI handling and no de-identification.
+            — ingest de-identification does not clear this line.
           </p>
         </div>
 

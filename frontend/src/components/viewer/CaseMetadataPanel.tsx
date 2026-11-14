@@ -9,6 +9,7 @@
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
 
+import { IngestDeidentificationNotice } from "../deidentification/IngestDeidentificationNotice";
 import { ALL_MODALITY_LABELS } from "../../types/viewer";
 import type { CaseResponse, JobStatusResponse } from "../../types/api";
 
@@ -66,6 +67,7 @@ export function CaseMetadataPanel({
           {error}
         </p>
       ) : (
+        <>
         <dl className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt className="text-xs text-ink-500">Case ID</dt>
@@ -133,6 +135,10 @@ export function CaseMetadataPanel({
             </dd>
           </div>
         </dl>
+        {caseData ? (
+          <IngestDeidentificationNotice record={caseData.ingest_deidentification} density="compact" />
+        ) : null}
+        </>
       )}
     </section>
   );

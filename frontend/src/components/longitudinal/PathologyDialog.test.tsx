@@ -44,7 +44,7 @@ describe("PathologyDialog", () => {
     renderDialog();
 
     expect(screen.getByText(/do not paste the pathology report/i)).toBeInTheDocument();
-    expect(screen.getByText(/no PHI handling and no de-identification/i)).toBeInTheDocument();
+    expect(screen.getByText(/does not clear this line/i)).toBeInTheDocument();
   });
 
   it("says that nothing recorded alters a model output", () => {

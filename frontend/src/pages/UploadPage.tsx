@@ -12,6 +12,7 @@ import {
   missingRequiredModalities,
   type Modality,
 } from "../lib/uploadValidation";
+import { IngestDeidentificationNotice } from "../components/deidentification/IngestDeidentificationNotice";
 import { ApiError, type CaseResponse } from "../types/api";
 
 interface SlotState {
@@ -325,6 +326,9 @@ function ValidationPanel({ result }: { result: CaseResponse }) {
           Warning: {warning}
         </p>
       ))}
+      <div className="mt-6">
+        <IngestDeidentificationNotice record={result.ingest_deidentification} />
+      </div>
 
       {result.status === "READY" && (
         <div className="mt-6 border-t border-ink-900/10 pt-6">
