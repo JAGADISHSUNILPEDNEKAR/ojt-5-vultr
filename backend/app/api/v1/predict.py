@@ -249,7 +249,7 @@ async def _ingest_and_enqueue(
             if magic != b"\x1f\x8b":
                 raise AppError(
                     ErrorCode.INVALID_NIFTI,
-                    f"File {upload.filename} claims to be gzip but has invalid magic bytes.",
+                    "A file claims to be gzip but has invalid magic bytes.",
                     status_code=422,
                 )
 

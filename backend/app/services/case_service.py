@@ -29,6 +29,13 @@ from app.schemas.cases import (
     SpatialChecks,
 )
 from app.services.activity import ActivityService
+from app.services.ingest_deidentify import (
+    PROFILE_LABEL,
+    IngestRejected,
+    apply_stored_nifti,
+    merge_file_provenance,
+    view_from_stored,
+)
 from app.storage.filesystem import CaseStorage
 from app.validation.nifti import (
     VolumeInfo,
@@ -235,9 +242,12 @@ class CaseService:
                 case_id=case_id,
             )
 
-        original = _client_basename(upload.filename or "upload.nii.gz")
+        # The client name is used only to choose .nii or .nii.gz. It is not
+        # stored, logged, or returned. Path components cannot leave the case
+        # directory: the storage name is the modality.
+        client_name = _client_basename(upload.filename or "upload.nii.gz")
         try:
-            extension = nifti_extension(original)
+            extension = nifti_extension(client_name)
         except AppError as exc:
             exc.case_id = case_id
             raise
@@ -256,12 +266,39 @@ class CaseService:
         destination.parent.mkdir(parents=True, exist_ok=True)
 
         started = time.perf_counter()
-        size_bytes = await _stream_to_disk(upload, destination, remaining, case_id)
+        await _stream_to_disk(upload, destination, remaining, case_id)
         try:
+            outcome = apply_stored_nifti(destination)
             info = inspect_nifti(destination, is_segmentation=(modality == "seg"), case_id=case_id)
-        except AppError:
+        except AppError as exc:
             destination.unlink(missing_ok=True)
+            exc.case_id = case_id
+            if isinstance(exc, IngestRejected):
+                logger.info(
+                    "ingest_deidentification_rejected",
+                    extra={
+                        "case_id": case_id,
+                        "modality": modality,
+                        "validation_result": exc.reason,
+                    },
+                )
+                self.activity.record(
+                    "case.ingest_rejected",
+                    entity_type="case",
+                    entity_id=case_id,
+                    changed_fields=["ingest_deidentification"],
+                    detail=f"{PROFILE_LABEL}; metadata requires review; {exc.reason}",
+                )
             raise
+        size_bytes = destination.stat().st_size
+        if size_bytes > remaining:
+            destination.unlink(missing_ok=True)
+            raise AppError(
+                ErrorCode.CASE_TOO_LARGE,
+                "Upload exceeds the remaining case size limit.",
+                status_code=413,
+                case_id=case_id,
+            )
 
         duration_ms = int((time.perf_counter() - started) * 1000)
         logger.info(
@@ -273,12 +310,20 @@ class CaseService:
                 "validation_result": "accepted",
             },
         )
+        logger.info(
+            "ingest_deidentification_applied",
+            extra={
+                "case_id": case_id,
+                "modality": modality,
+                "validation_result": "applied",
+            },
+        )
 
         record = CaseFileRecord(
             case_id=case_id,
             modality=modality,
             stored_relpath=self.storage.relative_to_root(destination),
-            original_filename=original,
+            original_filename=stored_name,
             size_bytes=size_bytes,
             shape_json=json.dumps(list(info.shape)),
             affine_json=json.dumps(info.affine),
@@ -292,8 +337,21 @@ class CaseService:
         case.total_bytes += size_bytes
         if modality == "seg":
             case.has_ground_truth = True
+        case.ingest_deidentification_json = merge_file_provenance(
+            case.ingest_deidentification_json,
+            modality,
+            outcome,
+            datetime.now(timezone.utc),
+        )
         self.session.flush()
         self._write_metadata(case)
+        self.activity.record(
+            "case.ingest_deidentified",
+            entity_type="case",
+            entity_id=case_id,
+            changed_fields=["ingest_deidentification"],
+            detail=f"{PROFILE_LABEL}; slot {modality}",
+        )
         return case
 
     def complete_case(self, case_id: str) -> CaseRecord:
@@ -427,7 +485,7 @@ class CaseService:
         files = [
             ModalityFileInfo(
                 modality=item.modality,
-                original_filename=item.original_filename,
+                original_filename=Path(item.stored_relpath).name,
                 size_bytes=item.size_bytes,
                 shape=json.loads(item.shape_json) if item.shape_json else None,
                 spacing=json.loads(item.spacing_json) if item.spacing_json else None,
@@ -457,6 +515,7 @@ class CaseService:
             error=case.error_code,
             detail=case.error_detail,
             inference="not_started",
+            ingest_deidentification=view_from_stored(case.ingest_deidentification_json),
         )
         return payload
 

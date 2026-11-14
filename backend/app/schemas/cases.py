@@ -2,6 +2,8 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.deidentification import IngestDeidentificationView
+
 
 class CaseCreateResponse(BaseModel):
     case_id: str
@@ -19,6 +21,7 @@ class CaseCreateResponse(BaseModel):
 
 class ModalityFileInfo(BaseModel):
     modality: str
+    # Storage basename (`t1.nii.gz`). Not the name the client sent.
     original_filename: str
     size_bytes: int
     shape: list[int] | None = None
@@ -59,6 +62,11 @@ class CaseResponse(BaseModel):
     error: str | None = None
     detail: str | None = None
     inference: str = "not_started"
+    # Null-equivalent default is "no ingest profile recorded". A response
+    # built without this field must not invent a profile.
+    ingest_deidentification: IngestDeidentificationView = Field(
+        default_factory=IngestDeidentificationView
+    )
 
 
 class CaseSummary(BaseModel):
