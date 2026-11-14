@@ -48,6 +48,8 @@ ACTIONS: frozenset[str] = frozenset(
     {
         "case.created",
         "case.deleted",
+        "case.ingest_deidentified",
+        "case.ingest_rejected",
         "case.timepoint_assigned",
         "case.analysis_started",
         "case.viewed",

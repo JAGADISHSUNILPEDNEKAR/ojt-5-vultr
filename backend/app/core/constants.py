@@ -243,6 +243,8 @@ class ErrorCode(StrEnum):
     INVALID_ROLE = "INVALID_ROLE"
     # A patient-data read whose audit event could not be stored.
     AUDIT_UNAVAILABLE = "AUDIT_UNAVAILABLE"
+    # Ingest de-identification refused the NIfTI. The upload is not stored.
+    METADATA_REQUIRES_REVIEW = "METADATA_REQUIRES_REVIEW"
 
 
 def to_brats_labels(mask: np.ndarray) -> np.ndarray:

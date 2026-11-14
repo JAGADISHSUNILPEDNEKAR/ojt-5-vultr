@@ -34,6 +34,7 @@ _ADDITIVE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("activity_events", "event_hash", "VARCHAR(64)"),
     ("activity_events", "request_id", "VARCHAR(64)"),
     ("activity_events", "outcome", "VARCHAR(16)"),
+    ("cases", "ingest_deidentification_json", "TEXT"),
 )
 
 _engine: Engine | None = None

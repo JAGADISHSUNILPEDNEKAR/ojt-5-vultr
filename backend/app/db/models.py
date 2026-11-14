@@ -14,10 +14,10 @@ class SubjectRecord(Base):
     """A subject that several studies belong to, so they can be compared over time.
 
     The label is a **pseudonymous study identifier**, not a patient identifier.
-    This application has no PHI story — no de-identification on ingest, no audit
-    log, no roles — so a field that invited a name or an MRN would invite data it
-    is not built to hold. The UI says so where the label is entered, and nothing
-    here is ever matched against a person.
+    Ingest profile ``ingest-nifti-v1`` clears NIfTI header fields when a study
+    volume is stored. It does not edit this label. Packet profile ``packet-v1``
+    omits the label from the tumor board packet and does not change the stored
+    row. Nothing here is matched against a person.
     """
 
     __tablename__ = "subjects"
@@ -82,6 +82,9 @@ class CaseRecord(Base):
     validation_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Ingest profile record. Null means no profile was recorded — including
+    # every case stored before ingest-nifti-v1. Never backfilled.
+    ingest_deidentification_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -633,6 +636,9 @@ class CaseFileRecord(Base):
     case_id: Mapped[str] = mapped_column(String(36), ForeignKey("cases.case_id"), nullable=False, index=True)
     modality: Mapped[str] = mapped_column(String(16), nullable=False)
     stored_relpath: Mapped[str] = mapped_column(String(512), nullable=False)
+    # Storage name (`t1.nii.gz`), not the client-supplied filename. Rows written
+    # before ingest de-identification may still hold a client name; the case
+    # API returns the storage basename instead.
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     shape_json: Mapped[str | None] = mapped_column(Text, nullable=True)
