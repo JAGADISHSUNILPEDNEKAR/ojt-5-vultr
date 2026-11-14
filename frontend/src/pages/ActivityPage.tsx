@@ -75,6 +75,14 @@ const ACTION_LABEL: Record<string, string> = {
   "export.capture": "Captured image downloaded",
   "export.report_pdf": "Report PDF exported",
   "export.tumor_board_packet": "Tumor board packet exported",
+  "retention.sweep_started": "Retention sweep started",
+  "retention.case_deleted": "Case deleted by retention",
+  "retention.skipped_active_job": "Retention skipped an in-progress analysis",
+  "retention.skipped_ineligible": "Retention skipped a case with no usable timestamp",
+  "retention.files_orphaned": "Retention file cleanup failed",
+  "retention.case_failed": "Retention could not delete a case",
+  "retention.sweep_completed": "Retention sweep completed",
+  "retention.sweep_failed": "Retention sweep failed",
 };
 
 const ENTITY_LABEL: Record<string, string> = {
@@ -82,6 +90,7 @@ const ENTITY_LABEL: Record<string, string> = {
   subject: "subject",
   result: "result",
   treatment_event: "treatment event",
+  retention: "retention",
 };
 
 type ActionKind = "read" | "write" | "delete" | "export";

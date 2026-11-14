@@ -29,7 +29,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
-from app.auth.roles import UNRECORDED_ROLE, is_assignable_role
+from app.auth.roles import RETENTION_SWEEP_ACTOR, UNRECORDED_ROLE, is_assignable_role
 from app.core.constants import ErrorCode
 from app.core.errors import AppError
 from app.core.logging import request_id_ctx
@@ -48,6 +48,14 @@ ACTIONS: frozenset[str] = frozenset(
     {
         "case.created",
         "case.deleted",
+        "retention.sweep_started",
+        "retention.case_deleted",
+        "retention.skipped_active_job",
+        "retention.skipped_ineligible",
+        "retention.files_orphaned",
+        "retention.case_failed",
+        "retention.sweep_completed",
+        "retention.sweep_failed",
         "case.ingest_deidentified",
         "case.ingest_rejected",
         "case.timepoint_assigned",
@@ -109,7 +117,9 @@ ACTIONS: frozenset[str] = frozenset(
     }
 )
 
-ENTITY_TYPES: frozenset[str] = frozenset({"case", "subject", "result", "treatment_event"})
+ENTITY_TYPES: frozenset[str] = frozenset(
+    {"case", "subject", "result", "treatment_event", "retention"}
+)
 
 # Whole-volume and image fetches. Slice navigation must not append one row per
 # slice. A repeat of the same access inside this window is covered by the
@@ -257,6 +267,10 @@ class ActivityService:
         return True
 
     def _actor_role(self) -> str:
+        # The retention scheduler is not an account. Keep the marker even when
+        # the event is filed under the case owner's id so the trail can show it.
+        if self.actor_role == RETENTION_SWEEP_ACTOR:
+            return RETENTION_SWEEP_ACTOR
         if self.actor_role and is_assignable_role(self.actor_role):
             return self.actor_role
         if self.owner_id:

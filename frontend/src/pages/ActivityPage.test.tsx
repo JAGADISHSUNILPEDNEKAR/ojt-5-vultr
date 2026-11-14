@@ -242,4 +242,23 @@ describe("ActivityPage", () => {
 
     await waitFor(() => expect(fetchActivity).toHaveBeenLastCalledWith(50, 50));
   });
+
+  it("names a retention deletion and the sweep actor", async () => {
+    vi.mocked(fetchActivity).mockResolvedValue(
+      listing([
+        event({
+          action: "retention.case_deleted",
+          entity_type: "case",
+          actor_role: "retention_sweep",
+          detail: "jobs=0",
+          changed_fields: [],
+        }),
+      ]),
+    );
+    renderPage();
+
+    expect(await screen.findByText("Case deleted by retention")).toBeInTheDocument();
+    expect(screen.getByText(/Retention sweep/)).toBeInTheDocument();
+    expect(screen.queryByText(/\.nii/)).not.toBeInTheDocument();
+  });
 });

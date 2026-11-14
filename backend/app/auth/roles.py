@@ -50,6 +50,10 @@ DEFAULT_ROLE = Role.RESEARCHER
 # Stored on events that predate roles. Not a user role and not a permission grant.
 UNRECORDED_ROLE = "unrecorded"
 
+# Stored on events the retention scheduler writes. Not a user role, not
+# assignable, and not a permission grant. `permissions_for` returns nothing.
+RETENTION_SWEEP_ACTOR = "retention_sweep"
+
 ROLE_LABELS: dict[Role, str] = {
     Role.ATTENDING_RADIOLOGIST: "Attending radiologist",
     Role.RESIDENT: "Resident",
@@ -118,6 +122,8 @@ def permissions_for(role: str | None) -> frozenset[Permission]:
 def role_label(role: str | None) -> str:
     if role == UNRECORDED_ROLE:
         return "Not recorded"
+    if role == RETENTION_SWEEP_ACTOR:
+        return "Retention sweep"
     try:
         return ROLE_LABELS[Role(role or "")]
     except ValueError:
