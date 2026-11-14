@@ -179,6 +179,17 @@ class Settings(BaseSettings):
     max_concurrent_jobs: int = 1
     job_timeout_seconds: int = 600
 
+    # ── Retention sweep (in-process; not a second inference worker) ─────────
+    # Disabled until an operator sets BOTH the flag and a window. There is no
+    # default duration: this repository does not define an approved retention
+    # period, and a silent default would delete patient-derived volumes.
+    # The window is the age of cases.created_at, in whole days. It is not how
+    # often the scheduler wakes up — that is the interval, in seconds.
+    retention_sweep_enabled: bool = False
+    retention_window_days: int | None = Field(default=None, ge=1)
+    retention_sweep_interval_seconds: int = Field(default=3600, ge=1)
+    retention_sweep_batch_size: int = Field(default=25, ge=1, le=200)
+
     # ── Voice assistant ──────────────────────────────────────────────────────
     # The provider key never leaves this process: the browser only ever
     # receives a short-lived client secret minted by POST /api/v1/voice/session.
@@ -231,6 +242,11 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_starttls: bool = True
     dev_outbox_dir: str = "./data/dev_outbox"
+
+    @property
+    def retention_sweep_active(self) -> bool:
+        """True only when the sweep is enabled and a window is configured."""
+        return bool(self.retention_sweep_enabled and self.retention_window_days)
 
     @property
     def is_production(self) -> bool:
