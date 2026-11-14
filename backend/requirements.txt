@@ -9,6 +9,7 @@ sqlalchemy>=2.0.36,<3.0.0
 nibabel>=5.3.0,<6.0.0
 numpy>=2.0.0,<3.0.0
 scipy>=1.11.0,<2.0.0
+pydicom>=2.4.0,<4.0.0
 # Phase 6: required by INFERENCE_BACKEND=pytorch. Mock mode does not import it.
 # Install the CPU wheel for development/CI; match the CUDA build to the host for GPU.
 torch>=2.2.0
