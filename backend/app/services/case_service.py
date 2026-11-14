@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -20,7 +21,7 @@ from app.core.constants import (
     JobStatus,
 )
 from app.core.errors import AppError
-from app.db.models import CaseFileRecord, CaseRecord
+from app.db.models import CaseFileRecord, CaseRecord, JobRecord
 from app.schemas.cases import (
     CaseResponse,
     CaseSummary,
@@ -29,6 +30,7 @@ from app.schemas.cases import (
     SpatialChecks,
 )
 from app.services.activity import ActivityService
+from app.services.case_guard import case_files_guard
 from app.services.ingest_deidentify import (
     PROFILE_LABEL,
     IngestRejected,
@@ -49,6 +51,17 @@ logger = logging.getLogger(__name__)
 
 _CHUNK_SIZE = 1024 * 1024
 _MUTABLE_STATUSES = {CaseStatus.CREATED, CaseStatus.UPLOADING}
+_ACTIVE_JOB_STATUSES = (JobStatus.QUEUED.value, JobStatus.RUNNING.value)
+
+
+@dataclass(frozen=True)
+class CaseDeletionOutcome:
+    """What `delete_case` did. Filesystem failure does not restore the rows."""
+
+    case_id: str
+    jobs_deleted: int
+    files_removed: bool
+    files_orphaned: bool
 
 # Validation proves the four volumes are co-registered, finite and non-empty.
 # It cannot prove which MRI contrast each one is; that comes from the slot.
@@ -131,54 +144,78 @@ class CaseService:
             query = query.filter(CaseRecord.user_id == self.owner_id)
         return query.count()
 
-    def delete_case(self, case_id: str) -> None:
+    def delete_case(self, case_id: str, *, record_activity: bool = True) -> CaseDeletionOutcome:
         """Delete a case, its jobs, its results and every file on disk.
 
         Irreversible, and owner-scoped through `get_case`, so one account can
         never delete another's case — and cannot learn that it exists either.
+        `record_activity=False` is only for the retention sweep, which records
+        its own system-actor events. The HTTP route keeps the default and still
+        records `case.deleted` for the signed-in account.
 
         An active job holds the case's input directory open, and deleting it
         underneath the worker would turn a user's delete into a confusing job
         failure. So a case with a QUEUED or RUNNING job is refused with 409
         rather than half-deleted; the caller waits for the job to finish.
+        The check and the row deletion commit share `case_files_guard` with
+        job submission, so a job cannot become queued after the check and
+        before the rows are gone.
 
-        The database rows go first. If the filesystem removal then fails, the
-        case is already invisible to every endpoint and the leftover directory
-        is unreachable — the opposite order could leave a case listed with no
-        files behind it.
+        The stored path is validated before any row is deleted. The database
+        rows are then committed, and only then is the directory removed. If
+        the filesystem removal fails, the case is already invisible to every
+        endpoint and the leftover directory is unreachable — the opposite
+        order could leave a case listed with no files behind it. A filesystem
+        error does not restore the rows.
         """
-        case = self.get_case(case_id)
-
-        active = [
-            job
-            for job in case.jobs
-            if job.status in {JobStatus.QUEUED.value, JobStatus.RUNNING.value}
-        ]
-        if active:
-            raise AppError(
-                ErrorCode.CASE_HAS_ACTIVE_JOB,
-                "This case has an analysis in progress. Wait for it to finish, "
-                "then delete the case.",
-                status_code=409,
-                case_id=case_id,
+        with case_files_guard():
+            # Drop cached jobs so a QUEUED row committed by another session
+            # before we took the guard is visible.
+            self.session.expire_all()
+            case = self.get_case(case_id)
+            active = (
+                self.session.query(JobRecord.job_id)
+                .filter(
+                    JobRecord.case_id == case.case_id,
+                    JobRecord.status.in_(_ACTIVE_JOB_STATUSES),
+                )
+                .first()
             )
+            if active is not None:
+                raise AppError(
+                    ErrorCode.CASE_HAS_ACTIVE_JOB,
+                    "This case has an analysis in progress. Wait for it to finish, "
+                    "then delete the case.",
+                    status_code=409,
+                    case_id=case_id,
+                )
 
-        job_count = len(case.jobs)
-        # Cascades to case_files, jobs and results (see app/db/models.py).
-        self.session.delete(case)
-        self.session.flush()
+            # Refuse an unsafe path before the rows are committed. A missing
+            # directory is not unsafe: the caller's intent is that it be gone.
+            self.storage.validated_case_root(case_id)
 
-        # A filesystem error must not undo the row deletion. `get_session`
-        # rolls back on any non-AppError, which would resurrect the case rows
-        # while the directory is already partly gone — a case listed with broken
-        # files, which is worse than an unreachable orphan directory. The user
-        # asked for this case to be gone; it is gone, and the leftover bytes are
-        # an operator problem with a log line to find them by.
+            job_count = (
+                self.session.query(JobRecord)
+                .filter(JobRecord.case_id == case.case_id)
+                .count()
+            )
+            # Cascades to case_files, jobs and results (see app/db/models.py).
+            self.session.delete(case)
+            self.session.flush()
+            # Commit before any filesystem work so an OSError cannot roll the
+            # rows back through `get_session`. The guard stays held until this
+            # commit returns, which is what keeps job submission out of the gap.
+            self.session.commit()
+
+        # A filesystem error must not undo the row deletion. The leftover
+        # bytes are an operator problem with a log line to find them by.
         try:
             removed = self.storage.delete_case(case_id)
+            orphaned = False
         except OSError:
             logger.exception("case_files_orphaned", extra={"case_id": case_id})
             removed = False
+            orphaned = True
 
         logger.info(
             "case_deleted",
@@ -188,13 +225,20 @@ class CaseService:
                 "files_removed": removed,
             },
         )
-        # Recorded after the rows are gone and deliberately not linked to them by
-        # a foreign key: who deleted a case has to outlive the case.
-        self.activity.record(
-            "case.deleted",
-            entity_type="case",
-            entity_id=case_id,
-            detail=f"{job_count} analyses removed",
+        if record_activity:
+            # Recorded after the rows are gone and deliberately not linked to
+            # them by a foreign key: who deleted a case has to outlive the case.
+            self.activity.record(
+                "case.deleted",
+                entity_type="case",
+                entity_id=case_id,
+                detail=f"{job_count} analyses removed",
+            )
+        return CaseDeletionOutcome(
+            case_id=case_id,
+            jobs_deleted=job_count,
+            files_removed=removed,
+            files_orphaned=orphaned,
         )
 
     def get_artifact_file(self, case_id: str, artifact: str) -> Path:

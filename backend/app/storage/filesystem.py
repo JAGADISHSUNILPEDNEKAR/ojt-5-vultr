@@ -315,6 +315,25 @@ class CaseStorage:
         self._assert_inside(resolved)
         return str(resolved.relative_to(self.upload_root))
 
+    def validated_case_root(self, case_id: str) -> Path | None:
+        """Resolve a case directory and refuse anything outside the upload root.
+
+        Returns None when the directory is already absent. Raises on traversal,
+        a symlink that resolves outside storage, or a path that is a storage
+        root. Does not delete.
+        """
+        root = self._case_root(case_id)
+        if not root.exists():
+            return None
+        self._assert_inside(root)
+        if root == self.upload_root or root == self.cases_root:
+            raise AppError(
+                ErrorCode.STORAGE_ERROR,
+                "Refusing to delete a storage root.",
+                status_code=500,
+            )
+        return root
+
     def delete_case(self, case_id: str) -> bool:
         """Remove a case's entire directory tree. Irreversible.
 
@@ -325,8 +344,8 @@ class CaseStorage:
 
         Returns True when a directory was removed.
         """
-        root = self._case_root(case_id)
-        if not root.exists():
+        root = self.validated_case_root(case_id)
+        if root is None:
             return False
         # Re-assert on the resolved path immediately before the destructive
         # call, so nothing between construction and deletion can widen it.

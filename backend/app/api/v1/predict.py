@@ -20,6 +20,7 @@ from app.inference.base import (
     model_version_of,
 )
 from app.schemas.cases import PredictAcceptedResponse
+from app.services.case_guard import case_files_guard
 from app.services.case_service import CaseService
 from app.services.job_queue import JobQueue
 from app.services.job_service import JobService
@@ -144,47 +145,39 @@ def predict_existing_case(
 ) -> PredictAcceptedResponse:
     """Start inference for an already uploaded and READY case."""
     _assert_inference_available(inference_service, case_id)
-    case = service.get_case(case_id)
-    if case.status != CaseStatus.READY:
-        raise AppError(
-            ErrorCode.INVALID_CASE_STATE,
-            (
-                f"Case is {case.status} and cannot be submitted for inference. "
-                "Upload all four modalities (T1, T1ce, T2, FLAIR) and complete "
-                "the case so it reaches READY, then try again."
-            ),
-            status_code=409,
-            case_id=case.case_id,
-        )
-
     inference_source = inference_source_of(inference_service)
     try:
-        job = job_service.create_job(
-            case.case_id,
+        job_id, stored_case_id, status, has_ground_truth = _commit_queued_job(
+            session,
+            service,
+            job_service,
+            case_id,
             JobType.PREDICT,
             inference_source=inference_source,
             model_version=model_version_of(inference_service),
+            require_ready=True,
         )
+    except AppError:
+        raise
     except Exception:
         raise AppError(
             ErrorCode.JOB_CREATION_FAILED,
             "Failed to create inference job.",
             status_code=500,
-            case_id=case.case_id,
+            case_id=case_id,
         ) from None
 
-    session.commit()
     queue.enqueue(
-        job_id=job.job_id,
-        case_id=case.case_id,
+        job_id=job_id,
+        case_id=stored_case_id,
         job_type=JobType.PREDICT,
-        has_ground_truth=case.has_ground_truth,
+        has_ground_truth=has_ground_truth,
     )
 
     return PredictAcceptedResponse(
-        job_id=job.job_id,
-        case_id=case.case_id,
-        status=job.status,
+        job_id=job_id,
+        case_id=stored_case_id,
+        status=status,
         inference=inference_source,
         message=_queued_message(inference_source),
     )
@@ -264,36 +257,85 @@ async def _ingest_and_enqueue(
     # 3. Validate case
     case = service.complete_case(case.case_id)
 
-    # 4. Create persistent job (QUEUED)
+    # 4–5. Commit the QUEUED job under the same guard as case deletion, so a
+    # sweep cannot remove the directory after the check and before this commit.
+    # Enqueue only after the commit: the worker must not start on a row the
+    # deletion guard cannot see.
     inference_source = inference_source_of(inference_service)
+    case_id = case.case_id
     try:
-        job = job_service.create_job(
-            case.case_id,
+        job_id, stored_case_id, status, has_ground_truth = _commit_queued_job(
+            session,
+            service,
+            job_service,
+            case_id,
             job_type,
             inference_source=inference_source,
             model_version=model_version_of(inference_service),
+            require_ready=False,
         )
+    except AppError:
+        raise
     except Exception:
         raise AppError(
             ErrorCode.JOB_CREATION_FAILED,
             "Failed to create inference job.",
             status_code=500,
-            case_id=case.case_id,
+            case_id=case_id,
         ) from None
 
-    # 5. Commit transaction so the worker can find the job, then enqueue
-    session.commit()
     queue.enqueue(
-        job_id=job.job_id,
-        case_id=case.case_id,
+        job_id=job_id,
+        case_id=stored_case_id,
         job_type=job_type,
-        has_ground_truth=case.has_ground_truth,
+        has_ground_truth=has_ground_truth,
     )
 
     return PredictAcceptedResponse(
-        job_id=job.job_id,
-        case_id=case.case_id,
-        status=job.status,
+        job_id=job_id,
+        case_id=stored_case_id,
+        status=status,
         inference=inference_source,
         message=_queued_message(inference_source),
     )
+
+
+def _commit_queued_job(
+    session: Session,
+    service: CaseService,
+    job_service: JobService,
+    case_id: str,
+    job_type: JobType,
+    *,
+    inference_source: str,
+    model_version: str | None,
+    require_ready: bool,
+) -> tuple[str, str, str, bool]:
+    """Insert and commit a QUEUED job while holding the case-file guard.
+
+    Returns `(job_id, case_id, status, has_ground_truth)` captured before
+    commit expires the instances.
+    """
+    with case_files_guard():
+        session.expire_all()
+        case = service.get_case(case_id)
+        if require_ready and case.status != CaseStatus.READY:
+            raise AppError(
+                ErrorCode.INVALID_CASE_STATE,
+                (
+                    f"Case is {case.status} and cannot be submitted for inference. "
+                    "Upload all four modalities (T1, T1ce, T2, FLAIR) and complete "
+                    "the case so it reaches READY, then try again."
+                ),
+                status_code=409,
+                case_id=case.case_id,
+            )
+        job = job_service.create_job(
+            case.case_id,
+            job_type,
+            inference_source=inference_source,
+            model_version=model_version,
+        )
+        captured = (job.job_id, case.case_id, job.status, bool(case.has_ground_truth))
+        session.commit()
+        return captured

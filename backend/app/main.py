@@ -20,6 +20,7 @@ from app.inference.classification.factory import build_classification_service
 from app.inference.factory import build_inference_service
 from app.inference.grade.factory import build_who_grade_service
 from app.services.job_queue import JobQueue
+from app.services.retention import RetentionScheduler
 from app.services.voice.session import VoiceSessionService
 
 
@@ -55,14 +56,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         who_grade_service=who_grade_service,
     )
 
+    scheduler = RetentionScheduler(settings)
     app.state.job_queue = queue
+    app.state.retention_scheduler = scheduler
     app.state.inference_service = inference_service
     app.state.classification_service = classification_service
     app.state.who_grade_service = who_grade_service
 
+    # The worker recovers stale QUEUED/RUNNING rows before the sweep can run.
+    # The sweep itself waits out its interval, so startup does not delete cases.
     await queue.start()
-    yield
-    await queue.stop()
+    await scheduler.start()
+    try:
+        yield
+    finally:
+        await scheduler.stop()
+        await queue.stop()
 
 
 def create_app() -> FastAPI:
