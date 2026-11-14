@@ -46,7 +46,7 @@ _ADDITIVE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("jobs", "execution_phase", "VARCHAR(32)"),
 )
 
-_VERSIONS = ("0001_baseline", "0002_queue_infrastructure")
+_VERSIONS = ("0001_baseline", "0002_queue_infrastructure", "0003_dicom_ingest")
 
 
 def upgrade(engine: Engine) -> list[str]:
@@ -62,6 +62,10 @@ def upgrade(engine: Engine) -> list[str]:
         _migration_0002(engine)
         _stamp(engine, "0002_queue_infrastructure")
         fresh.append("0002_queue_infrastructure")
+    if "0003_dicom_ingest" not in applied:
+        _migration_0003(engine)
+        _stamp(engine, "0003_dicom_ingest")
+        fresh.append("0003_dicom_ingest")
     # Idempotent. A database that already applied 0002 still receives a
     # coordination row added after that version.
     _seed_coordination(engine)
@@ -122,6 +126,14 @@ def _migration_0002(engine: Engine) -> None:
     Base.metadata.create_all(engine)
     _add_missing_columns(engine)
     _seed_coordination(engine)
+
+
+def _migration_0003(engine: Engine) -> None:
+    """DICOM study and preprocessing-run tables. Existing rows are not rewritten."""
+    from app.auth import models as _auth_models  # noqa: F401
+    from app.db import models as _models  # noqa: F401
+
+    Base.metadata.create_all(engine)
 
 
 def _datetime_type(engine: Engine) -> str:

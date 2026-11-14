@@ -57,6 +57,10 @@ RETENTION_SWEEP_ACTOR = "retention_sweep"
 # Stored on crash-recovery events. Not a user role and not a permission grant.
 JOB_RECOVERY_ACTOR = "job_recovery"
 
+# Stored on DICOM preprocessing events written by the worker. Not a user role
+# and not a permission grant.
+DICOM_PIPELINE_ACTOR = "dicom_pipeline"
+
 ROLE_LABELS: dict[Role, str] = {
     Role.ATTENDING_RADIOLOGIST: "Attending radiologist",
     Role.RESIDENT: "Resident",

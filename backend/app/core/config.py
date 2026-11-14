@@ -84,6 +84,8 @@ class Settings(BaseSettings):
         object.__setattr__(self, "app_role", role)
         if self.redis_url is not None and not str(self.redis_url).strip():
             object.__setattr__(self, "redis_url", None)
+        if self.dicomweb_base_url is not None and not str(self.dicomweb_base_url).strip():
+            object.__setattr__(self, "dicomweb_base_url", None)
         if self.lease_heartbeat_seconds >= self.lease_ttl_seconds:
             raise ValueError(
                 "LEASE_HEARTBEAT_SECONDS must be lower than LEASE_TTL_SECONDS"
@@ -206,6 +208,12 @@ class Settings(BaseSettings):
     # Extra requeues after a crash with no stored result. Inference failures
     # are not retried. 1 means one requeue, then JOB_INTERRUPTED.
     max_job_recovery_attempts: int = Field(default=1, ge=0, le=5)
+
+    # DICOMweb is optional. Empty means file upload is the only transport.
+    # The bearer token is never written to logs or API responses.
+    dicomweb_base_url: str | None = None
+    dicomweb_bearer_token: SecretStr | None = None
+    dicomweb_timeout_seconds: float = Field(default=30.0, ge=1.0, le=120.0)
 
     # ── Retention sweep (in-process; not a second inference worker) ─────────
     # Disabled until an operator sets BOTH the flag and a window. There is no

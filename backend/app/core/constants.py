@@ -147,6 +147,10 @@ class CaseStatus(StrEnum):
     VALIDATING = "VALIDATING"
     READY = "READY"
     FAILED = "FAILED"
+    # DICOM ingest. These are not READY and cannot be submitted for inference.
+    PREPROCESSING = "PREPROCESSING"
+    AWAITING_REVIEW = "AWAITING_REVIEW"
+    REFUSED = "REFUSED"
 
 
 # ── Job states ───────────────────────────────────────────────────────────────
@@ -161,6 +165,8 @@ class JobStatus(StrEnum):
 class JobType(StrEnum):
     PREDICT = "PREDICT"
     EVALUATE = "EVALUATE"
+    # CPU preprocessing. It does not load a checkpoint and does not write model inputs.
+    DICOM_PREPROCESS = "DICOM_PREPROCESS"
 
 
 # ── Error codes ──────────────────────────────────────────────────────────────
@@ -247,6 +253,8 @@ class ErrorCode(StrEnum):
     AUDIT_UNAVAILABLE = "AUDIT_UNAVAILABLE"
     # Ingest de-identification refused the NIfTI. The upload is not stored.
     METADATA_REQUIRES_REVIEW = "METADATA_REQUIRES_REVIEW"
+    DICOM_STUDY_NOT_FOUND = "DICOM_STUDY_NOT_FOUND"
+    DICOMWEB_NOT_CONFIGURED = "DICOMWEB_NOT_CONFIGURED"
 
 
 def to_brats_labels(mask: np.ndarray) -> np.ndarray:

@@ -117,6 +117,12 @@ ACTIONS: frozenset[str] = frozenset(
         "job.requeued",
         "job.recovery_failed",
         "export.tumor_board_packet",
+        "dicom.study_received",
+        "dicom.study_viewed",
+        "dicom.preprocessing_refused",
+        "dicom.preprocessing_awaiting_review",
+        "dicom.modality_confirmed",
+        "dicom.retrieval_failed",
     }
 )
 
@@ -137,6 +143,7 @@ COALESCED_READ_ACTIONS: frozenset[str] = frozenset(
         # The result page can poll these. One success event covers the window.
         "result.classification_viewed",
         "result.who_grade_viewed",
+        "dicom.study_viewed",
     }
 )
 COALESCED_READ_WINDOW = timedelta(minutes=15)

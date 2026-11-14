@@ -137,6 +137,31 @@ def _recover_running(
     if expiry is not None and expiry > now and job.worker_id:
         report.left_running.append(job.job_id)
         return
+    if job.job_type == "DICOM_PREPROCESS":
+        from app.dicom.service import dicom_recovery_decision
+
+        decision = dicom_recovery_decision(session, job)
+        if decision == "complete":
+            job.status = JobStatus.COMPLETED.value
+            job.completed_at = job.completed_at or now
+            job.progress = 100
+            job.worker_id = None
+            job.lease_token = None
+            job.lease_expires_at = None
+            job.execution_phase = None
+            report.completed.append(job.job_id)
+            _activity(session, job, "job.recovered", "dicom_decision_stored")
+            return
+        if decision == "fail":
+            _fail(
+                session,
+                job,
+                report,
+                ErrorCode.JOB_INTERRUPTED,
+                "DICOM preprocessing was interrupted and was not run again. No inference was started.",
+                "dicom_preprocess_failed",
+            )
+            return
     result = session.query(ResultRecord).filter(ResultRecord.job_id == job.job_id).one_or_none()
     if result is not None:
         job.status = JobStatus.COMPLETED.value

@@ -117,6 +117,9 @@ class CaseRecord(Base):
     jobs: Mapped[list[JobRecord]] = relationship(
         back_populates="case", cascade="all, delete-orphan"
     )
+    dicom_study: Mapped["DicomStudyRecord | None"] = relationship(
+        back_populates="case", cascade="all, delete-orphan", uselist=False
+    )
 
 
 class SegmentationCorrectionRecord(Base):
@@ -936,3 +939,70 @@ class CoordinationLockRecord(Base):
     __tablename__ = "coordination_locks"
 
     name: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
+class DicomStudyRecord(Base):
+    """One DICOM ingest, owned like a case.
+
+    ``study_instance_uid`` is the DICOM study UID after de-identification
+    kept it for geometry and for a later structure-set export. It is not a
+    patient name. Patient name is not a column.
+    """
+
+    __tablename__ = "dicom_studies"
+
+    study_row_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    case_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("cases.case_id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True, index=True
+    )
+    transport: Mapped[str] = mapped_column(String(16), nullable=False)
+    study_instance_uid: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deidentification_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    overrides_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    instance_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    case: Mapped[CaseRecord] = relationship(back_populates="dicom_study")
+    runs: Mapped[list["DicomPreprocessingRunRecord"]] = relationship(
+        back_populates="study", cascade="all, delete-orphan"
+    )
+
+
+class DicomPreprocessingRunRecord(Base):
+    """One preprocessing attempt. A later attempt inserts another row.
+
+    Rows are not rewritten into a success. ``inference_eligible`` is false
+    unless every contract gate passed, which ``clinical-dicom-v1`` does not do.
+    """
+
+    __tablename__ = "dicom_preprocessing_runs"
+
+    run_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    study_row_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("dicom_studies.study_row_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    case_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    job_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    profile: Mapped[str] = mapped_column(String(64), nullable=False)
+    profile_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    inference_eligible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    provenance_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    study: Mapped[DicomStudyRecord] = relationship(back_populates="runs")

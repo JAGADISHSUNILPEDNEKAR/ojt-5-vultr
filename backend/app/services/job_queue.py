@@ -517,16 +517,49 @@ class JobQueue:
             )
         except asyncio.TimeoutError:
             logger.error("job_timeout", extra={"job_id": item.job_id, "timeout": timeout})
-            # Attempt to mark it failed in the DB
             session = SessionLocal()
             try:
-                job_svc = JobService(session)
-                job_svc.fail_job(item.job_id, ErrorCode.INFERENCE_FAILED, "Job timed out.")
+                from app.dicom.contract import PREPROCESSING_TIMEOUT
+                from app.dicom.service import abort_dicom_job
+
+                if not abort_dicom_job(
+                    session,
+                    item.job_id,
+                    PREPROCESSING_TIMEOUT,
+                    "Preprocessing timed out. No inference was started.",
+                ):
+                    job_svc = JobService(session)
+                    job_svc.fail_job(item.job_id, ErrorCode.INFERENCE_FAILED, "Job timed out.")
                 session.commit()
             except Exception:
                 session.rollback()
             finally:
                 session.close()
+
+    def _execute_dicom(self, session, item: _JobItem) -> None:
+        """CPU preprocessing on the inference worker.
+
+        The process may already hold the single GPU lease, because that lease
+        is how this worker is allowed to reserve jobs. This branch does not
+        load a checkpoint and does not call predict.
+        """
+        from app.dicom.service import abort_dicom_job, execute_dicom_job
+
+        try:
+            execute_dicom_job(session, item.job_id, self._upload_root)
+        except Exception:
+            logger.exception(
+                "dicom_preprocess_failed",
+                extra={"job_id": item.job_id, "worker_id": self._worker_id},
+            )
+            session.rollback()
+            abort_dicom_job(
+                session,
+                item.job_id,
+                "preprocessing_resource_failure",
+                "Preprocessing failed. No inference was started.",
+            )
+            session.commit()
 
     def _execute_job_sync(self, item: _JobItem) -> None:
         """Synchronous job execution with its own DB session."""
@@ -585,6 +618,19 @@ class JobQueue:
                 session.commit()
                 return
             item.has_ground_truth = bool(case.has_ground_truth)
+            if item.job_type == JobType.DICOM_PREPROCESS:
+                self._execute_dicom(session, item)
+                return
+            from app.dicom.service import case_blocks_inference
+
+            if case_blocks_inference(session, item.case_id):
+                job_svc.fail_job(
+                    item.job_id,
+                    ErrorCode.INVALID_CASE_STATE,
+                    "This study was ingested from DICOM and is not eligible for inference.",
+                )
+                session.commit()
+                return
             self._pause_if_requested(item.job_id)
 
             # Execute inference
