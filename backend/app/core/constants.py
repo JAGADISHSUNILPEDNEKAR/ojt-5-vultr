@@ -12,7 +12,8 @@ except ImportError:
     from enum import Enum
 
     class StrEnum(str, Enum):  # type: ignore[no-redef]
-        pass
+        def __str__(self) -> str:
+            return str(self.value)
 
 import numpy as np
 

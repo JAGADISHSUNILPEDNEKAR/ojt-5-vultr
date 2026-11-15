@@ -42,6 +42,7 @@ READ_GETS = {
     "/api/v1/cases/{case_id}/reference-volume",
     "/api/v1/cases/{case_id}/reference-volume/file",
     "/api/v1/cases/{case_id}/tumor-board-packet",
+    "/api/v1/dicom/studies/{study_row_id}",
     "/api/v1/results/{result_id}",
     "/api/v1/results/{result_id}/artifacts/segmentation",
     "/api/v1/results/{result_id}/artifacts/segmentation-corrected",
@@ -65,6 +66,8 @@ EXCLUDED_GETS = {
     "/api/v1/activity",
     "/api/v1/activity/verification",
     "/api/v1/auth/me",
+    "/api/v1/dicom/profile",
+    "/api/v1/dicomweb/studies",
     "/api/v1/health",
     # Profile inventory. No case, no header text, no patient-derived bytes.
     "/api/v1/deidentification/profiles/ingest-nifti-v1",
@@ -439,6 +442,7 @@ def test_every_patient_data_get_is_classified(app) -> None:
         "capture.listed",
         "capture.viewed",
         "tumor_board.viewed",
+        "dicom.study_viewed",
     ) if action not in ACTIONS]
     assert missing == []
 
