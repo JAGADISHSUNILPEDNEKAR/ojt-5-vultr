@@ -177,3 +177,58 @@ def four_modality_study(*, spacing_mm: float = 2.0, slices: int = 4) -> list[tup
         ):
             files.append((name, blob))
     return files
+
+
+def complete_provenance_document() -> dict:
+    """A synthetic provenance document that satisfies the full Item 20G contract.
+
+    Built on a real synthetic study (so instance and slot references are
+    genuine), with every stage replaced by a complete passed record. No profile
+    in the repository produces this; it is the positive control for
+    ``app.dicom.eligibility``. Tool names and versions are synthetic labels.
+    """
+    import hashlib
+
+    from app.dicom.eligibility import ELIGIBLE_DOCUMENT_STATUS, GEOMETRY_STAGES
+    from app.dicom.objects import parse_dicom
+    from app.dicom.pipeline import STAGE_ORDER, preprocess
+
+    def sha(text: str) -> str:
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    document = preprocess([parse_dicom(blob) for _name, blob in four_modality_study()])
+    stages = []
+    for name in STAGE_ORDER:
+        stage = {
+            "name": name,
+            "status": "passed",
+            "reason_code": None,
+            "detail": "synthetic complete record",
+            "parameters": {"synthetic_profile": "item20g-control-v1"},
+            "software": {"synthetic-tool": "1.0.0"},
+            "provenance": {"inputs_sha256": [sha(f"{name}:in")], "outputs_sha256": [sha(f"{name}:out")]},
+            "transform_sha256": None,
+            "mask_sha256": None,
+        }
+        if name in GEOMETRY_STAGES:
+            stage["geometry"] = {"orientation": "LPS", "shape": [240, 240, 155], "spacing_mm": [1.0, 1.0, 1.0]}
+            if name in ("sri24_registration", "skull_stripping"):
+                stage["geometry"]["reference_space"] = "SRI24"
+        if name == "sri24_registration":
+            stage["transform_sha256"] = sha("transform")
+            stage["parameters"].update(atlas_sha256=sha("atlas"), transform_direction="fixed_to_moving", matrix_frame="RAS")
+        if name == "skull_stripping":
+            stage["mask_sha256"] = sha("mask")
+        stages.append(stage)
+    document.update(
+        status=ELIGIBLE_DOCUMENT_STATUS,
+        reason_code=None,
+        stages=stages,
+        similarity={
+            "status": "within_reference",
+            "source": "preprocessed_model_inputs",
+            "treated_as_pass": False,
+            "input_checksums": {m: sha(m) for m in ("t1", "t1ce", "t2", "flair")},
+        },
+    )
+    return document

@@ -117,7 +117,12 @@ def preprocess(
             finished_at=now,
             overrides=overrides,
         )
-        document["inference_eligible"] = inference_eligible(document)
+        from app.dicom.eligibility import problems as eligibility_problems
+
+        # Machine-readable reasons the document is not inference-eligible
+        # (Item 20G). Recorded for audit; an empty list is the only eligible state.
+        document["eligibility_problems"] = eligibility_problems(document)
+        document["inference_eligible"] = not document["eligibility_problems"]
         document["disclaimer"] = preprocessing_disclaimer(_summary(document))
         return document
 
@@ -461,24 +466,19 @@ def preprocess(
 
 
 def inference_eligible(document: dict) -> bool:
-    """True only when every required stage passed and the similarity check ran.
+    """True only when the provenance document satisfies the full contract.
 
-    SRI24 and skull stripping also have to name a transform checksum and a
-    mask checksum. A stage that says it passed without those artifacts does
-    not make the study eligible. ``clinical-dicom-v1`` does not produce them.
+    Every mandatory stage must have passed exactly once, in order, with a tool
+    name and concrete software version, parameters, input and output checksums,
+    and geometry where relevant; SRI24 and skull stripping must name transform,
+    atlas and mask checksums; every model slot must trace to a source series;
+    and the similarity check must have run on the prepared inputs. See
+    ``app.dicom.eligibility`` (Item 20G, F-1). ``clinical-dicom-v1`` produces
+    no document that passes.
     """
-    stages = {stage["name"]: stage for stage in document.get("stages", [])}
-    for name in STAGE_ORDER:
-        stage = stages.get(name)
-        if stage is None or stage.get("status") != "passed":
-            return False
-    if not stages["sri24_registration"].get("transform_sha256"):
-        return False
-    if not stages["skull_stripping"].get("mask_sha256"):
-        return False
-    from app.dicom.similarity import similarity_allows_inference
+    from app.dicom.eligibility import eligible
 
-    return similarity_allows_inference(document.get("similarity") or {})
+    return eligible(document)
 
 
 def _refuse_unavailable(stages: list[dict], versions: dict[str, str | None]) -> None:

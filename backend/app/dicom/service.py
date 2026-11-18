@@ -443,9 +443,14 @@ def execute_dicom_job(session: Session, job_id: str, upload_root: Path) -> None:
 
 
 def case_blocks_inference(session: Session, case_id: str) -> bool:
-    """A DICOM study is blocked unless a run is explicitly inference-eligible.
+    """A DICOM study is blocked unless its latest run is inference-eligible.
 
-    NIfTI cases have no DICOM row and are unchanged.
+    Only the most recent attempt counts: an earlier eligible run never outlives
+    a later failure, and two runs sharing the latest attempt number are
+    contradictory, so the study stays blocked. The stored flag is not trusted on
+    its own: the run's stored provenance must also pass the contract
+    (``app.dicom.eligibility``, Item 20G). NIfTI cases have no DICOM row and are
+    unchanged.
     """
     study = (
         session.query(DicomStudyRecord)
@@ -454,15 +459,25 @@ def case_blocks_inference(session: Session, case_id: str) -> bool:
     )
     if study is None:
         return False
-    eligible = (
-        session.query(DicomPreprocessingRunRecord.run_id)
-        .filter(
-            DicomPreprocessingRunRecord.study_row_id == study.study_row_id,
-            DicomPreprocessingRunRecord.inference_eligible.is_(True),
-        )
-        .first()
+    runs = (
+        session.query(DicomPreprocessingRunRecord)
+        .filter(DicomPreprocessingRunRecord.study_row_id == study.study_row_id)
+        .all()
     )
-    return eligible is None
+    if not runs:
+        return True
+    latest_attempt = max(int(run.attempt or 0) for run in runs)
+    latest = [run for run in runs if int(run.attempt or 0) == latest_attempt]
+    if len(latest) != 1:
+        return True
+    run = latest[0]
+    if not run.inference_eligible:
+        return True
+    try:
+        document = json.loads(run.provenance_json)
+    except (TypeError, ValueError):
+        return True
+    return not inference_eligible(document)
 
 
 def dicom_recovery_decision(session: Session, job: JobRecord) -> str:

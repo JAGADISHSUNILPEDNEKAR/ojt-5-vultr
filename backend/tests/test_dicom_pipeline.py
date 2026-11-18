@@ -11,7 +11,13 @@ from app.dicom.modality import ReaderOverride
 from app.dicom.objects import parse_dicom
 from app.dicom.pipeline import inference_eligible, preprocess
 from app.validation.input_domain import assess
-from tests.dicom_factory import PATIENT_SENTINEL, encode_slice, four_modality_study, series_bytes
+from tests.dicom_factory import (
+    PATIENT_SENTINEL,
+    complete_provenance_document,
+    encode_slice,
+    four_modality_study,
+    series_bytes,
+)
 
 import numpy as np
 
@@ -270,11 +276,16 @@ def test_eligibility_requires_real_artifacts() -> None:
     assert inference_eligible(forged) is False
     forged["stages"][7]["transform_sha256"] = "abc"
     forged["stages"][8]["mask_sha256"] = "def"
-    assert inference_eligible(forged) is True
-    forged["similarity"]["status"] = "not_available"
+    # Item 20G: checksums alone are no longer enough. Without software
+    # versions, parameters, I/O checksums, geometry and source references,
+    # an all-"passed" document stays ineligible.
     assert inference_eligible(forged) is False
-    forged["similarity"]["status"] = "not_run"
-    assert inference_eligible(forged) is False
+    complete = complete_provenance_document()
+    assert inference_eligible(complete) is True
+    complete["similarity"]["status"] = "not_available"
+    assert inference_eligible(complete) is False
+    complete["similarity"]["status"] = "not_run"
+    assert inference_eligible(complete) is False
     # The real assess function is what a passed contract would call. This test
     # only checks that a not_available result cannot be treated as eligible.
     assert assess({}) .status == "not_available"
