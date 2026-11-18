@@ -11,7 +11,10 @@ Locked-test access control
 `check_case_access` decides on the case IDs a caller is about to read, never
 on a cohort name. Each requested entry is normalised (a BraTS 2021 ID is
 extracted from any path or label containing one) and intersected with the
-locked test list. That list is accepted only if its count and canonical
+locked test list. An entry that is not a BraTS 2021 ID (an external identifier)
+is refused unless a verified crosswalk (`ml.eval.idmap`) maps it to exactly one
+BraTS 2021 ID: an identifier whose relationship to the hold-out is unknown is
+never treated as disjoint (Item 20E). That list is accepted only if its count and canonical
 SHA-256 match the values pinned here (prereg_v1.md §4.1). Any overlap is
 refused unless `verify_freeze` passes: no unresolved parameter, every
 parameter frozen, the *designated* annotated freeze tag, a freeze manifest at
@@ -124,8 +127,10 @@ def normalize_case_id(raw) -> str:
 
     Any entry containing a BraTS 2021 ID (a path, a filename, a label in any
     letter case) becomes ``BraTS2021_NNNNN``; other IDs are kept, stripped.
-    Bare numbers are refused because they could alias a BraTS 2021 ID. Error
-    messages never echo the entry.
+    Keeping an ID is not clearing it: `check_case_access` refuses any kept
+    (non-BraTS) ID unless a verified crosswalk maps it. Bare numbers are
+    refused because they could alias a BraTS 2021 ID. Error messages never
+    echo the entry.
     """
     if not isinstance(raw, str):
         raise ValueError("a case ID must be a string")
@@ -336,18 +341,26 @@ def _safe_count(case_ids) -> int | None:
 
 def check_case_access(case_ids, *, purpose: str, log_path, locked: LockedCaseList | None = None,
                       approval_ref: str | None = None, cohort_label: str = "", script: str = "",
-                      git_head: str = "", repo_root: str | Path | None = None) -> dict:
+                      git_head: str = "", repo_root: str | Path | None = None, crosswalk=None) -> dict:
     """Decide whether a caller may read data for `case_ids`, and log the decision.
 
     - Disjoint from the locked list: allowed at any time (training, validation).
     - Any overlap (a subset, the full list in any order, a superset, under any
       label): refused unless `verify_freeze` passes for `approval_ref`.
+    - An entry that is not a BraTS 2021 ID (an external identifier) counts only
+      through a verified `crosswalk` (`ml.eval.idmap.Crosswalk`) that maps it to
+      exactly one BraTS 2021 ID. Without a crosswalk, absent from it, or mapped
+      to more than one ID: refused, because overlap cannot be established.
+      "Not known to overlap" is never "disjoint" (Item 20E).
     - Anything unverifiable: refused.
 
     `cohort_label` is recorded for the audit trail only; it never affects the
     decision. Returns the log entry for an allowed request; raises
-    `AccessDenied` otherwise.
+    `AccessDenied` otherwise. The log holds counts, hashes and the crosswalk's
+    source, version and SHA-256, never identifiers.
     """
+    from ml.eval.idmap import Crosswalk, CrosswalkError, Resolution, is_canonical_brats2021
+
     entry = {"at": _now(), "purpose": purpose, "cohort_label": cohort_label, "script": script,
              "git_head": git_head, "approval_ref": approval_ref, "locked_list_sha256": LOCKED_TEST_SHA256}
 
@@ -367,12 +380,40 @@ def check_case_access(case_ids, *, purpose: str, log_path, locked: LockedCaseLis
     except LockedListError as exc:
         refuse(f"locked list unavailable or unverified: {exc}", n_requested=_safe_count(case_ids))
     try:
-        request = canonical_request(case_ids)
+        normalised = canonical_request(case_ids)
     except ValueError as exc:
         refuse(f"malformed request: {exc}", n_requested=_safe_count(case_ids))
 
+    if crosswalk is not None:
+        try:
+            if not isinstance(crosswalk, Crosswalk):
+                raise CrosswalkError("not a crosswalk")
+            crosswalk.verify()
+        except CrosswalkError:
+            refuse("crosswalk unavailable or unverified", n_requested=len(normalised))
+    external = [e for e in normalised if not is_canonical_brats2021(e)]
+    request = [e for e in normalised if is_canonical_brats2021(e)]
+    counts = {r.value: 0 for r in (Resolution.MAPPED, Resolution.UNRESOLVED, Resolution.AMBIGUOUS)}
+    for ext in external:
+        outcome, targets = crosswalk.resolve(ext) if crosswalk is not None else (Resolution.UNRESOLVED, frozenset())
+        counts[outcome.value] += 1
+        if outcome is Resolution.MAPPED:
+            request.extend(targets)
+    entry.update(n_external=len(external), n_mapped=counts["mapped"], n_unresolved=counts["unresolved"],
+                 n_ambiguous=counts["ambiguous"])
+    if crosswalk is not None:
+        entry.update(crosswalk.provenance())
+    if counts["unresolved"] or counts["ambiguous"]:
+        refuse(f"{counts['unresolved'] + counts['ambiguous']} identifier(s) have no verified mapping to a single "
+               f"BraTS 2021 ID (unresolved {counts['unresolved']}, ambiguous {counts['ambiguous']}); "
+               "overlap with the locked list cannot be established", n_requested=len(normalised))
+    if len(set(request)) != len(request):
+        refuse("malformed request: two entries resolve to the same BraTS 2021 ID", n_requested=len(normalised))
+    request = sorted(request)
+
     overlap = locked.ids.intersection(request)
-    entry.update(n_requested=len(request), n_overlap_locked=len(overlap), request_sha256=case_list_sha256(request))
+    entry.update(n_requested=len(request), n_overlap_locked=len(overlap), request_sha256=case_list_sha256(request),
+                 disjoint_basis="crosswalk" if external else "direct_ids")
     if not overlap:
         decision = "allowed_disjoint"
     else:
