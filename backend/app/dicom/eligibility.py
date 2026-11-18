@@ -34,6 +34,25 @@ MANDATORY_STAGES: tuple[str, ...] = (
 )
 MODALITY_SLOTS: tuple[str, ...] = ("t1", "t1ce", "t2", "flair")
 
+# clinical-dicom-v2 (Item 20): the registered path. Resampling to 1 mm happens once,
+# inside SRI24 registration, onto the atlas grid; the v1 per-series resample and
+# common-grid stages do not exist in v2 (they would interpolate twice).
+MANDATORY_STAGES_V2: tuple[str, ...] = (
+    "instance_validation",
+    "series_integrity",
+    "modality_identification",
+    "volume_assembly",
+    "orientation_lps",
+    "sri24_registration",
+    "skull_stripping",
+    "contract_validation",
+    "input_similarity",
+)
+STAGES_BY_PROFILE: dict[str, tuple[str, ...]] = {
+    "clinical-dicom-v1": MANDATORY_STAGES,
+    "clinical-dicom-v2": MANDATORY_STAGES_V2,
+}
+
 # The only document status a contract-passing document may carry. No profile
 # produces it today; any other status (refused, awaiting_review, failed, ...) is
 # ineligible by construction.
@@ -171,7 +190,11 @@ def _problems(document: dict) -> list[str]:
         out.append("document_carries_reason_code")
     if not document.get("profile") or document.get("profile_version") in (None, ""):
         out.append("profile_missing")
-    if tuple(document.get("pipeline_order") or ()) != MANDATORY_STAGES:
+    required = STAGES_BY_PROFILE.get(document.get("profile"))
+    if required is None:
+        out.append("profile_unknown")
+        required = MANDATORY_STAGES
+    if tuple(document.get("pipeline_order") or ()) != required:
         out.append("pipeline_order_mismatch")
     try:
         datetime.fromisoformat(str(document.get("finished_at")).replace("Z", "+00:00"))
@@ -182,7 +205,7 @@ def _problems(document: dict) -> list[str]:
     if not isinstance(stages, list) or not all(isinstance(s, dict) for s in stages):
         return out + ["stages_invalid"]
     names = [s.get("name") for s in stages]
-    for name in MANDATORY_STAGES:
+    for name in required:
         count = names.count(name)
         if count == 0:
             out.append(f"stage_missing:{name}")
@@ -190,9 +213,9 @@ def _problems(document: dict) -> list[str]:
             # A repeated stage (for example a retry appended to an earlier failure)
             # is contradictory; a later pass never overrides an earlier failure.
             out.append(f"stage_repeated:{name}")
-    if [n for n in names if n in MANDATORY_STAGES] != [n for n in MANDATORY_STAGES if n in names]:
+    if [n for n in names if n in required] != [n for n in required if n in names]:
         out.append("stage_order_mismatch")
-    if any(n not in MANDATORY_STAGES for n in names):
+    if any(n not in required for n in names):
         out.append("unknown_stage")
     for stage in stages:
         if stage.get("status") in _FAILURE_STATUSES and not stage.get("reason_code"):

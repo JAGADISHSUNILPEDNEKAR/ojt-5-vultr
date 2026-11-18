@@ -14,6 +14,9 @@ from __future__ import annotations
 
 PROFILE_ID = "clinical-dicom-v1"
 PROFILE_VERSION = 1
+# Item 20: the registered path, used only when a pinned, verified toolchain is configured.
+PROFILE_V2_ID = "clinical-dicom-v2"
+PROFILE_V2_VERSION = 1
 DEID_PROFILE_ID = "ingest-dicom-v1"
 DEID_PROFILE_VERSION = 1
 PROVENANCE_SCHEMA_VERSION = 1
@@ -74,6 +77,8 @@ UNSUPPORTED_IDENTIFYING_CONTENT = "unsupported_identifying_content"
 PARTIAL_TRANSFER = "partial_transfer"
 RETRIEVAL_FAILED = "retrieval_failed"
 WORKER_INTERRUPTED = "worker_interrupted"
+# Item 20: the study met the preprocessing contract, but this build does not hand converted studies to inference.
+DICOM_INFERENCE_HANDOFF_NOT_ENABLED = "dicom_inference_handoff_not_enabled"
 
 REFUSAL_CODES: frozenset[str] = frozenset(
     {
@@ -107,6 +112,7 @@ REFUSAL_CODES: frozenset[str] = frozenset(
         PARTIAL_TRANSFER,
         RETRIEVAL_FAILED,
         WORKER_INTERRUPTED,
+        DICOM_INFERENCE_HANDOFF_NOT_ENABLED,
     }
 )
 

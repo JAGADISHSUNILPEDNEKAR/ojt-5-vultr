@@ -31,6 +31,7 @@ from app.db.models import (
 from app.dicom.contract import (
     CORRUPT_DICOM,
     DEID_PROFILE_ID,
+    DICOM_INFERENCE_HANDOFF_NOT_ENABLED,
     DISPLAY_CALIBRATION_NOTE,
     PARTIAL_TRANSFER,
     PREPROCESSING_RESOURCE_FAILURE,
@@ -390,19 +391,36 @@ def execute_dicom_job(session: Session, job_id: str, upload_root: Path) -> None:
     instances = [parse_dicom(payload) for payload in payloads]
     overrides = _overrides(study.overrides_json)
     deidentification = json.loads(study.deidentification_json) if study.deidentification_json else None
+    engine, toolchain_state = _configured_engine()
+    work_dir = None
+    if engine is not None:
+        # One fresh folder per attempt: a retried or recovered job never reuses a partial one.
+        work_dir = (
+            CaseStorage(upload_root).paths_for(job.case_id).root
+            / "dicom" / "preprocessed" / f"attempt_{int(job.attempt or 0)}_{uuid4().hex[:8]}"
+        )
     document = preprocess(
         instances,
         overrides=overrides,
         transport=study.transport,
         deidentification=deidentification,
+        engine=engine,
+        work_dir=work_dir,
     )
-    document["inference_eligible"] = inference_eligible(document)
-    if document["inference_eligible"]:
-        # The eligibility function requires SRI24 and skull-strip checksums
-        # this profile does not produce. This branch is the guard, not a publisher.
-        document["inference_eligible"] = False
-        document["status"] = "refused"
-        document["reason_code"] = document.get("reason_code") or "missing_required_training_contract_parameter"
+    document["toolchain"] = toolchain_state
+    contract_passed = inference_eligible(document)
+    document["contract_passed"] = contract_passed
+    # This build never hands a converted study to the segmentation model (ED-7).
+    # A study that met the contract is recorded as preprocessed and refused for
+    # inference with its own reason; every other study keeps its pipeline reason.
+    document["inference_eligible"] = False
+    if contract_passed:
+        document["reason_code"] = DICOM_INFERENCE_HANDOFF_NOT_ENABLED
+        document["detail"] = (
+            "The study was brought to the training input contract and its model inputs were recorded. "
+            "Handing converted studies to segmentation is not enabled in this build; external validation "
+            "is pending (Item 20)."
+        )
     _assert_input_unused(upload_root, job.case_id)
     run = DicomPreprocessingRunRecord(
         run_id=str(uuid4()),
@@ -410,8 +428,8 @@ def execute_dicom_job(session: Session, job_id: str, upload_root: Path) -> None:
         case_id=job.case_id,
         job_id=job.job_id,
         attempt=int(job.attempt or 0),
-        profile=PROFILE_ID,
-        profile_version=PROFILE_VERSION,
+        profile=document.get("profile") or PROFILE_ID,
+        profile_version=int(document.get("profile_version") or PROFILE_VERSION),
         status=document["status"],
         inference_eligible=False,
         provenance_json=json.dumps(document),
@@ -422,6 +440,8 @@ def execute_dicom_job(session: Session, job_id: str, upload_root: Path) -> None:
     action = (
         "dicom.preprocessing_awaiting_review"
         if document["status"] == "awaiting_review"
+        else "dicom.preprocessing_contract_passed"
+        if contract_passed
         else "dicom.preprocessing_refused"
     )
     ActivityService(session, owner_id=job.user_id, actor_role=DICOM_PIPELINE_ACTOR).record(
@@ -440,6 +460,28 @@ def execute_dicom_job(session: Session, job_id: str, upload_root: Path) -> None:
             "reason": document.get("reason_code"),
         },
     )
+
+
+def _configured_engine():
+    """The verified clinical-dicom-v2 engine, or None (then the pipeline is clinical-dicom-v1).
+
+    Returns ``(engine, state)``. ``state`` is recorded on the provenance
+    document: whether a toolchain was configured, whether every pin verified,
+    and the reasons when not. It holds no paths.
+    """
+    from app.core.config import get_settings
+    from app.dicom.preprocess_engine import PreprocessingEngine, Toolchain
+
+    toolchain = Toolchain.from_settings(get_settings())
+    if toolchain is None:
+        return None, {"configured": False, "verified": False, "problems": []}
+    problems = toolchain.problems()
+    if problems:
+        logger.warning("dicom_toolchain_unverified", extra={"problems": problems})
+        return None, {"configured": True, "verified": False, "problems": problems}
+    return PreprocessingEngine(toolchain), {"configured": True, "verified": True, "problems": [],
+                                            "device": toolchain.device, "threads": toolchain.threads,
+                                            "timeout_s": toolchain.timeout_s}
 
 
 def case_blocks_inference(session: Session, case_id: str) -> bool:
