@@ -34,6 +34,12 @@ def settings(**overrides) -> Settings:
     base = {
         "inference_backend": "mock",
         "environment": "development",
+        # The suite's autouse fixture (tests/conftest.py) sets WHO_GRADE_ENABLED=false
+        # so a developer .env cannot register a model. These tests are about the
+        # enabled feature's gates, so they state that precondition explicitly
+        # instead of relying on the production default (Item 20G). Disabled
+        # behaviour is tested by passing who_grade_enabled=False.
+        "who_grade_enabled": True,
         "classifier_enabled": False,
         "who_grade_checkpoint_20240517": None,
         "who_grade_checkpoint_20240518": None,

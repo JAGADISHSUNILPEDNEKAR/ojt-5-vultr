@@ -391,6 +391,9 @@ def test_an_unloadable_classifier_checkpoint_does_not_prevent_startup(tmp_path, 
     junk.write_bytes(b"this is not a torch checkpoint")
 
     monkeypatch.setenv("INFERENCE_BACKEND", "mock")
+    # conftest's autouse fixture disables the classifier; this test is about an
+    # enabled classifier whose checkpoint cannot load, so it enables it (Item 20G).
+    monkeypatch.setenv("CLASSIFIER_ENABLED", "true")
     monkeypatch.setenv("CLASSIFIER_MODEL_PATH", str(junk))
     get_settings.cache_clear()
     try:
