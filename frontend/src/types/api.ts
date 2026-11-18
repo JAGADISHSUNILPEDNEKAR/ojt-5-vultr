@@ -899,7 +899,17 @@ export interface ResultResponse {
   slot_plausibility?: SlotPlausibilityInfo | null;
   correction?: CorrectionInfo | null;
   provenance: ProvenanceInfo | null;
+  /** Present only for a DICOM-derived research-demonstration result (ED-15). */
+  research_demo?: ResearchDemoInfo | null;
   created_at: string;
+}
+
+export interface ResearchDemoInfo {
+  label: string;
+  note: string;
+  source: string;
+  profile: string | null;
+  display_space: string | null;
 }
 
 // ─── Subjects and longitudinal comparison ───────────────────────────────────

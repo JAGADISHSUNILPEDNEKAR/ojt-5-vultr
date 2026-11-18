@@ -50,8 +50,9 @@ export function DicomIngestPage() {
         .then((body) => {
           if (cancelled) return;
           setStudy(body);
-          if (body.status === "queued" || body.status === "preprocessing") {
-            timer = window.setTimeout(load, 1000);
+          const predicting = body.prediction?.status === "QUEUED" || body.prediction?.status === "RUNNING";
+          if (body.status === "queued" || body.status === "preprocessing" || predicting) {
+            timer = window.setTimeout(load, body.status === "preprocessing" || predicting ? 2000 : 1000);
           }
         })
         .catch((caught: unknown) => {
@@ -118,9 +119,11 @@ export function DicomIngestPage() {
         <h1 className="font-display text-3xl text-ink-950">DICOM study</h1>
         <p className="text-sm leading-relaxed text-ink-700">
           Upload one classic MR study, or retrieve it when a DICOMweb server is configured.
-          The model still needs four volumes that are already 1 mm, LPS, skull-stripped, and
-          co-registered to SRI24. This service records the steps it can run and refuses the
-          study when that contract cannot be met. It does not start inference.
+          The model needs four volumes that are 1 mm, LPS, skull-stripped, and co-registered
+          to SRI24. This service records every step it runs and refuses the study when that
+          contract cannot be met. Segmentation starts only when the server's experimental
+          research-demonstration switch is on and the study passes the full contract; the
+          result is then labelled as not clinically validated.
         </p>
         {profile ? (
           <p className="text-sm text-ink-700">

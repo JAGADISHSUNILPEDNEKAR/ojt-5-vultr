@@ -29,6 +29,7 @@ import type {
   JobStatusResponse,
   Measurements,
   ReferenceVolumeView,
+  ResearchDemoInfo,
 } from "../types/api";
 import { ApiError } from "../types/api";
 import {
@@ -231,6 +232,8 @@ export function ViewerPage() {
   const [provenance, setProvenance] = useState<ProvenanceAssessment>(
     effectiveJobId ? LOADING_RESULT : NO_RESULT,
   );
+  // ED-15: a DICOM-derived research-demonstration result carries its own label.
+  const [researchDemo, setResearchDemo] = useState<ResearchDemoInfo | null>(null);
 
   // Load case metadata (modalities, upload time) and the latest job status
   useEffect(() => {
@@ -395,6 +398,7 @@ export function ViewerPage() {
         setEvaluation(result.evaluation ?? null);
         setCorrectionAvailable(Boolean(result.correction?.available));
         setModelSegmentationSha(result.provenance?.segmentation_sha256 ?? null);
+        setResearchDemo(result.research_demo ?? null);
       } catch (err) {
         if (!cancelled) {
           setProvenance(invalidResult([`The inference result could not be loaded (${describeError(err)}).`]));
@@ -1325,6 +1329,18 @@ export function ViewerPage() {
 
           {/* What the displayed segmentation is, from verified provenance */}
           <ViewerDisclaimer provenance={provenance} />
+
+          {researchDemo ? (
+            <div
+              role="note"
+              data-testid="viewer-research-demo"
+              className="rounded-lg border border-amber-400/60 bg-caution-50 p-3 text-sm text-ink-800"
+            >
+              <span className="font-semibold uppercase tracking-[0.08em] text-ink-950">{researchDemo.label}.</span>{" "}
+              Converted from DICOM ({researchDemo.profile ?? "unknown profile"})
+              {researchDemo.display_space ? `; shown on the ${researchDemo.display_space}` : ""}.
+            </div>
+          ) : null}
 
           {state.mriVolume && !orientation.derivedFromAffine && (
             <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800" role="status">

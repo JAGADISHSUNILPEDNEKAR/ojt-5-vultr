@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 import { DISPLAY_CALIBRATION_NOTE } from "../../lib/dicomCopy";
 import type { DicomStudyView } from "../../lib/api";
 
@@ -22,6 +24,14 @@ const STATUS_LABELS: Record<string, string> = {
   refused: "Refused",
   failed: "Failed",
   completed: "Preprocessing recorded",
+  preprocessed: "Preprocessed to the model-input contract",
+};
+
+const PREDICTION_LABELS: Record<string, string> = {
+  QUEUED: "Segmentation queued",
+  RUNNING: "Segmentation running",
+  COMPLETED: "Segmentation completed",
+  FAILED: "Segmentation failed",
 };
 
 function outcome(status: string): "recorded" | "blocked" | "pending" {
@@ -52,6 +62,53 @@ export function DicomStudyPanel({ study }: { study: DicomStudyView }) {
         ) : null}
         {study.error_detail ? <p className="text-sm text-ink-700">{study.error_detail}</p> : null}
       </header>
+
+      {study.handoff ? (
+        <div
+          role="note"
+          data-testid="dicom-handoff"
+          data-handoff-ok={study.handoff.ok ? "yes" : "no"}
+          className="space-y-2 rounded-lg border border-amber-400/60 bg-caution-50 p-4"
+        >
+          <p className="text-sm font-semibold uppercase tracking-[0.08em] text-ink-950">
+            {study.handoff.label}
+          </p>
+          <p className="text-sm leading-relaxed text-ink-800">{study.handoff.note}</p>
+          {study.handoff.ok ? (
+            <p className="text-xs text-ink-700">
+              Channels {study.handoff.channel_order.join(" · ")} · model {study.handoff.model_version ?? "unversioned"} (
+              {study.handoff.inference_source ?? "unknown source"})
+            </p>
+          ) : (
+            <p className="text-xs text-ink-700" data-testid="dicom-handoff-problems">
+              Handoff refused: <span className="font-mono">{study.handoff.problems.join(", ")}</span>
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      {study.prediction ? (
+        <div className="rounded-lg border border-ink-900/10 p-4" data-testid="dicom-prediction">
+          <p className="text-sm font-semibold text-ink-950" data-testid="dicom-prediction-status"
+             data-status={study.prediction.status ?? "unknown"}>
+            {PREDICTION_LABELS[study.prediction.status ?? ""] ?? `Segmentation ${study.prediction.status ?? "status unknown"}`}
+          </p>
+          {study.prediction.error_code ? (
+            <p className="text-sm text-ink-800">
+              Reason: <span className="font-mono">{study.prediction.error_code}</span>
+            </p>
+          ) : null}
+          {study.prediction.status === "COMPLETED" ? (
+            <Link
+              to={`/app/cases/${encodeURIComponent(study.case_id)}/jobs/${encodeURIComponent(study.prediction.job_id)}`}
+              className="mt-2 inline-block rounded-md bg-ink-950 px-4 py-2 text-sm font-medium text-white"
+              data-testid="dicom-open-result"
+            >
+              Open segmentation result
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
 
       <p className="text-sm leading-relaxed text-ink-800" data-testid="dicom-disclaimer">
         {study.disclaimer}

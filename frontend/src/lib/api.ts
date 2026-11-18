@@ -1273,6 +1273,24 @@ export interface DicomStudyView {
   similarity: { status: string; treated_as_pass?: boolean; source?: string | null };
   job_id: string | null;
   runs: { run_id: string; status: string; attempt: number; inference_eligible: boolean }[];
+  /** ED-15 research-demonstration handoff; null unless the server attempted it. */
+  handoff?: DicomHandoffView | null;
+  /** The ordinary PREDICT job queued by the handoff; null when none was queued. */
+  prediction?: { job_id: string; status: string | null; error_code: string | null } | null;
+}
+
+export interface DicomHandoffView {
+  ok: boolean;
+  mode: string;
+  label: string;
+  note: string;
+  channel_order: string[];
+  inputs_sha256: Record<string, string>;
+  inference_source: string | null;
+  model_version: string | null;
+  display_space: string;
+  recorded_at: string;
+  problems: string[];
 }
 
 export interface DicomProfile {

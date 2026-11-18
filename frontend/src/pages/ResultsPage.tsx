@@ -189,6 +189,23 @@ export function ResultsPage() {
         assessment={result && caseId && jobId ? assessResultProvenance(result, { caseId, jobId }) : null}
       />
 
+      {result?.research_demo ? (
+        <div
+          role="note"
+          data-testid="research-demo-banner"
+          className="rounded-lg border border-amber-400/60 bg-caution-50 p-4"
+        >
+          <p className="text-sm font-semibold uppercase tracking-[0.08em] text-ink-950">
+            {result.research_demo.label}
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-ink-800">{result.research_demo.note}</p>
+          <p className="mt-1 text-xs text-ink-600">
+            Source: DICOM ({result.research_demo.profile ?? "unknown profile"})
+            {result.research_demo.display_space ? ` · shown on ${result.research_demo.display_space}` : ""}
+          </p>
+        </div>
+      ) : null}
+
       {error ? (
         <div
           role="alert"
