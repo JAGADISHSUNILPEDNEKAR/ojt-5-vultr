@@ -1,6 +1,8 @@
-# DICOM preprocessing contract (`clinical-dicom-v1`)
+# DICOM preprocessing contract (`clinical-dicom-v1`, `clinical-dicom-v2`)
 
-**Status:** partial. A study can be parsed, de-identified, assembled, reoriented to LPS, and resampled to 1 mm. It cannot be brought to the training contract, so it is refused before inference.
+**`clinical-dicom-v2`** (Item 20) is described at the end of this document. Everything before that section is `clinical-dicom-v1`, which is still the path whenever the v2 toolchain is not configured or does not verify.
+
+**v1 status:** partial. A study can be parsed, de-identified, assembled, reoriented to LPS, and resampled to 1 mm. It cannot be brought to the training contract, so it is refused before inference.
 
 The segmentation network was trained on BraTS volumes that were already 1 mm isotropic, LPS, skull-stripped, and co-registered. The notebook transcribed in `backend/app/inference/brats/preprocessing.py` does not perform those steps. It z-scores non-zero voxels and crops four voxels around the union foreground. The dataset it measured was uniform 240×240×155, 1.0 mm, orientation L/P/S. Channel order is `t1`, `t1ce`, `t2`, `flair`.
 
@@ -43,3 +45,51 @@ Input similarity (`docs/input_domain_check.md`) is called only on `PreparedInput
 ## Known difference from the published evaluation
 
 The published evaluation used already-preprocessed research data. A study converted by this profile, even if a later version finishes SRI24 and skull stripping, would still need a separate measurement. This profile does not claim that measurement. The §7.14 sentence is filled from the run record and says the provenance is incomplete.
+
+## `clinical-dicom-v2` (Item 20): the registered path
+
+**Status:** implemented and tested on synthetic and non-patient template data; external validation pending. The Item 20 status is set only in the execution log. A study that meets the training input contract is recorded with its model inputs and checksums, and is still refused for inference (`dicom_inference_handoff_not_enabled`). Handing converted studies to segmentation is not implemented in this build; enabling it is an owner decision. Decisions and evidence: `docs/dicom_item20_master_execution_log.md`.
+
+### When v2 runs
+
+Only when all four settings are present and every pin verifies at job time: `DICOM_REGISTRATION_PYTHON`, `DICOM_SKULLSTRIP_PYTHON`, `DICOM_SRI24_ATLAS_PATH`, `DICOM_HDBET_PARAMS_DIR` (optional: `DICOM_SKULLSTRIP_DEVICE`, `DICOM_TOOL_THREADS`, `DICOM_PREPROCESS_TIMEOUT_S`). Otherwise the job runs v1 and the run record's `toolchain` field says whether a toolchain was configured and why it did not verify. The atlas (CC BY-SA 3.0) and HD-BET weights (CC BY 4.0) are not distributed with this repository.
+
+| Pin | Value |
+|---|---|
+| SRI24 atlas | CaPTk `atlastImage.nii.gz`, SHA-256 `423fcd9a…0e10`, 240×240×155, 1 mm, LPS, int16 |
+| Registration | `picsl-greedy` 1.4.0.3 |
+| Skull stripping | HD-BET 2.0.1, `release_2.0.0` parameters (four files pinned by SHA-256) |
+
+### Stages (`pipeline_order`)
+
+`instance_validation` → `series_integrity` → `modality_identification` → `volume_assembly` → `orientation_lps` → `sri24_registration` → `skull_stripping` → `contract_validation` → `input_similarity`.
+
+- `orientation_lps` reorients each series to LPS without resampling. Values that do not fit int16 are refused, not rescaled.
+- `sri24_registration`: N4-corrected copies drive registration only. T1ce → atlas is rigid (6 DOF, NMI, `100x50x10`) initialised by moments of inertia; T1, T2 and FLAIR → T1ce are rigid, initialised by image centres. Each modality is resampled **once**, LINEAR, through the composed chain, onto the atlas grid. Matrices are RAS, fixed → moving.
+- `skull_stripping`: one HD-BET mask (test-time augmentation off) on the registered T1ce, applied to all four modalities.
+- `contract_validation`: shape 240×240×155, atlas affine, LPS, int16, channel order `t1`, `t1ce`, `t2`, `flair`, zero outside the mask. Intensities are not normalised here; the inference preprocessor z-scores the foreground.
+- `input_similarity` runs on the prepared model inputs (`preprocessed_model_inputs`).
+
+Every stage records software versions, parameters, input and output SHA-256 lists, and (for the three geometric stages) geometry. Eligibility (`app/dicom/eligibility.py`) checks the v2 stage list for the v2 profile.
+
+### PROPOSED safety bounds (not validation criteria)
+
+| Check | Bound | Basis |
+|---|---|---|
+| T1ce vs atlas NMI after registration | ≥ 1.20 | template data only (ED-11) |
+| each modality vs T1ce NMI | ≥ 1.10 | template data only (ED-11) |
+| transforms | rigid: orthonormal within 1e-3, det > 0 | |
+| brain-mask volume | 800–2200 ml | |
+| largest mask component | ≥ 98 % of the mask | |
+| mask inside the head | ≥ 99 % | |
+| mask touching the grid edge | refused | |
+
+A failure refuses the study with `registration_failure`, `registration_quality_failure`, `skull_stripping_failure`, `preprocessing_timeout` or `preprocessing_resource_failure`.
+
+### What v2 does not establish
+
+- Segmentation accuracy on converted studies. That needs external validation (Item 20 Gate E), which is pending.
+- That the NMI and mask bounds are right for patient scans. They were set on non-patient template data.
+- Equivalence with the organisers' preprocessing beyond the shared atlas, rigid model and single interpolation.
+
+The §7.14 and §7.17 sentences are unchanged.
