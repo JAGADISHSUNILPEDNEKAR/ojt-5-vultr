@@ -541,12 +541,15 @@ class JobQueue:
 
         The process may already hold the single GPU lease, because that lease
         is how this worker is allowed to reserve jobs. This branch does not
-        load a checkpoint and does not call predict.
+        load a checkpoint and does not call predict. With the research-demo
+        handoff on (ED-15) it may queue one ordinary PREDICT job, which this
+        same worker later runs through the shared inference path.
         """
         from app.dicom.service import abort_dicom_job, execute_dicom_job
 
         try:
-            execute_dicom_job(session, item.job_id, self._upload_root)
+            execute_dicom_job(session, item.job_id, self._upload_root,
+                              inference_service=self._inference_service)
         except Exception:
             logger.exception(
                 "dicom_preprocess_failed",
@@ -675,6 +678,11 @@ class JobQueue:
                         segmentation_path=seg_path,
                     )
                 )
+                from app.dicom.service import dicom_result_provenance
+
+                dicom_provenance = dicom_result_provenance(session, item.case_id)
+                if dicom_provenance is not None:
+                    inference_result.metadata["dicom"] = dicom_provenance
                 (job_output_dir / "result.json").write_text(
                     json.dumps(inference_result.metadata, indent=2, default=str),
                     encoding="utf-8",

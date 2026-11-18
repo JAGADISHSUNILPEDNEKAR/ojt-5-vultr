@@ -1,7 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -228,11 +229,20 @@ class Settings(BaseSettings):
     dicom_skullstrip_device: str = "cpu"
     dicom_tool_threads: int = Field(default=4, ge=1, le=64)
     dicom_preprocess_timeout_s: int = Field(default=1800, ge=60, le=14400)
-    # There is deliberately no switch that hands a preprocessed study to the
-    # segmentation model: that handoff is not implemented in this build, and
-    # enabling inference on converted clinical studies is an owner decision
-    # (Item 20 Gate E is not met; §7.14 applies). See ED-7 in
-    # docs/dicom_item20_master_execution_log.md.
+    # Experimental handoff of a contract-passing clinical-dicom-v2 study to the
+    # existing segmentation model (ED-15, superseding ED-7 only while enabled).
+    # Off by default: with it off, every contract-passing study is refused with
+    # dicom_inference_handoff_not_enabled exactly as before. Turning it on is an
+    # owner decision (OD-1). The only mode is "research_demo": results carry a
+    # "Research demonstration — not clinically validated" label. External
+    # validation (Gate E) is not met and the QA bounds are PROPOSED (Gate F).
+    # Accepts ENABLE_DICOM_INFERENCE or DICOM_INFERENCE_ENABLED.
+    dicom_inference_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("ENABLE_DICOM_INFERENCE", "DICOM_INFERENCE_ENABLED",
+                                      "dicom_inference_enabled"),
+    )
+    dicom_inference_mode: Literal["research_demo"] = "research_demo"
 
     # ── Retention sweep (in-process; not a second inference worker) ─────────
     # Disabled until an operator sets BOTH the flag and a window. There is no

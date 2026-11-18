@@ -340,6 +340,16 @@ class CorrectionInfo(BaseModel):
     detail: str
 
 
+class ResearchDemoInfo(BaseModel):
+    """DICOM origin of a research-demonstration result (ED-15). Identifier-free."""
+
+    label: str
+    note: str
+    source: str = "dicom"
+    profile: str | None = None
+    display_space: str | None = None
+
+
 class ResultResponse(BaseModel):
     """Response for GET /api/v1/results/{result_id}."""
 
@@ -372,6 +382,9 @@ class ResultResponse(BaseModel):
     # model's own mask and measurements above are unchanged by it.
     correction: CorrectionInfo | None = None
     provenance: ProvenanceInfo | None = None
+    # Present only for a result produced from a DICOM study under the
+    # research-demonstration handoff (ED-15). Absent for every NIfTI result.
+    research_demo: ResearchDemoInfo | None = None
     created_at: datetime | None = None
 
 

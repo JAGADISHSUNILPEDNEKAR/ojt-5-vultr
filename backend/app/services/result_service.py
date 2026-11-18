@@ -500,6 +500,7 @@ class ResultService:
                 else None
             ),
             provenance=provenance,
+            research_demo=_research_demo_info(metadata_data.get("dicom")),
             created_at=result.created_at,
         )
 
@@ -667,3 +668,17 @@ class ResultService:
                 status_code=409,
             )
         return path
+
+
+def _research_demo_info(dicom: object):
+    """The ED-15 label for a DICOM-derived result; None for NIfTI or malformed metadata."""
+    from app.schemas.results import ResearchDemoInfo
+
+    if not isinstance(dicom, dict) or not isinstance(dicom.get("label"), str) or not dicom.get("label"):
+        return None
+    return ResearchDemoInfo(
+        label=dicom["label"],
+        note=str(dicom.get("note") or ""),
+        profile=dicom.get("profile") if isinstance(dicom.get("profile"), str) else None,
+        display_space=dicom.get("display_space") if isinstance(dicom.get("display_space"), str) else None,
+    )

@@ -398,6 +398,60 @@ class CaseService:
         )
         return case
 
+    def attach_prepared_volume(self, case_id: str, modality: str, source: Path) -> CaseRecord:
+        """Copy a server-produced model input into ``input/<modality>.nii.gz`` (DICOM handoff, ED-15).
+
+        Used only for volumes this server wrote itself (clinical-dicom-v2 model
+        inputs): there is no client file name and no upload stream. The volume is
+        inspected with the same validator as an uploaded NIfTI and recorded as a
+        normal case file, so ``complete_case`` and inference see exactly what a
+        NIfTI upload would give them. The case must be in an uploadable state.
+        """
+        modality = modality.lower()
+        if modality not in REQUIRED_MODALITIES:
+            raise AppError(ErrorCode.INVALID_MODALITY, f"Unknown modality '{modality}'.",
+                           status_code=400, case_id=case_id)
+        case = self.get_case(case_id)
+        if CaseStatus(case.status) not in _MUTABLE_STATUSES:
+            raise AppError(ErrorCode.CASE_NOT_MUTABLE,
+                           f"Case is {case.status} and cannot accept additional files.",
+                           status_code=400, case_id=case_id)
+        if any(existing.modality == modality for existing in case.files):
+            raise AppError(ErrorCode.DUPLICATE_MODALITY,
+                           f"Modality '{modality.upper()}' was already attached for this case.",
+                           status_code=400, case_id=case_id)
+        stored_name = f"{modality}.nii.gz"
+        destination = self.storage.destination_for(case_id, stored_name)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        partial = destination.with_name(stored_name + ".tmp")
+        partial.write_bytes(Path(source).read_bytes())
+        partial.replace(destination)
+        try:
+            info = inspect_nifti(destination, is_segmentation=False, case_id=case_id)
+        except AppError:
+            destination.unlink(missing_ok=True)
+            raise
+        size_bytes = destination.stat().st_size
+        record = CaseFileRecord(
+            case_id=case_id,
+            modality=modality,
+            stored_relpath=self.storage.relative_to_root(destination),
+            original_filename=stored_name,
+            size_bytes=size_bytes,
+            shape_json=json.dumps(list(info.shape)),
+            affine_json=json.dumps(info.affine),
+            spacing_json=json.dumps(list(info.spacing)),
+            warnings_json=json.dumps(info.warnings),
+            content_sha256=info.content_sha256,
+        )
+        self.session.add(record)
+        case.files.append(record)
+        case.status = CaseStatus.UPLOADING.value
+        case.total_bytes += size_bytes
+        self.session.flush()
+        self._write_metadata(case)
+        return case
+
     def complete_case(self, case_id: str) -> CaseRecord:
         case = self.get_case(case_id)
         if CaseStatus(case.status) not in {CaseStatus.CREATED, CaseStatus.UPLOADING}:

@@ -1,8 +1,11 @@
 """Persist DICOM studies and run preprocessing on the existing job queue.
 
 Source DICOM is stored only after ``ingest-dicom-v1`` rewrites it. The
-original bytes are hashed and dropped. Derived volumes are not written
-into ``input/``, and this module never marks a case READY.
+original bytes are hashed and dropped. By default derived volumes are not
+written into ``input/`` and this module never marks a case READY. Only the
+research-demonstration handoff (ED-15, ``DICOM_INFERENCE_ENABLED``) attaches a
+contract-passing study's verified model inputs and lets ``complete_case`` mark
+it READY.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.auth.roles import DICOM_PIPELINE_ACTOR
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.constants import CaseStatus, ErrorCode, JobType
 from app.core.errors import AppError
 from app.db.models import (
@@ -31,7 +34,12 @@ from app.db.models import (
 from app.dicom.contract import (
     CORRUPT_DICOM,
     DEID_PROFILE_ID,
+    DICOM_INFERENCE_HANDOFF_FAILED,
     DICOM_INFERENCE_HANDOFF_NOT_ENABLED,
+    DICOM_INFERENCE_UNAVAILABLE,
+    HANDOFF_MODE_RESEARCH_DEMO,
+    RESEARCH_DEMO_LABEL,
+    RESEARCH_DEMO_NOTE,
     DISPLAY_CALIBRATION_NOTE,
     PARTIAL_TRANSFER,
     PREPROCESSING_RESOURCE_FAILURE,
@@ -46,6 +54,7 @@ from app.dicom.deidentify import DeidentificationRefusal, deidentify_bytes
 from app.dicom.modality import ReaderOverride
 from app.dicom.objects import parse_dicom
 from app.dicom.pipeline import inference_eligible, preprocess
+from app.inference.base import inference_source_of, is_available, model_version_of
 from app.services.activity import ActivityService
 from app.services.case_service import CaseService
 from app.services.job_service import JobService
@@ -347,8 +356,14 @@ class DicomIngestService:
         return study
 
 
-def execute_dicom_job(session: Session, job_id: str, upload_root: Path) -> None:
-    """Run one DICOM_PREPROCESS job. Does not call the segmentation model."""
+def execute_dicom_job(session: Session, job_id: str, upload_root: Path, inference_service=None) -> None:
+    """Run one DICOM_PREPROCESS job. Never calls the segmentation model itself.
+
+    With the research-demonstration switch on (ED-15) a contract-passing study is
+    attached to its case as four NIfTI model inputs and one ordinary PREDICT job
+    is queued for the shared worker; ``inference_service`` is only read for its
+    availability, source and model version.
+    """
     job = session.get(JobRecord, job_id)
     if job is None or job.job_type != JobType.DICOM_PREPROCESS.value:
         return
@@ -410,18 +425,32 @@ def execute_dicom_job(session: Session, job_id: str, upload_root: Path) -> None:
     document["toolchain"] = toolchain_state
     contract_passed = inference_eligible(document)
     document["contract_passed"] = contract_passed
-    # This build never hands a converted study to the segmentation model (ED-7).
+    # By default a converted study never reaches the segmentation model (ED-7).
     # A study that met the contract is recorded as preprocessed and refused for
     # inference with its own reason; every other study keeps its pipeline reason.
+    # With the research-demonstration switch on (ED-15, OD-1) a contract-passing
+    # study is handed to the existing case and inference path below.
     document["inference_eligible"] = False
-    if contract_passed:
+    settings = get_settings()
+    handoff_on = bool(settings.dicom_inference_enabled) and settings.dicom_inference_mode == HANDOFF_MODE_RESEARCH_DEMO
+    if contract_passed and not handoff_on:
         document["reason_code"] = DICOM_INFERENCE_HANDOFF_NOT_ENABLED
         document["detail"] = (
             "The study was brought to the training input contract and its model inputs were recorded. "
             "Handing converted studies to segmentation is not enabled in this build; external validation "
             "is pending (Item 20)."
         )
+    elif contract_passed and (inference_service is None or not is_available(inference_service)):
+        document["status"] = "refused"
+        document["reason_code"] = DICOM_INFERENCE_UNAVAILABLE
+        document["detail"] = (
+            "The study met the input contract, but no segmentation backend is available on this server. "
+            "Inference was not started."
+        )
     _assert_input_unused(upload_root, job.case_id)
+    handoff = None
+    if contract_passed and handoff_on and document.get("reason_code") is None:
+        handoff = _hand_off(session, job, case, document, upload_root, inference_service)
     run = DicomPreprocessingRunRecord(
         run_id=str(uuid4()),
         study_row_id=study.study_row_id,
@@ -431,15 +460,30 @@ def execute_dicom_job(session: Session, job_id: str, upload_root: Path) -> None:
         profile=document.get("profile") or PROFILE_ID,
         profile_version=int(document.get("profile_version") or PROFILE_VERSION),
         status=document["status"],
-        inference_eligible=False,
+        inference_eligible=bool(handoff and handoff.get("ok")),
         provenance_json=json.dumps(document),
     )
     session.add(run)
     _apply_document(session, study, case, document)
+    predict_job_id = None
+    if handoff and handoff.get("ok"):
+        predict_job = JobService(session).create_job(
+            job.case_id,
+            JobType.PREDICT,
+            inference_source=inference_source_of(inference_service),
+            model_version=model_version_of(inference_service),
+            user_id=job.user_id,
+        )
+        attach_outbox(session, predict_job.job_id)
+        predict_job_id = predict_job.job_id
+        document["handoff"]["predict_job_id"] = predict_job_id
+        run.provenance_json = json.dumps(document)
     JobService(session).complete_job(job.job_id)
     action = (
         "dicom.preprocessing_awaiting_review"
         if document["status"] == "awaiting_review"
+        else "dicom.handed_off_for_research_demo_inference"
+        if predict_job_id
         else "dicom.preprocessing_contract_passed"
         if contract_passed
         else "dicom.preprocessing_refused"
@@ -482,6 +526,156 @@ def _configured_engine():
     return PreprocessingEngine(toolchain), {"configured": True, "verified": True, "problems": [],
                                             "device": toolchain.device, "threads": toolchain.threads,
                                             "timeout_s": toolchain.timeout_s}
+
+
+def _hand_off(session: Session, job: JobRecord, case: CaseRecord | None, document: dict,
+              upload_root: Path, inference_service) -> dict:
+    """Attach a contract-passing study's model inputs to its case (ED-15, research demo).
+
+    Fail-closed. Every recorded model input must lie inside this case's
+    ``dicom/preprocessed`` folder and still hash to the SHA-256 the pipeline
+    recorded, and to the contract-validation stage output. The four volumes
+    are then attached with the same NIfTI validator and spatial checks as an
+    upload (``CaseService.complete_case``). On any problem the attached files
+    are removed, the case is not READY, and the document is refused with
+    ``dicom_inference_handoff_failed``. Returns the handoff record stored on
+    the document; ``ok`` is True only when the case reached READY.
+    """
+    from app.dicom.contract import MODALITY_ORDER
+    from app.dicom.preprocess_engine import sha256_file
+
+    record = {
+        "ok": False,
+        "mode": HANDOFF_MODE_RESEARCH_DEMO,
+        "label": RESEARCH_DEMO_LABEL,
+        "note": RESEARCH_DEMO_NOTE,
+        "switch": "DICOM_INFERENCE_ENABLED",
+        "decision": "ED-15 (owner decision OD-1 required to enable)",
+        "channel_order": list(MODALITY_ORDER),
+        "inputs_sha256": {},
+        "inference_source": inference_source_of(inference_service),
+        "model_version": model_version_of(inference_service),
+        "display_space": "SRI24 model-input grid (240x240x155, 1 mm, LPS)",
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+        "predict_job_id": None,
+        "problems": [],
+    }
+    document["handoff"] = record
+    problems: list[str] = record["problems"]
+    paths = CaseStorage(upload_root).paths_for(job.case_id)
+    allowed_root = (paths.root / "dicom" / "preprocessed").resolve()
+    inputs = document.get("model_inputs") or {}
+    contract_stage = next((st for st in document.get("stages") or [] if st.get("name") == "contract_validation"), {})
+    contract_shas = list((contract_stage.get("provenance") or {}).get("outputs_sha256") or [])
+    if case is None:
+        problems.append("case_missing")
+    if set(inputs) != set(MODALITY_ORDER):
+        problems.append("model_inputs_incomplete")
+    sources: dict[str, Path] = {}
+    for index, slot in enumerate(MODALITY_ORDER):
+        entry = inputs.get(slot) or {}
+        try:
+            source = Path(str(entry.get("path") or "")).resolve()
+        except (OSError, RuntimeError):
+            problems.append(f"model_input_path_invalid:{slot}")
+            continue
+        if not entry.get("path") or not source.is_relative_to(allowed_root) or not source.is_file():
+            problems.append(f"model_input_missing_or_outside_case:{slot}")
+            continue
+        actual = sha256_file(source)
+        if actual != entry.get("sha256"):
+            problems.append(f"model_input_sha256_mismatch:{slot}")
+            continue
+        if len(contract_shas) != len(MODALITY_ORDER) or contract_shas[index] != actual:
+            problems.append(f"model_input_not_the_contract_output:{slot}")
+            continue
+        record["inputs_sha256"][slot] = actual
+        sources[slot] = source
+    if not problems:
+        cases = CaseService(session, get_settings(), owner_id=None)
+        try:
+            case.status = CaseStatus.UPLOADING.value
+            session.flush()
+            for slot in MODALITY_ORDER:
+                cases.attach_prepared_volume(job.case_id, slot, sources[slot])
+            ready = cases.complete_case(job.case_id)
+            if ready.status != CaseStatus.READY.value:
+                problems.append("case_not_ready_after_validation")
+        except AppError as exc:
+            problems.append(f"case_validation_failed:{exc.error}")
+    if problems:
+        _remove_attached_inputs(session, job.case_id, upload_root)
+        if case is not None:
+            case.status = CaseStatus.REFUSED.value
+        document["status"] = "refused"
+        document["reason_code"] = DICOM_INFERENCE_HANDOFF_FAILED
+        document["detail"] = (
+            "The study met the input contract, but its recorded model inputs could not be verified "
+            "and attached to the case. Inference was not started."
+        )
+        logger.warning("dicom_handoff_refused", extra={"case_id": job.case_id, "problems": problems})
+        return record
+    record["ok"] = True
+    document["inference_eligible"] = True
+    document["detail"] = (
+        "The study was brought to the training input contract and handed to the existing segmentation "
+        f"model as a {RESEARCH_DEMO_LABEL.lower()} run."
+    )
+    return record
+
+
+def _remove_attached_inputs(session: Session, case_id: str, upload_root: Path) -> None:
+    """Undo a partial handoff: drop attached files and their rows. Never touches dicom/."""
+    from app.db.models import CaseFileRecord
+
+    for row in session.query(CaseFileRecord).filter(CaseFileRecord.case_id == case_id).all():
+        session.delete(row)
+    input_dir = CaseStorage(upload_root).paths_for(case_id).input_dir
+    if input_dir.is_dir():
+        for path in list(input_dir.glob("*.nii.gz")) + list(input_dir.glob("*.tmp")):
+            path.unlink(missing_ok=True)
+    case = session.get(CaseRecord, case_id)
+    if case is not None:
+        case.total_bytes = 0
+        case.validation_json = None
+    session.flush()
+
+
+def dicom_result_provenance(session: Session, case_id: str) -> dict | None:
+    """What a segmentation result records about its DICOM origin (ED-15). None for NIfTI cases.
+
+    Identifier-free: the de-identified study row, the preprocessing run, profile,
+    the handed-off input checksums, the stage tools and versions, and the
+    research-demonstration label. No paths, UIDs or patient attributes.
+    """
+    study = session.query(DicomStudyRecord).filter(DicomStudyRecord.case_id == case_id).one_or_none()
+    if study is None:
+        return None
+    run = _latest_run(session, study.study_row_id)
+    if run is None:
+        return None
+    try:
+        document = json.loads(run.provenance_json)
+    except (TypeError, ValueError):
+        return None
+    handoff = document.get("handoff") or {}
+    return {
+        "label": handoff.get("label") or RESEARCH_DEMO_LABEL,
+        "note": handoff.get("note") or RESEARCH_DEMO_NOTE,
+        "study_row_id": study.study_row_id,
+        "preprocessing_run_id": run.run_id,
+        "profile": run.profile,
+        "profile_version": run.profile_version,
+        "deidentification_profile": DEID_PROFILE_ID,
+        "handoff_mode": handoff.get("mode"),
+        "channel_order": handoff.get("channel_order"),
+        "inputs_sha256": handoff.get("inputs_sha256"),
+        "display_space": handoff.get("display_space"),
+        "stages": [
+            {"name": st.get("name"), "status": st.get("status"), "software": st.get("software")}
+            for st in document.get("stages") or []
+        ],
+    }
 
 
 def case_blocks_inference(session: Session, case_id: str) -> bool:
@@ -620,7 +814,18 @@ def study_payload(session: Session, study: DicomStudyRecord) -> dict:
         retry = bool(document.get("retry_possible"))
         reason = document.get("reason_code")
         detail = document.get("detail")
-        eligible = False
+        # Reported eligible only when the stored run says so AND the stored
+        # provenance still passes the contract (the same check predict uses).
+        eligible = bool(latest.inference_eligible) and not case_blocks_inference(session, study.case_id)
+    handoff = (document or {}).get("handoff") if document is not None else None
+    prediction = None
+    if handoff and handoff.get("predict_job_id"):
+        predict_job = session.get(JobRecord, handoff["predict_job_id"])
+        prediction = {
+            "job_id": handoff["predict_job_id"],
+            "status": predict_job.status if predict_job is not None else None,
+            "error_code": predict_job.error_code if predict_job is not None else None,
+        }
     return {
         "study_row_id": study.study_row_id,
         "case_id": study.case_id,
@@ -640,6 +845,13 @@ def study_payload(session: Session, study: DicomStudyRecord) -> dict:
         "series": series,
         "similarity": similarity,
         "job_id": job.job_id if job is not None else None,
+        "handoff": (
+            {key: handoff.get(key) for key in ("ok", "mode", "label", "note", "channel_order", "inputs_sha256",
+                                               "inference_source", "model_version", "display_space",
+                                               "recorded_at", "problems")}
+            if handoff else None
+        ),
+        "prediction": prediction,
         "runs": [
             {
                 "run_id": run.run_id,
@@ -663,6 +875,16 @@ def _apply_document(session: Session, study: DicomStudyRecord, case: CaseRecord 
     if case is None:
         return
     status = document["status"]
+    if status == "preprocessed" and (document.get("handoff") or {}).get("ok") and not document.get("reason_code"):
+        # ED-15: _hand_off validated the attached inputs through complete_case.
+        if case.status != CaseStatus.READY.value:
+            case.status = CaseStatus.REFUSED.value
+            case.error_code = DICOM_INFERENCE_HANDOFF_FAILED
+            case.error_detail = "The handed-off case did not reach READY. Inference was not started."
+        else:
+            case.error_code = None
+            case.error_detail = None
+        return
     if status == "awaiting_review":
         case.status = CaseStatus.AWAITING_REVIEW.value
     elif status == "failed":

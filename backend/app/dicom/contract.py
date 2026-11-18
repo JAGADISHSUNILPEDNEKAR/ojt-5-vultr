@@ -79,6 +79,22 @@ RETRIEVAL_FAILED = "retrieval_failed"
 WORKER_INTERRUPTED = "worker_interrupted"
 # Item 20: the study met the preprocessing contract, but this build does not hand converted studies to inference.
 DICOM_INFERENCE_HANDOFF_NOT_ENABLED = "dicom_inference_handoff_not_enabled"
+# ED-15: the handoff is enabled but the recorded model inputs could not be verified,
+# attached or validated as a case. Nothing reached the model.
+DICOM_INFERENCE_HANDOFF_FAILED = "dicom_inference_handoff_failed"
+# ED-15: the handoff is enabled but no inference backend is available in this process.
+DICOM_INFERENCE_UNAVAILABLE = "dicom_inference_unavailable"
+
+# ED-15: the only handoff mode, and the label every handed-off result carries.
+HANDOFF_MODE_RESEARCH_DEMO = "research_demo"
+RESEARCH_DEMO_LABEL = "Research Demonstration \u2014 Not Clinically Validated"
+RESEARCH_DEMO_NOTE = (
+    "This segmentation was produced from a DICOM study converted by clinical-dicom-v2 "
+    "(SRI24 registration, HD-BET skull stripping) under the experimental research-demonstration "
+    "switch. The registration and brain-mask acceptance bounds are proposed, not approved; "
+    "accuracy on converted studies has not been externally validated (Item 20 Gate E); "
+    "the overlay is shown on the SRI24 model-input grid, not on the original scanner grid."
+)
 
 REFUSAL_CODES: frozenset[str] = frozenset(
     {
@@ -113,6 +129,8 @@ REFUSAL_CODES: frozenset[str] = frozenset(
         RETRIEVAL_FAILED,
         WORKER_INTERRUPTED,
         DICOM_INFERENCE_HANDOFF_NOT_ENABLED,
+        DICOM_INFERENCE_HANDOFF_FAILED,
+        DICOM_INFERENCE_UNAVAILABLE,
     }
 )
 
