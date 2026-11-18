@@ -23,7 +23,8 @@ LOCKED = [f"BraTS2021_{i:05d}" for i in range(90001, 90006)]
 TRAIN = [f"BraTS2021_{i:05d}" for i in range(90101, 90104)]
 READS_CASE_DATA = re.compile(r"\bnib\.load\(|\bnibabel\.load\(|\.get_fdata\(|\.dataobj\b|\bsitk\.ReadImage\(")
 # Readers allowed without their own guard call, each with the reason it is safe.
-LIBRARY_ONLY = {"notebook_reference.py": "library with no entry point; its one caller, notebook_parity_check.py, guards real cases"}
+LIBRARY_ONLY = {"notebook_reference.py": "library with no entry point; its one caller, notebook_parity_check.py, guards real cases",
+                "validate_preprocessing_template.py": "reads only the SRI24 templates (non-patient) and its own synthetic subjects; no case data (Item 20)"}
 
 
 @pytest.fixture
@@ -127,3 +128,10 @@ def test_scripts_refuse_when_no_locked_list_is_configured(no_image_reads, monkey
     monkeypatch.setattr(sys, "argv", ["build_input_domain_reference.py", "--studies", str(tmp_path / "studies")])
     with pytest.raises(SystemExit, match="locked list unavailable"):
         module.main()
+
+
+def test_template_validation_script_reads_no_case_data_source():
+    """The Item 20 template validator may skip the guard only because it never touches case data."""
+    text = (SCRIPTS / "validate_preprocessing_template.py").read_text()
+    for forbidden in ("BraTS2021_", "PAPER_RESULTS_ROOT", "case_lists", "glob(\"BraTS", "--studies", "--case-dir", "/input/"):
+        assert forbidden not in text, forbidden
