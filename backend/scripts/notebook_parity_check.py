@@ -199,6 +199,15 @@ def main() -> int:
         tmp_path = Path(tmp)
 
         if args.case_dir is not None:
+            # Item 20G (F-2): this path runs the segmentation model on a real case,
+            # which is a prediction. The case must pass the locked-hold-out guard
+            # first; a directory name that is not a BraTS 2021 ID is refused
+            # (no crosswalk is accepted here). Synthetic mode is unaffected.
+            from _case_access import guard_cases
+
+            guard_cases([args.case_dir.expanduser().resolve().name],
+                        purpose="notebook-vs-production parity check on a real case (runs the model)",
+                        script="notebook_parity_check")
             modality_paths = resolve_case(args.case_dir)
             case_label = f"real case at {args.case_dir}"
             synthetic_case = False

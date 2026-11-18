@@ -31,6 +31,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.validation.input_domain import DOMAIN_MODALITIES, modality_features  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _case_access import guard_cases  # noqa: E402
+
 # BraTS-SSA follows the 2023 naming convention; map it onto this project's slots.
 SSA_SUFFIX = {"t1": "t1n", "t1ce": "t1c", "t2": "t2w", "flair": "t2f"}
 
@@ -98,7 +101,14 @@ def main() -> int:
     args = parser.parse_args()
     root = args.studies.expanduser()
 
-    reference = {name: measure(paths) for name, paths in brats2021_studies(root)}
+    # Item 20G (F-2): every BraTS 2021 case passes the locked-hold-out guard
+    # before any image is read. BraTS-SSA files are not BraTS 2021 cases and
+    # cannot be mapped to the hold-out; see docs/dicom_item20g_engineering_audit.md.
+    brats = list(brats2021_studies(root))
+    if brats:
+        guard_cases([name for name, _paths in brats], purpose="input-similarity reference statistics "
+                    "(data inspection only; no prediction)", script="build_input_domain_reference")
+    reference = {name: measure(paths) for name, paths in brats}
     comparison = {name: measure(paths) for name, paths in brats_ssa_studies(root)}
 
     if len(reference) < 3:

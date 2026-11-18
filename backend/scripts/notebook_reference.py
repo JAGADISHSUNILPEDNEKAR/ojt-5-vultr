@@ -30,6 +30,12 @@ Deliberate, minimal adaptations (each one is mechanical, none change a value):
     implementation does squeeze; parity fixtures are 3D so the two agree.
 
 DO NOT import this from application code.
+
+Access boundary (Item 20G, F-2): this is a library with no entry point. It reads
+only the paths it is handed. Its one caller, `notebook_parity_check.py`, passes
+any real case through the locked-hold-out guard (`_case_access.guard_cases`)
+before calling it. Calling it directly on real data bypasses that guard and is
+not an authorised training or evaluation path.
 """
 
 from __future__ import annotations

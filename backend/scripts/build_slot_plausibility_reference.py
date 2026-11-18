@@ -40,6 +40,9 @@ from app.validation.input_domain import (  # noqa: E402
     slot_relation_margins,
 )
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _case_access import guard_cases  # noqa: E402
+
 # BraTS 2023+ naming, mapped onto this project's slots.
 FLAT_SUFFIX = {"t1": "t1n", "t1ce": "t1c", "t2": "t2w", "flair": "t2f"}
 
@@ -91,7 +94,15 @@ def main() -> int:
     permutation_rows = 0
     permutations_caught = 0
 
-    for name, domain, paths in studies(root):
+    entries = list(studies(root))
+    # Item 20G (F-2): BraTS 2021 cases pass the locked-hold-out guard before any
+    # image is read. BraTS-SSA / BraTS-GLI flat files are not BraTS 2021 cases;
+    # see docs/dicom_item20g_engineering_audit.md.
+    brats2021 = [name for name, domain, _paths in entries if domain == "BraTS 2021"]
+    if brats2021:
+        guard_cases(brats2021, purpose="slot-plausibility behaviour reference (data inspection only; no prediction)",
+                    script="build_slot_plausibility_reference")
+    for name, domain, paths in entries:
         volumes = load(paths)
         truth = slot_relation_margins(volumes)
         if truth is None:
