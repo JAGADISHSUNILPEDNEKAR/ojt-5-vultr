@@ -215,6 +215,25 @@ class Settings(BaseSettings):
     dicomweb_bearer_token: SecretStr | None = None
     dicomweb_timeout_seconds: float = Field(default=30.0, ge=1.0, le=120.0)
 
+    # ── DICOM clinical preprocessing toolchain (Item 20, clinical-dicom-v2) ──
+    # Unset means the toolchain is not configured: every DICOM study keeps the
+    # clinical-dicom-v1 behaviour and is refused at the SRI24 / skull-strip
+    # gates. When all four paths are set, each pin is verified at job time
+    # (app.dicom.preprocess_engine); any mismatch also falls back to v1.
+    # The atlas (CC BY-SA 3.0) and HD-BET weights (CC BY 4.0) are not shipped.
+    dicom_registration_python: str | None = None
+    dicom_skullstrip_python: str | None = None
+    dicom_sri24_atlas_path: str | None = None
+    dicom_hdbet_params_dir: str | None = None
+    dicom_skullstrip_device: str = "cpu"
+    dicom_tool_threads: int = Field(default=4, ge=1, le=64)
+    dicom_preprocess_timeout_s: int = Field(default=1800, ge=60, le=14400)
+    # There is deliberately no switch that hands a preprocessed study to the
+    # segmentation model: that handoff is not implemented in this build, and
+    # enabling inference on converted clinical studies is an owner decision
+    # (Item 20 Gate E is not met; §7.14 applies). See ED-7 in
+    # docs/dicom_item20_master_execution_log.md.
+
     # ── Retention sweep (in-process; not a second inference worker) ─────────
     # Disabled until an operator sets BOTH the flag and a window. There is no
     # default duration: this repository does not define an approved retention
