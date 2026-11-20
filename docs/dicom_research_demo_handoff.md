@@ -77,6 +77,40 @@ The frontend was checked in a browser against that run:
 
 The run report and screenshots are kept outside the repository, in `~/ojt5_dicom_demo/`.
 
+## Real public DICOM cases (2026-11-20)
+
+Three UPENN-GBM studies were taken from TCIA (CC BY 4.0, DOI 10.7937/TCIA.709X-DN49). Each passed
+three checks: it maps through the TCIA crosswalk to exactly one BraTS 2021 ID, it is in the
+checkpoint's legacy validation split (never trained on, but used for model selection), and the access
+guard found it disjoint from the locked hold-out. Case identifiers are kept outside the repository.
+
+**Compatibility fix.** TCIA ships each "Processed_CaPTk" series as its own study with its own Frame
+of Reference. The copies were regrouped so that one Study UID and one Frame of Reference UID cover a
+case. Pixels and geometry are unchanged, and v2 registers every series to the T1ce itself.
+
+| | Case 1 | Case 2 | Case 3 |
+|---|---|---|---|
+| Series | T1 MPRAGE, T1 post, T2 SPACE (sagittal), FLAIR (3 mm) | same | same |
+| Modality step | FLAIR carries a contrast-agent tag → reader confirms | same | same |
+| T1ce→atlas NMI | 1.087 | 1.101 | 1.107 |
+| Result at the 1.20 floor | refused | refused | refused |
+| Result with override 1.08 (ED-16) | segmented | segmented | refused at skull strip: mask reaches the bottom of the SRI24 grid (brainstem) |
+| Upload → result | 293 s | 173 s | — |
+| Model output (cm³) | WT 40.1 (NCR 3.1, ED 30.9, ET 6.1) | WT 28.9 (NCR 0.5, ED 22.9, ET 5.6) | — |
+| BraTS-preprocessed reference, legacy val Dice WT/TC/ET | 0.91 / 0.93 / 0.89 | 0.73 / 0.89 / 0.87 | 0.91 / 0.93 / 0.72 |
+
+Visual checks of each case's checkerboards and overlays show:
+- Registrations were correct despite the NMI refusal.
+- Skull-strip masks were correct.
+- Segmentations sit on the rim-enhancing lesion (ET and NCR) and on the FLAIR hyperintensity (ED).
+
+The reference Dice is the model's score on BraTS's own preprocessing of the same subject. It is not a
+score of the DICOM-path output: no ground truth was compared.
+
+A bug was found by these runs and fixed. `case_blocks_inference` compared attempt numbers across
+jobs. The confirmation job restarts at attempt 0, so every reader-confirmed study's PREDICT job failed
+with `INVALID_CASE_STATE`. A regression test now covers this.
+
 ## Running the demonstration locally
 
 1. Toolchain: the `~/ojt5_item20b` venvs, the pinned atlas, and `~/hd-bet_params/release_2.0.0`. These
@@ -85,8 +119,12 @@ The run report and screenshots are kept outside the repository, in `~/ojt5_dicom
    `ENABLE_DICOM_INFERENCE=true DICOM_REGISTRATION_PYTHON=… DICOM_SKULLSTRIP_PYTHON=… DICOM_SRI24_ATLAS_PATH=…
    DICOM_HDBET_PARAMS_DIR=… DICOM_SKULLSTRIP_DEVICE=mps FRONTEND_ORIGIN=http://localhost:5173
    ../.venv/bin/uvicorn app.main:app --port 8000`
+   For the real UPENN-GBM cases also set `DICOM_QA_NMI_T1CE_MIN=1.08` (ED-16; operator override,
+   not approved).
 3. Frontend: `cd frontend && npx vite --port 5173`. Sign in, open **DICOM**, choose the `.zip`, then
-   **Upload study**.
+   **Upload study**. For the UPENN-GBM cases the study stops at "Waiting for modality assignment".
+   Assign `t1 axial` → t1, `t1 axial stealth-post` → t1ce, `T2 SAG SPACE` → t2 and
+   `t2_Flair_axial` → flair, then click **Record assignment**.
 4. Wait about 10 minutes for preprocessing, then about 2–3 minutes for segmentation. The page polls on its own. Then click
    **Open segmentation result** → **viewer** → **Open 3D viewer**.
 5. Run one heavy job at a time on an 8 GB machine.
@@ -103,6 +141,28 @@ A workable path is a GPU Space, or a separate preprocessing worker. That needs t
 (about 3 GB with CPU torch), the pinned atlas and weights with licence notices, and a
 `JOB_TIMEOUT_SECONDS` sized from a measured CPU run.
 
+**CPU measurement (2026-11-20, real case 1, 2 threads):**
+- Ingest, de-identification and scan-type detection: seconds. SRI24 registration of all four series: about 40 s.
+- **HD-BET on CPU was killed twice before finishing its first of 12 sliding-window patches.** Peak memory footprint was 24.3 GB the first time and 23.6 GB with oneDNN disabled; resident memory was 5.5 GB and 4.9 GB on an 8 GB machine.
+- A free CPU Space (16 GB) is therefore not expected to run skull stripping.
+- A crashed runner used to hang the job until the tool timeout, because an orphaned nnU-Net worker held the output pipe. Runners now write to files, lead their own process group, and the group is killed on exit or timeout (`backend/tests/test_dicom_tool_runner_orphans.py`).
+- Viable hosts: a GPU Space (HD-BET is built for CUDA), or the local Mac (MPS), where real cases take 3–5 minutes.
+
+**Deploying to the Hugging Face Space (prepared 2026-11-20, not deployed by this session):**
+1. The root `Dockerfile` now builds two tool venvs (`/opt/dicom-reg`, `/opt/dicom-ss`).
+   `docker/fetch_dicom_assets.py` downloads the atlas (CaPTk GitHub) and the HD-BET weights (Zenodo
+   record 14445620) and verifies every SHA-256 pin. A mismatch fails the build. The fetch was tested
+   locally: 129 MB, 145 s. Both venvs resolve for Linux x86_64 / Python 3.12.
+2. The image sets only the tool paths, `DICOM_SKULLSTRIP_DEVICE=cpu` and `DICOM_TOOL_THREADS=2`. The
+   switches are Space variables (Settings → Variables): `ENABLE_DICOM_INFERENCE=true`, plus
+   `DICOM_QA_NMI_T1CE_MIN=1.08` for the real UPENN-GBM cases. Deleting the variables rolls back
+   without a rebuild.
+3. Expected on the free CPU tier: ingest, registration (about 40 s) and then skull stripping, which is
+   refused with `skull_stripping_failure` or `preprocessing_resource_failure` when HD-BET runs out of
+   memory. On GPU hardware, build with `--build-arg HDBET_TORCH_INDEX=https://download.pytorch.org/whl/cu121`
+   and set `DICOM_SKULLSTRIP_DEVICE=cuda`.
+4. The image grows by roughly 2–3 GB (a second torch plus nnU-Net) and the build takes a few minutes longer.
+
 Rollback: unset the switch. Studies then refuse as before, and existing results keep their `research_demo` label.
 
 ## Known gaps
@@ -111,4 +171,4 @@ Rollback: unset the switch. Studies then refuse as before, and existing results 
 - The viewer case card reads "No ingest profile recorded" for a handed-off case. DICOM de-identification
   is recorded on the study, not the NIfTI ingest profile.
 - `GET /dicom/profile` still reports `clinical-dicom-v1` even when v2 is configured.
-- No real-patient DICOM case has been run. That needs a data-use decision first.
+- Real cases need the ED-16 override. The NMI floor and the mask-edge check are uncalibrated on real scans (OD-2/OD-3).
