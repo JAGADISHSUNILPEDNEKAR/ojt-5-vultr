@@ -106,6 +106,8 @@ class Toolchain:
     threads: int = 4
     device: str = "cpu"
     timeout_s: int = 1800
+    # ED-16: operator override of QA_BOUNDS["nmi_t1ce_vs_atlas_min"]; None keeps the proposed default.
+    nmi_t1ce_min_override: float | None = None
 
     @classmethod
     def from_settings(cls, settings) -> "Toolchain | None":
@@ -125,7 +127,14 @@ class Toolchain:
             threads=int(getattr(settings, "dicom_tool_threads", 4) or 4),
             device=str(getattr(settings, "dicom_skullstrip_device", "cpu") or "cpu"),
             timeout_s=int(getattr(settings, "dicom_preprocess_timeout_s", 1800) or 1800),
+            nmi_t1ce_min_override=getattr(settings, "dicom_qa_nmi_t1ce_min", None),
         )
+
+    def nmi_t1ce_floor(self) -> float:
+        """The T1ce-to-atlas NMI floor in force: the operator override (ED-16) or the proposed default."""
+        override = self.nmi_t1ce_min_override
+        return float(override) if isinstance(override, (int, float)) and not isinstance(override, bool) \
+            else QA_BOUNDS["nmi_t1ce_vs_atlas_min"]
 
     def problems(self) -> list[str]:
         """Why this toolchain cannot be used. Empty means every pin verified."""
@@ -139,8 +148,8 @@ class Toolchain:
             path = self.hdbet_params / rel
             if not path.is_file() or sha256_file(path) != expected:
                 out.append(f"HD-BET parameter file {rel} is missing or differs from its pin")
-        if self.device not in {"cpu", "mps"}:
-            out.append("the skull-strip device must be 'cpu' or 'mps'")
+        if self.device not in {"cpu", "mps", "cuda"}:
+            out.append("the skull-strip device must be 'cpu', 'mps' or 'cuda'")
         if self.threads < 1 or self.timeout_s < 60:
             out.append("threads must be >= 1 and the timeout >= 60 s")
         return out
@@ -158,19 +167,35 @@ def _run(python: Path, script: Path, request: dict, timeout_s: int, threads: int
         "PYTHONDONTWRITEBYTECODE": "1",
         "nnUNet_compile": "F",
     }
-    try:
-        proc = subprocess.run(
-            [str(python), "-I", str(script)],
-            input=json.dumps(request),
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            env=env,
-        )
-    except subprocess.TimeoutExpired:
-        return Outcome(False, PREPROCESSING_TIMEOUT, f"{script.name} exceeded {timeout_s} s and was stopped")
-    except OSError as exc:
-        return Outcome(False, failure_code, f"{script.name} could not be started: {type(exc).__name__}")
+    # Output goes to files, not pipes, and the runner leads its own process group.
+    # A crashed runner can leave worker processes (nnU-Net spawns some) that inherit
+    # a pipe and keep it open forever, so waiting on pipes hung the job until its
+    # timeout (found on CPU HD-BET, 2026-11-20). Waiting on the runner itself and
+    # then killing its whole group returns as soon as the runner is gone.
+    import tempfile
+
+    with tempfile.TemporaryFile("w+") as stdin, tempfile.TemporaryFile("w+") as out, \
+            tempfile.TemporaryFile("w+") as err:
+        stdin.write(json.dumps(request))
+        stdin.flush()
+        stdin.seek(0)
+        try:
+            child = subprocess.Popen([str(python), "-I", str(script)], stdin=stdin, stdout=out, stderr=err,
+                                     env=env, text=True, start_new_session=True)
+        except OSError as exc:
+            return Outcome(False, failure_code, f"{script.name} could not be started: {type(exc).__name__}")
+        timed_out = False
+        try:
+            child.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+        finally:
+            _kill_group(child.pid)
+            child.wait()
+        if timed_out:
+            return Outcome(False, PREPROCESSING_TIMEOUT, f"{script.name} exceeded {timeout_s} s and was stopped")
+        out.seek(0)
+        proc = subprocess.CompletedProcess(child.args, child.returncode, out.read(), "")
     if proc.returncode < 0:
         sig = -proc.returncode
         code = PREPROCESSING_RESOURCE_FAILURE if sig == signal.SIGKILL else failure_code
@@ -189,6 +214,14 @@ def _run(python: Path, script: Path, request: dict, timeout_s: int, threads: int
         logger.warning("dicom_tool_failed", extra={"script": script.name, "error": error[:500]})
         return Outcome(False, failure_code, f"{script.name} failed ({error.split(':', 1)[0][:60]})")
     return Outcome(True, result=payload)
+
+
+def _kill_group(pgid: int) -> None:
+    """SIGKILL every process left in a runner's process group; a missing group is fine."""
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def _orthonormal(matrix: np.ndarray, tolerance: float) -> bool:
@@ -259,7 +292,10 @@ class PreprocessingEngine:
         metrics = result.get("metrics") or {}
         nmi = metrics.get("nmi_t1ce_vs_atlas")
         checks["nmi_t1ce_vs_atlas"] = nmi
-        if not isinstance(nmi, (int, float)) or not np.isfinite(nmi) or nmi < QA_BOUNDS["nmi_t1ce_vs_atlas_min"]:
+        floor = self.toolchain.nmi_t1ce_floor() if hasattr(self.toolchain, "nmi_t1ce_floor") \
+            else QA_BOUNDS["nmi_t1ce_vs_atlas_min"]
+        checks["nmi_t1ce_vs_atlas_floor"] = floor
+        if not isinstance(nmi, (int, float)) or not np.isfinite(nmi) or nmi < floor:
             return Outcome(False, REGISTRATION_QUALITY_FAILURE,
                            "T1ce-to-atlas similarity after registration is below the proposed safety bound", result, checks)
         for m in ("t1", "t2", "flair"):

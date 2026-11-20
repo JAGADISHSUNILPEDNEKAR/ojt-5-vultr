@@ -243,6 +243,11 @@ class Settings(BaseSettings):
                                       "dicom_inference_enabled"),
     )
     dicom_inference_mode: Literal["research_demo"] = "research_demo"
+    # Operator override of the PROPOSED T1ce-to-atlas NMI floor (QA_BOUNDS, 1.20; ED-16). Unset keeps
+    # 1.20. Real scans score ~1.09-1.11 when correctly registered (UPENN-GBM, 2026-11-20) while a
+    # 180-degree template misregistration scored 1.073, so a lowered floor is NOT a validated gate:
+    # every case run under it needs a visual registration check. Recorded on each study and result.
+    dicom_qa_nmi_t1ce_min: float | None = Field(default=None, ge=1.05, le=2.0)
 
     # ── Retention sweep (in-process; not a second inference worker) ─────────
     # Disabled until an operator sets BOTH the flag and a window. There is no

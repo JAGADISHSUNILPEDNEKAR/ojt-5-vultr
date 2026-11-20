@@ -16,7 +16,7 @@ exact index permutation (20C-2).
 Request keys: ``image`` (atlas-space T1ce NIfTI), ``params_dir`` (HD-BET
 release folder holding ``plans.json``, ``dataset.json``,
 ``dataset_fingerprint.json`` and ``fold_all/checkpoint_final.pth``),
-``out_mask`` (path), ``work_dir`` (path), ``device`` ("cpu" or "mps").
+``out_mask`` (path), ``work_dir`` (path), ``device`` ("cpu", "mps" or "cuda").
 """
 
 from __future__ import annotations

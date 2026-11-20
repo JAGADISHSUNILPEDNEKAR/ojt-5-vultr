@@ -560,6 +560,15 @@ def _hand_off(session: Session, job: JobRecord, case: CaseRecord | None, documen
         "predict_job_id": None,
         "problems": [],
     }
+    reg_stage = next((st for st in document.get("stages") or [] if st.get("name") == "sri24_registration"), {})
+    qa_override = (reg_stage.get("parameters") or {}).get("qa_override")
+    if qa_override:
+        record["qa_override"] = qa_override
+        record["note"] = (
+            f"{RESEARCH_DEMO_NOTE} Registration QA was run under an operator override: T1ce-to-atlas NMI floor "
+            f"{qa_override['nmi_t1ce_vs_atlas_min']} instead of the proposed {qa_override['default']} (not approved; "
+            "the registration must be checked visually)."
+        )
     document["handoff"] = record
     problems: list[str] = record["problems"]
     paths = CaseStorage(upload_root).paths_for(job.case_id)
@@ -671,6 +680,7 @@ def dicom_result_provenance(session: Session, case_id: str) -> dict | None:
         "channel_order": handoff.get("channel_order"),
         "inputs_sha256": handoff.get("inputs_sha256"),
         "display_space": handoff.get("display_space"),
+        "qa_override": handoff.get("qa_override"),
         "stages": [
             {"name": st.get("name"), "status": st.get("status"), "software": st.get("software")}
             for st in document.get("stages") or []
@@ -681,9 +691,11 @@ def dicom_result_provenance(session: Session, case_id: str) -> dict | None:
 def case_blocks_inference(session: Session, case_id: str) -> bool:
     """A DICOM study is blocked unless its latest run is inference-eligible.
 
-    Only the most recent attempt counts: an earlier eligible run never outlives
-    a later failure, and two runs sharing the latest attempt number are
-    contradictory, so the study stays blocked. The stored flag is not trusted on
+    Only the most recent attempt of the most recent preprocessing job counts:
+    an earlier eligible run never outlives a later failure, and two runs
+    sharing the latest attempt number of that job are contradictory, so the
+    study stays blocked. (Attempt numbers restart at 0 for the new job a reader
+    confirmation queues; comparing them across jobs blocked every reviewed study.) The stored flag is not trusted on
     its own: the run's stored provenance must also pass the contract
     (``app.dicom.eligibility``, Item 20G). NIfTI cases have no DICOM row and are
     unchanged.
@@ -702,6 +714,19 @@ def case_blocks_inference(session: Session, case_id: str) -> bool:
     )
     if not runs:
         return True
+    # Attempt numbers count per job: a reader confirmation queues a new job whose
+    # first run is attempt 0 again. Take the most recent job, then its latest attempt.
+    # The job is the one that wrote the most recent run; two jobs tied on that
+    # timestamp are contradictory. Runs without a job id form one group.
+    stamped = [run for run in runs if run.created_at is not None]
+    if len(stamped) != len(runs):
+        return True
+    newest_at = max(run.created_at for run in runs)
+    newest_jobs = {run.job_id for run in runs if run.created_at == newest_at}
+    if len(newest_jobs) != 1:
+        return True
+    newest_job = next(iter(newest_jobs))
+    runs = [run for run in runs if run.job_id == newest_job]
     latest_attempt = max(int(run.attempt or 0) for run in runs)
     latest = [run for run in runs if int(run.attempt or 0) == latest_attempt]
     if len(latest) != 1:
@@ -848,7 +873,7 @@ def study_payload(session: Session, study: DicomStudyRecord) -> dict:
         "handoff": (
             {key: handoff.get(key) for key in ("ok", "mode", "label", "note", "channel_order", "inputs_sha256",
                                                "inference_source", "model_version", "display_space",
-                                               "recorded_at", "problems")}
+                                               "recorded_at", "problems", "qa_override")}
             if handoff else None
         ),
         "prediction": prediction,

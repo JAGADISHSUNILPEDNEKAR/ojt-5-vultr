@@ -929,6 +929,7 @@ def _registered_path(*, stages, finish, selected, instances, series_views, assig
         "qa_bounds": {k: QA_BOUNDS[k] for k in ("rotation_orthonormality_tolerance", "nmi_t1ce_vs_atlas_min",
                                                  "nmi_modality_vs_t1ce_min")},
         "qa_bounds_status": "PROPOSED engineering safety defaults, not approved validation criteria",
+        **_qa_override(engine),
         "qa": registered.checks,
     }
     if not registered.ok:
@@ -1041,3 +1042,19 @@ def _registered_path(*, stages, finish, selected, instances, series_views, assig
     document["model_inputs"] = {slot: {"path": str(model_paths[slot]), "sha256": sha256_file(model_paths[slot])}
                                 for slot in MODALITY_ORDER}
     return document
+
+
+def _qa_override(engine) -> dict:
+    """ED-16: the operator's T1ce-to-atlas NMI floor override, recorded only when one is in force."""
+    from app.dicom.preprocess_engine import QA_BOUNDS
+
+    toolchain = getattr(engine, "toolchain", None)
+    override = getattr(toolchain, "nmi_t1ce_min_override", None)
+    if not isinstance(override, (int, float)) or isinstance(override, bool):
+        return {}
+    return {"qa_override": {
+        "nmi_t1ce_vs_atlas_min": float(override),
+        "default": QA_BOUNDS["nmi_t1ce_vs_atlas_min"],
+        "setting": "DICOM_QA_NMI_T1CE_MIN",
+        "status": "operator override, not approved; registration must be checked visually (ED-16)",
+    }}

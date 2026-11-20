@@ -183,3 +183,54 @@ def test_unavailable_backend_refuses_without_handoff(client: TestClient, monkeyp
     assert body["status"] == "refused" and body["error_code"] == "dicom_inference_unavailable"
     assert body["prediction"] is None
     assert list((_case_root(body["case_id"]) / "input").glob("*.nii*")) == []
+
+
+def test_reader_confirmed_study_is_handed_off_and_segmented(client: TestClient, monkeypatch, tmp_path, handoff_on):
+    """Regression (2026-11-20, real UPENN-GBM runs): the confirmation job restarts at attempt 0, and
+    case_blocks_inference compared attempts across jobs, so every reviewed study's PREDICT failed."""
+    from pydicom import dcmread
+    from pydicom.filebase import DicomBytesIO
+
+    from tests.dicom_factory import series_bytes
+
+    _use_fake(monkeypatch, tmp_path)
+    files = four_modality_study()
+    first = dcmread(DicomBytesIO(files[0][1]))
+    extra = series_bytes(study_uid=str(first.StudyInstanceUID), frame_uid=str(first.FrameOfReferenceUID),
+                         description="SAG T1", echo_time=11, repetition_time=480, fill=15)
+    waiting = _upload(client, files + [(f"t1b-{i}.dcm", blob) for i, blob in enumerate(extra)])
+    assert waiting["status"] == "awaiting_review"
+    uid = {row["series_description"]: row["series_instance_uid"] for row in waiting["series"]}
+    confirmed = client.post(
+        f"/api/v1/dicom/studies/{waiting['study_row_id']}/modality-confirmation",
+        json={"assignments": [{"series_instance_uid": uid["AX T1"], "modality": "t1"},
+                              {"series_instance_uid": uid["AX T1 GAD"], "modality": "t1ce"},
+                              {"series_instance_uid": uid["AX T2"], "modality": "t2"},
+                              {"series_instance_uid": uid["AX FLAIR"], "modality": "flair"}]},
+    )
+    assert confirmed.status_code == 202, confirmed.text
+    wait_for_job(client, confirmed.json()["job_id"])
+    body = client.get(f"/api/v1/dicom/studies/{waiting['study_row_id']}").json()
+    assert [r["attempt"] for r in body["runs"]] == [0, 0]          # the case that used to block
+    assert body["status"] == "preprocessed" and body["inference_eligible"] is True
+    job = wait_for_job(client, body["prediction"]["job_id"])
+    assert job["status"] == "COMPLETED", job
+
+
+def test_two_runs_in_the_latest_job_still_block(client: TestClient, monkeypatch, tmp_path, handoff_on):
+    """The contradiction guard is kept within one job."""
+    from app.dicom.service import case_blocks_inference
+
+    _use_fake(monkeypatch, tmp_path)
+    body = _upload(client, four_modality_study())
+    wait_for_job(client, body["prediction"]["job_id"])
+    with SessionLocal() as session:
+        run = (session.query(DicomPreprocessingRunRecord)
+               .filter(DicomPreprocessingRunRecord.case_id == body["case_id"]).one())
+        assert case_blocks_inference(session, body["case_id"]) is False
+        session.add(DicomPreprocessingRunRecord(
+            run_id="dup-run", study_row_id=run.study_row_id, case_id=run.case_id, job_id=run.job_id,
+            attempt=run.attempt, profile=run.profile, profile_version=run.profile_version,
+            status=run.status, inference_eligible=True, provenance_json=run.provenance_json))
+        session.commit()
+        assert case_blocks_inference(session, body["case_id"]) is True
