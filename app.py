@@ -99,6 +99,22 @@ os.environ.setdefault("UPLOAD_DIR", "/tmp/data/uploads")
 os.environ.setdefault("RESULTS_DIR", "/tmp/data/results")
 os.environ.setdefault("TEMP_DIR", "/tmp/data/tmp")
 os.environ.setdefault("DATABASE_URL", "sqlite:////tmp/data/app.db")
+
+# DICOM clinical-dicom-v2 toolchain (ED-15/16). A Gradio Space never builds the
+# Dockerfile, so the tools are installed here in the background; until they
+# verify, DICOM studies stay on clinical-dicom-v1. Must run before the backend
+# reads its settings. DICOM_TOOLCHAIN_SETUP=off skips it.
+try:
+    import importlib.util as _ilu
+
+    _spec = _ilu.spec_from_file_location(
+        "space_dicom_toolchain", Path(__file__).resolve().parent / "docker" / "space_dicom_toolchain.py"
+    )
+    _toolchain = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_toolchain)
+    _toolchain.start(os.environ)
+except Exception as err:
+    print(f"DICOM toolchain setup not started: {err}", flush=True)
 # Compatibility shim for huggingface_hub >= 0.25/1.0 where HfFolder was removed
 try:
     import huggingface_hub
