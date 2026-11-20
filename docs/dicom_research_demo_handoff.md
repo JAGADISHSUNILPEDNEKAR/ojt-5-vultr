@@ -129,7 +129,7 @@ with `INVALID_CASE_STATE`. A regression test now covers this.
    **Open segmentation result** → **viewer** → **Open 3D viewer**.
 5. Run one heavy job at a time on an 8 GB machine.
 
-## Deployment (Hugging Face Space): not ready
+## Deployment (Hugging Face Space): not ready (see the Gradio correction below)
 
 Not done, and the switch stays off in production:
 - The Docker image has neither Greedy nor HD-BET environments.
@@ -162,6 +162,24 @@ A workable path is a GPU Space, or a separate preprocessing worker. That needs t
    memory. On GPU hardware, build with `--build-arg HDBET_TORCH_INDEX=https://download.pytorch.org/whl/cu121`
    and set `DICOM_SKULLSTRIP_DEVICE=cuda`.
 4. The image grows by roughly 2–3 GB (a second torch plus nnU-Net) and the build takes a few minutes longer.
+
+**Correction (2026-11-20): the live Space is a Gradio Space, not a Docker Space.** Its README says
+`sdk: gradio` and `app_file: app.py` on `zero-a10g` hardware, so Hugging Face runs `python app.py` and
+never builds the Dockerfile. The first deploy (549e0f9) therefore ran `clinical-dicom-v1`: the stage
+list showed `resample_1mm` / `common_grid` and registration `not_run`. The Dockerfile block remains
+for Docker hosts. For the Space:
+1. `app.py` loads `docker/space_dicom_toolchain.py` before importing the backend. It sets the same
+   DICOM_* paths (under `/tmp/dicom-toolchain`, `setdefault`, so Space variables win), then builds both
+   interpreters and fetches the verified assets in a background thread. The API starts at once.
+2. Fail-closed: the assets folder is moved into place only after both interpreters installed and every
+   pin verified. Until then, or after any failure, studies run `clinical-dicom-v1` and refuse at
+   registration. Progress is in the Space logs as `[dicom-toolchain] ...` lines. The last one is
+   `ready: new DICOM studies run clinical-dicom-v2`.
+3. A study uploaded before `ready` keeps its v1 refusal. Upload it again afterwards.
+4. Each restart of the Space reinstalls (the container disk is ephemeral).
+5. `DICOM_TOOLCHAIN_SETUP=off` skips the installer.
+6. ZeroGPU gives CUDA only inside `@spaces.GPU` calls in the app process. The HD-BET subprocess
+   therefore runs on CPU, with the memory limit described above. That is untested on the Space.
 
 Rollback: unset the switch. Studies then refuse as before, and existing results keep their `research_demo` label.
 
