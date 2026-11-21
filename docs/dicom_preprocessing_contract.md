@@ -93,3 +93,33 @@ A failure refuses the study with `registration_failure`, `registration_quality_f
 - Equivalence with the organisers' preprocessing beyond the shared atlas, rigid model and single interpolation.
 
 The §7.14 and §7.17 sentences are unchanged.
+
+## Export geometry (item 20H, 2026-11-21): `schema_version` 2
+
+The provenance records, per **assigned** series, what a later structure-set
+export needs to place a mask in the patient's coordinate system:
+
+| Field | Why it is kept |
+|---|---|
+| `series_instance_uid` | which source series the object references |
+| `frame_of_reference_uid` | a structure set without one cannot be placed in patient coordinates. Previously read for one compatibility check and then discarded |
+| `sop_class_uid` | the referenced SOP class of the source instances |
+| `sop_instance_uids` | **in the same order as the assembled volume's third axis**, so a segmentation frame can name the slice it came from. The pairing is written as one record and never re-derived |
+| `shape`, `image_orientation`, `origin_lps`, `pixel_spacing`, `slice_spacing`, `positions_mm` | the source grid, as the pipeline assembled it |
+| `assigned_modality` | the slot it filled, because the registration chain is expressed per modality |
+
+It is recorded when the series are assembled, which is **before** the contract
+gates. A study refused at SRI24 or skull stripping still carries its geometry;
+whether that is enough to export from is the export's own gate to decide
+(`app/dicom/export_eligibility.py`), not this stage's.
+
+The SRI24 matrices are **not** duplicated here. They were already persisted in
+the `sri24_registration` stage as `parameters.matrices`, together with the
+`matrix_frame` and `transform_direction` declarations that
+`preprocess_engine._check_registration` validated. The export reads them there,
+so it cannot disagree with the run that produced the mask, and it requires that
+stage to have passed and to declare RAS / fixed-to-moving.
+
+A record at `schema_version` 1 has no `export_geometry`, so a structure export
+from it is refused with `no_source_geometry_recorded` rather than guessed at.
+See `docs/items_21_22_build_decisions.md`.

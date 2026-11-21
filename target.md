@@ -783,12 +783,21 @@ Feeding them in unprocessed produces a confident, invalid segmentation.
   / `EchoTime` / `RepetitionTime` — header reading, not guessing, which is the
   only form of it this project should ever ship (§6.5).
 
-**Status: partial / blocked.** Upload of classic MR, optional QIDO-RS/WADO-RS,
-`ingest-dicom-v1`, metadata modality assignment, LPS reorientation, and 1 mm
-resampling are implemented and recorded. SRI24 registration and skull stripping
-are not in this repository, so no study is inference-eligible and input
-similarity is recorded as `not_run` rather than scored on DICOM pixels. See
-`docs/dicom_preprocessing_contract.md`.
+**Status: engineering complete; external validation pending.** Upload of classic
+MR, optional QIDO-RS/WADO-RS, `ingest-dicom-v1`, metadata modality assignment,
+LPS reorientation and 1 mm resampling were the `clinical-dicom-v1` scope.
+`clinical-dicom-v2` adds SRI24 registration (Greedy, rigid) and skull stripping
+(HD-BET) in isolated subprocesses, with per-case QA whose bounds remain
+**PROPOSED engineering defaults, not approved validation criteria**. The input
+similarity check runs after the contract passes.
+
+**2026-11-21 (item 20H):** the provenance now records, per assigned series, the
+source grid, its `FrameOfReferenceUID`, its SOP Instance UIDs in slice order and
+the SOP class — `export_geometry`, at `schema_version` 2. The `FrameOfReferenceUID`
+was previously read for one compatibility check and discarded, and the SRI24
+matrices were validated and then dropped with the work directory. Item 21 cannot
+produce a conformant object without them. See
+`docs/dicom_preprocessing_contract.md` and `docs/items_21_22_build_decisions.md`.
 
 ---
 
@@ -810,6 +819,22 @@ a TPS will reject or, worse, silently misregister.
   this application's UI is nowhere in sight. A corrected mask (item 10) exports
   as a **distinct, separately named** structure set from the model's own.
 
+**Status: done (2026-11-21).** Both object types are written with `pydicom`
+alone. The segmentation is mapped out of SRI24 atlas space onto the source
+series' own grid by inverting the recorded rigid transform, so every frame and
+every contour references the SOP Instance UID of the slice it came from, and the
+object carries the source `FrameOfReferenceUID` and study. A case that did not
+arrive as DICOM, or whose record lacks the geometry or the transform, is
+**refused with a reason code** — never exported as a plausible-looking object.
+Structures are the composite regions WT, TC and ET, nested as they are in the
+viewer. Contours trace exact voxel boundaries rather than a smoothed outline,
+because a smoothed contour is not the mask the reader approved. The designation
+is layered across `StructureSetLabel` (SH, 16 characters), `StructureSetName`
+and `StructureSetDescription`, and every `ROIName` and `SegmentLabel` is
+prefixed. Where: `app/dicom/native_space.py`, `app/dicom/contours.py`,
+`app/dicom/export_objects.py`, `app/dicom/export_eligibility.py`,
+`app/services/structure_export.py`, `app/api/v1/structure_export.py`.
+
 ---
 
 #### 22. HL7 ORU / FHIR DiagnosticReport
@@ -823,6 +848,25 @@ an audit trail, because writing to an EHR is an attributable act) and item 19
 * **Acceptance:** the research-use designation is carried in the resource itself,
   not in an accompanying note. Inbound molecular data is reconciled against the
   existing pathology record, never silently overwriting a human entry.
+
+**Status: done, with one part deliberately not built (2026-11-21).** A FHIR R4
+`DiagnosticReport` bundle and an HL7 v2.5.1 `ORU^R01` message are built from the
+result, both `preliminary` and never `final`, with the §7.16 designation inside
+the resource — in `conclusion`, a `meta.security` research label and a tag for
+FHIR; in an `NTE` attached to **each** `OBX` for HL7, because interface engines
+map OBX rows and drop trailing notes. No `Patient` resource and no `PID-5` are
+written: the application stores no name or birth date, and a fabricated one is
+worse than an absent one. Inbound molecular data returns a **proposal**: fields
+whose stored value was absent are fillable, disagreements are conflicts that only
+a person resolves, and unrecognised values are reported rather than guessed.
+
+**Transmission is not implemented, on purpose.** The route and its configuration
+gate exist and are tested, and they refuse: disabled by default, refused without
+a configured endpoint, and refused even when one is configured, because this
+repository has no record system to test a write against. An untested write into a
+patient's chart is the one thing this item must not ship. Payloads download for
+an interface engine that has been validated against the receiving system. Where:
+`app/interop/`, `app/services/interop_service.py`, `app/api/v1/interop.py`.
 
 ---
 
@@ -1040,9 +1084,9 @@ Maintain alongside `roadmap.md` §9.
 | 17 | De-identification on ingest | 5 | M | §7.13 | **done** |
 | 18 | Retention sweep (P0-8) | 5 | S | — | **done** |
 | 19 | PostgreSQL + external queue | 6 | L | — | **done** |
-| 20 | DICOM / DICOMweb ingest + preprocessing | 6 | XL | §7.14 | **partial / blocked** — refused before inference; SRI24 and skull stripping unavailable |
-| 21 | DICOM-SEG + RTSTRUCT export | 6 | L | §7.15 | not started |
-| 22 | HL7 ORU / FHIR DiagnosticReport | 6 | L | §7.16 | not started |
+| 20 | DICOM / DICOMweb ingest + preprocessing | 6 | XL | §7.14 | **done (engineering); external validation pending** — `clinical-dicom-v2` registers to SRI24 and skull-strips; provenance now records the per-series export geometry (schema 2) |
+| 21 | DICOM-SEG + RTSTRUCT export | 6 | L | §7.15 | **done** — conformant only from a DICOM-ingested study; refuses with a reason otherwise |
+| 22 | HL7 ORU / FHIR DiagnosticReport | 6 | L | §7.16 | **done (build + inbound reconciliation); transmission deliberately not implemented** — see `docs/items_21_22_build_decisions.md` |
 
 **Withdrawn from scope** (not deferred — not deliverable as specified):
 calibrated absolute-unit intensity readout (§3.2) · DICOM Part 14 GSDF

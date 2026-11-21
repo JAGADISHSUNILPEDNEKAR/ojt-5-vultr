@@ -179,7 +179,8 @@ for Docker hosts. For the Space:
 4. Each restart of the Space reinstalls (the container disk is ephemeral).
 5. `DICOM_TOOLCHAIN_SETUP=off` skips the installer.
 6. ZeroGPU gives CUDA only inside `@spaces.GPU` calls in the app process. The HD-BET subprocess
-   therefore runs on CPU, with the memory limit described above. That is untested on the Space.
+   therefore runs on CPU. The Space's status panel showed 104 GB RAM (2026-11-20), well above the
+   ~24 GB peak measured on the Mac, so CPU skull stripping may finish there. That is untested.
 
 Rollback: unset the switch. Studies then refuse as before, and existing results keep their `research_demo` label.
 

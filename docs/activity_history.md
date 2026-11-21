@@ -99,12 +99,15 @@ A successful read of patient-derived data is recorded with `ActivityService.reco
 | `/api/v1/results/{result_id}/artifacts/segmentation-corrected` inline | `segmentation.corrected_viewed` |
 | `/api/v1/results/{result_id}/captures` | `capture.listed` |
 | `/api/v1/results/{result_id}/captures/{capture_id}` inline | `capture.viewed` |
+| `/api/v1/results/{result_id}/export/structure-eligibility` | `structure_export.eligibility_viewed` (coalesced) |
 
 `download=true` on segmentation, corrected segmentation, or a capture is an export (`export.segmentation`, `export.segmentation_corrected`, `export.capture`) and requires `export`. It is not also recorded as a read. CSV measurements, the report PDF, and the tumor-board PDF are exports only.
 
+A DICOM-SEG or RT Structure Set export records `export.dicom_seg` or `export.dicom_rtstruct`. A **refused** structure export records `export.structure_refused` with the reason code in `detail`: "this case could not produce a conformant object" is part of its history, not an absence of one. Building a FHIR or HL7 payload records `interop.fhir_report_built` or `interop.hl7_oru_built`, each noting that the payload was **not transmitted**; a transmission attempt records `interop.transmission_refused`. Inbound molecular data records `interop.molecular_received` with counts only, and `interop.molecular_filled` with `changed_fields` when a reader applies the fields that replaced no human entry. No conflict is ever applied, so no conflict is ever recorded as a write.
+
 These GETs are not patient-data reads and are not logged as one: `/api/v1/health`, `/api/v1/model/info`, `/api/v1/auth/me`, `/api/v1/jobs`, `/api/v1/jobs/{job_id}`, `/api/v1/activity`, `/api/v1/activity/verification`, `/api/v1/deidentification/profiles/ingest-nifti-v1`. The profile inventory names fields and does not return a case. Job polling is authorized with `patient_data.read` and writes no event. Listing the trail does not record a read of the trail.
 
-An inline volume or segmentation response still sends bytes to the viewer. That is a read. An auditor can open it and cannot export CSV or PDF. Repeated fetches of the same volume, segmentation, reference file, capture, classification, or WHO-grade payload inside 15 minutes reuse the existing success event instead of appending another row. Opening a case is not coalesced. A case open is not a download.
+An inline volume or segmentation response still sends bytes to the viewer. That is a read. An auditor can open it and cannot export CSV or PDF. Repeated fetches of the same volume, segmentation, reference file, capture, classification, WHO-grade payload, or structure-export eligibility probe inside 15 minutes reuse the existing success event instead of appending another row. Opening a case is not coalesced. A case open is not a download.
 
 ## 5. Event semantics
 

@@ -125,6 +125,77 @@ Session-gated. Another account's patient-derived record stays 404 when the role 
 
 A patient-data GET that cannot store its read event returns `503 AUDIT_UNAVAILABLE` and does not return the record. Query parameters and headers do not disable that write. See `docs/activity_history.md` for the route inventory and the canonical hash.
 
+## 6e. Structure export — DICOM-SEG and RTSTRUCT (item 21)
+
+Session-gated. Both exports require `export`; the eligibility probe requires
+`patient_data.read` and is a **read-logged** GET
+(`structure_export.eligibility_viewed`, coalesced).
+
+* **Segmentation:** `POST /api/v1/results/{result_id}/export/dicom-seg?origin=&modality=&series_instance_uid=`
+  — a binary multi-frame DICOM Segmentation (`1.2.840.10008.5.1.4.1.1.66.4`) on
+  the **source series' grid**, `application/dicom`. `origin` is `model` (default)
+  or `reader`; `modality` defaults to `t1ce`.
+* **Structure set:** `POST /api/v1/results/{result_id}/export/rtstruct` — an RT
+  Structure Set (`1.2.840.10008.5.1.4.1.1.481.3`) whose contours trace exact
+  voxel boundaries. Same query parameters.
+* **Eligibility:** `GET /api/v1/results/{result_id}/export/structure-eligibility?modality=`
+  — `{eligible, reason_code?, detail?, modality?, source_series_instance_uid?,
+  frame_of_reference_uid?, slices?, preprocessing_run_id?, profile?}`. Answers
+  the question without building anything, so the viewer can say why an export is
+  unavailable before a reader tries.
+
+Responses carry `X-Research-Use-Only: true`, `X-Structure-Origin`,
+`X-Source-Series-Instance-UID`, `X-Structures` and `X-Preprocessing-Run-Id`.
+
+**A case that did not arrive as DICOM is refused**, `409 STRUCTURE_EXPORT_REFUSED`,
+with the reason in the message: `not_a_dicom_case`, `no_source_geometry_recorded`,
+`no_atlas_transform_recorded`, `series_not_found`, `series_not_assigned`,
+`no_frame_of_reference_recorded`, `no_segmentation_available`,
+`segmentation_has_no_labelled_voxel` or `recorded_geometry_unusable`. A refusal is
+recorded as `export.structure_refused`. An object that cannot reference its source
+SOP Instance UIDs is not a lesser export; a planning system would reject it or
+place it at the wrong coordinates.
+
+Structures are the composite regions **WT, TC and ET**, nested as the viewer
+reports them. A reader's corrected mask (item 10) exports as a **distinct,
+separately named** object with its own Series Instance UID and
+`ROIGenerationAlgorithm: MANUAL`. §7.15 travels inside the object:
+`StructureSetLabel` (SH, 16 characters) carries a short marker, `StructureSetName`
+and `StructureSetDescription` the full sentence, and every `ROIName` and
+`SegmentLabel` is prefixed `RESEARCH-`.
+
+## 6f. Record interoperability — FHIR and HL7 (item 22)
+
+Session-gated. Building requires `export`; inbound molecular data requires
+`clinical.write`.
+
+* **FHIR:** `POST /api/v1/results/{result_id}/interop/fhir?bundle=` — a FHIR R4
+  transaction `Bundle` (or a bare `DiagnosticReport` with `bundle=false`),
+  `application/fhir+json`. `status` is `preliminary`, never `final`.
+* **HL7 v2:** `POST /api/v1/results/{result_id}/interop/hl7-oru` — an
+  `ORU^R01` message, version 2.5.1, CR-separated, `MSH-11` `P`, `OBR-25` `P` and
+  every `OBX-11` `P`.
+* **Transmit:** `POST /api/v1/results/{result_id}/interop/transmit?fmt=fhir|hl7v2`
+  — **refuses.** `409 INTEROP_TRANSMISSION_REFUSED` when disabled (the default) or
+  when no endpoint is configured; `501` when one is configured, because this build
+  has no verified transport and will not write into a chart untested. Download the
+  payload and send it through a validated interface engine.
+* **Inbound molecular:** `POST /api/v1/interop/molecular` with
+  `{subject_id, values, source, apply_fills}` — returns a **proposal**:
+  `{safe_to_fill, conflicts, agreements, ignored, applied, applied_automatically,
+  note}`. Fields whose stored value was absent are fillable; a disagreement is a
+  conflict that only a person resolves; an unrecognised value is reported, not
+  guessed. `apply_fills` writes the fillable fields only — never a conflict.
+
+§7.16 travels inside the payload: for FHIR in `conclusion`, a `meta.security`
+`HRESCH` label and a tag; for HL7 in an `NTE` attached to **each** `OBX`, because
+interface engines map OBX rows and drop trailing notes. No `Patient` resource and
+no `PID-5` are written — this application stores no patient name or birth date.
+
+Each act is recorded separately: `interop.fhir_report_built`,
+`interop.hl7_oru_built`, `interop.transmission_refused`,
+`interop.molecular_received`, `interop.molecular_filled`.
+
 ## 7. Aggregate Dashboard Metrics
 * **Endpoint:** `GET /api/v1/metrics`
 * **Authorization:** Session-gated
