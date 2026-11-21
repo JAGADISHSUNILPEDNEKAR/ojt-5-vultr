@@ -19,7 +19,10 @@ PROFILE_V2_ID = "clinical-dicom-v2"
 PROFILE_V2_VERSION = 1
 DEID_PROFILE_ID = "ingest-dicom-v1"
 DEID_PROFILE_VERSION = 1
-PROVENANCE_SCHEMA_VERSION = 1
+# 2 adds export_geometry: the source grid, SOP Instance UIDs and frame of
+# reference of each assigned series, which a DICOM-SEG or RTSTRUCT export
+# (Item 21) needs and version 1 did not record.
+PROVENANCE_SCHEMA_VERSION = 2
 
 MODALITY_ORDER: tuple[str, ...] = ("t1", "t1ce", "t2", "flair")
 

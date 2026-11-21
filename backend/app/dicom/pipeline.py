@@ -93,6 +93,10 @@ def preprocess(
     ``work_dir`` it is ``clinical-dicom-v2``, the registered path (Item 20).
     """
     stages: list[dict] = []
+    # Item 21 needs the source grid of every assigned series to place a structure
+    # object in the patient's coordinate system. It is collected here, like
+    # ``stages``, and read by ``finish`` when the document is built.
+    export_geometry: list[dict] = []
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     versions = _software_versions()
     v2 = engine is not None
@@ -150,6 +154,7 @@ def preprocess(
             overrides=overrides,
             v2=v2,
         )
+        document["export_geometry"] = list(export_geometry)
         from app.dicom.eligibility import problems as eligibility_problems
 
         # Machine-readable reasons the document is not inference-eligible
@@ -294,6 +299,9 @@ def preprocess(
     )
 
     assignment = assign_slots(decisions, overrides)
+    export_geometry.extend(
+        _export_geometry(built, assignment.slots, instances)
+    )
     for view, decision in zip(series_views, decisions):
         view["decision"] = decision.state
         view["suggested_modality"] = decision.modality
@@ -772,6 +780,55 @@ def _evidence(series_uid: str, instance: Instance, *, excluded: bool) -> SeriesE
         excluded=excluded,
         excluded_reason="localizer" if excluded else None,
     )
+
+
+def _export_geometry(
+    built: dict,
+    slots: dict[str, str],
+    instances: list[Instance],
+) -> list[dict]:
+    """The source grid of each assigned series, for a later structure export.
+
+    Recorded for the series the pipeline actually used, keyed by the modality
+    slot it filled, because the registration chain is expressed per modality.
+    ``sop_instance_uids`` is in the same order as the assembled volume's third
+    axis -- that pairing is what lets a segmentation frame name the slice it
+    came from, so the two are written together and never re-derived.
+
+    ``frame_of_reference_uid`` was previously read for one compatibility check
+    and then dropped. A structure set without it cannot be placed in the
+    patient's coordinate system, so it is kept here.
+    """
+    frames: dict[str, str | None] = {}
+    classes: dict[str, str | None] = {}
+    for item in instances:
+        uid = item.series_instance_uid
+        if not uid:
+            continue
+        frames.setdefault(uid, item.frame_of_reference_uid)
+        classes.setdefault(uid, item.sop_class_uid)
+
+    rows: list[dict] = []
+    for modality, series_uid in sorted(slots.items()):
+        volume = built.get(series_uid)
+        if volume is None:
+            continue
+        rows.append(
+            {
+                "assigned_modality": modality,
+                "series_instance_uid": series_uid,
+                "frame_of_reference_uid": frames.get(series_uid),
+                "sop_class_uid": classes.get(series_uid),
+                "shape": [int(n) for n in volume.data.shape],
+                "image_orientation": [float(v) for v in volume.image_orientation],
+                "origin_lps": [float(v) for v in volume.origin],
+                "pixel_spacing": [float(v) for v in volume.pixel_spacing],
+                "slice_spacing": float(volume.slice_spacing),
+                "sop_instance_uids": list(volume.sop_instance_uids),
+                "positions_mm": [float(v) for v in volume.positions_mm],
+            }
+        )
+    return rows
 
 
 def _series_view(instance: Instance, decision, *, slice_count: int) -> dict:
