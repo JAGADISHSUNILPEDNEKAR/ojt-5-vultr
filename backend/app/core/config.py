@@ -249,6 +249,18 @@ class Settings(BaseSettings):
     # every case run under it needs a visual registration check. Recorded on each study and result.
     dicom_qa_nmi_t1ce_min: float | None = Field(default=None, ge=1.05, le=2.0)
 
+    # Item 22. Building a FHIR or HL7 payload is always allowed -- it is a local
+    # document. *Transmitting* one writes into a hospital record, so it is off by
+    # default and refuses without an endpoint: there is no default destination
+    # that could be safe to guess. Nothing here makes the output clinically
+    # usable; §7.16 travels inside every payload either way.
+    interop_transmit_enabled: bool = False
+    interop_fhir_base_url: str | None = None
+    interop_hl7_endpoint: str | None = None
+    interop_sending_facility: str = "RESEARCH"
+    interop_receiving_application: str = ""
+    interop_receiving_facility: str = ""
+
     # ── Retention sweep (in-process; not a second inference worker) ─────────
     # Disabled until an operator sets BOTH the flag and a window. There is no
     # default duration: this repository does not define an approved retention
