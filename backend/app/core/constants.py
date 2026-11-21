@@ -256,6 +256,12 @@ class ErrorCode(StrEnum):
     METADATA_REQUIRES_REVIEW = "METADATA_REQUIRES_REVIEW"
     DICOM_STUDY_NOT_FOUND = "DICOM_STUDY_NOT_FOUND"
     DICOMWEB_NOT_CONFIGURED = "DICOMWEB_NOT_CONFIGURED"
+    # Item 21: a structure object could not be built so that it references its
+    # source series. The reason code from app.dicom.export_eligibility travels
+    # in the message; the refusal is deliberate, not a failure.
+    STRUCTURE_EXPORT_REFUSED = "STRUCTURE_EXPORT_REFUSED"
+    # Item 22: a payload was built but transmission is disabled or unconfigured.
+    INTEROP_TRANSMISSION_REFUSED = "INTEROP_TRANSMISSION_REFUSED"
 
 
 def to_brats_labels(mask: np.ndarray) -> np.ndarray:

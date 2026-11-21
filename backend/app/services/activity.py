@@ -123,6 +123,23 @@ ACTIONS: frozenset[str] = frozenset(
         "dicom.preprocessing_awaiting_review",
         "dicom.modality_confirmed",
         "dicom.retrieval_failed",
+        # Item 21. A structure object leaving this application is an export, and
+        # a refusal is recorded too: "we would not emit a conformant object" is
+        # part of the case's history.
+        "export.dicom_seg",
+        "export.dicom_rtstruct",
+        "export.structure_refused",
+        # The viewer asks whether an export is possible before offering the
+        # button. It names one case, so it is a read, not an exempt probe.
+        "structure_export.eligibility_viewed",
+        # Item 22. Writing to an EHR is an attributable act, so each build and
+        # each transmission is its own row; a build is not a send.
+        "interop.fhir_report_built",
+        "interop.hl7_oru_built",
+        "interop.report_transmitted",
+        "interop.transmission_refused",
+        "interop.molecular_received",
+        "interop.molecular_filled",
     }
 )
 
@@ -144,6 +161,8 @@ COALESCED_READ_ACTIONS: frozenset[str] = frozenset(
         "result.classification_viewed",
         "result.who_grade_viewed",
         "dicom.study_viewed",
+        # The viewer may poll this while a reader works.
+        "structure_export.eligibility_viewed",
     }
 )
 COALESCED_READ_WINDOW = timedelta(minutes=15)

@@ -49,6 +49,9 @@ READ_GETS = {
     "/api/v1/results/{result_id}/captures",
     "/api/v1/results/{result_id}/captures/{capture_id}",
     "/api/v1/results/{result_id}/classification",
+    # Item 21. Names one case and reports its source series and frame of
+    # reference, so it is a patient-data read like dicom/studies/{id}.
+    "/api/v1/results/{result_id}/export/structure-eligibility",
     "/api/v1/results/{result_id}/measurements",
     "/api/v1/results/{result_id}/report",
     "/api/v1/results/{result_id}/who-grade",
