@@ -96,7 +96,7 @@ def test_development_evaluation_end_to_end(synthetic_root, syn_locked, tmp_path)
     assert (errors[errors.severity == "error"].n == 0).all()
     manifest = json.loads((out.parent / "eval.csv.manifest.json").read_text())
     assert manifest["evidence_class"] == "development" and manifest["access_decision"]["decision"] == "allowed_disjoint"
-    assert manifest["dependencies"]["noise_sigma_x_brain_sd"] == "PROPOSED" and manifest["inference"]["cc_min_voxels"] == 50
+    assert manifest["dependencies"]["noise_sigma_x_brain_sd"] == "APPROVED" and manifest["inference"]["cc_min_voxels"] == 50
     assert "BraTS2021" not in json.dumps(manifest) and "BraTS2021" not in log.read_text()
 
 
@@ -106,7 +106,7 @@ def test_confirmatory_evaluation_and_holdout_access_are_refused(synthetic_root, 
     with pytest.raises(ev.ConfirmatoryEvaluationBlocked, match="not frozen"):
         ev.evaluate(src, BrainIsEnhancing(), _spec(purpose="confirmatory"), out_csv=tmp_path / "x.csv", patch_size=PATCH)
     blockers = ev.confirmatory_blockers(_spec(purpose="confirmatory"))
-    assert "noise_sigma_x_brain_sd is PROPOSED" in blockers and "dice_empty_rule is PROPOSED" in blockers
+    assert "regions is PROPOSED" in blockers and "dice_empty_rule is PROPOSED" in blockers and "noise_sigma_x_brain_sd is PROPOSED" not in blockers
     with pytest.raises(runs.AccessDenied):  # hold-out cases: refused before anything is read
         d.GuardedCaseSource(tmp_path / "nowhere", SYN_LOCKED[:2], mode="validation", purpose="t", log_path=log, locked=syn_locked)
     with pytest.raises(runs.AccessDenied):  # even a confirmatory source, without a verified freeze

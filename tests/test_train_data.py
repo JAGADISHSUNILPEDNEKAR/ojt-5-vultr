@@ -11,7 +11,7 @@ import torch
 
 from ml.eval import runs
 from ml.train import data as d
-from ml.train.sampler import DegradationAugmentation, SequenceDropout
+from ml.train.sampler import DegradationAugmentation, SequenceDropout, UnresolvedDecision
 from tests._synthetic import SYN_LOCKED, SYN_TRAIN, SYN_VAL, synthetic_root, syn_locked, write_case  # noqa: F401
 
 REPO = Path(__file__).resolve().parents[1]
@@ -118,10 +118,13 @@ def test_arm_rules_dropout_only_in_training_and_degradation_blocked(synthetic_ro
     with pytest.raises(ValueError, match="trains with sequence dropout"):
         d.PatchDataset(train, augment=True, arm="M1")
     for arm in ("M2", "M3"):
-        with pytest.raises(NotImplementedError, match="S10"):
+        with pytest.raises(ValueError, match="trains with degradation augmentation .S10."):
             d.PatchDataset(train, augment=True, arm=arm, dropout=SequenceDropout(0.2) if arm == "M3" else None)
-    with pytest.raises(Exception, match="S10"):
+    with pytest.raises(UnresolvedDecision, match="randomness is not specified"):  # a setting the register states must still be given
         d.PatchDataset(train, augment=True, degradation=DegradationAugmentation(graded_probability=0.5), arm="M2")
+    d.PatchDataset(train, augment=True, degradation=DegradationAugmentation.from_protocol("M2"), arm="M2")  # G1-M3: the registered settings build
+    with pytest.raises(ValueError, match="M2 and M3 only"):
+        d.PatchDataset(train, augment=True, degradation=DegradationAugmentation(graded_probability=0.5), arm="M0")
 
 
 # -- cache -------------------------------------------------------------------------

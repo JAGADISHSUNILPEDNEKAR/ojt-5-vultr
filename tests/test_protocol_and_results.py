@@ -20,10 +20,10 @@ def test_condition_grid_has_55_conditions_and_23_primary():
 
 
 def test_open_parameters_block_rather_than_default():
-    # Was keyed "ghosting_parameters", then "epoch_budget" (approved as REG-1 on 2026-10-30);
-    # now an open value that stays open until its own decision.
+    # Was keyed "ghosting_parameters", then "epoch_budget" (approved as REG-1 on 2026-10-30), then
+    # "m3_swap_contrast_absent_aug_probability" (REG-9, entered under G1-M3); now an open value that stays open until its own decision.
     with pytest.raises(LookupError, match="open"):
-        p.param("m3_swap_contrast_absent_aug_probability")
+        p.param("external_case_count")
     assert p.param("failure_threshold") == 0.5
     ghost = p.CONDITIONS_BY_ID["ghost__flair__l3"]
     assert ghost.parameter_status == p.PARAMS_BY_KEY["ghosting_intensity"].status
@@ -44,15 +44,25 @@ def test_approvals_match_the_recorded_human_decision_and_nothing_is_frozen():
             assert not (x.approved_by or x.approved_on or x.decision), f"{x.key} carries an approval record but is not approved"
     assert {x.review_status for x in p.PARAMS} <= {"APPROVED", "PROPOSED", "UNRESOLVED"}
     # decisions the reviewer explicitly kept provisional or unresolved
-    for key in ("degradation_aug_probability", "entropy_band_voxels", "entropy_signal", "tta_passes", "tta_transforms",
-                "ghosting_intensity", "noise_model", "case_list_retention", "external_cohort",
+    for key in ("entropy_band_voxels", "entropy_signal", "tta_passes", "tta_transforms",
+                "case_list_retention", "external_cohort",
                 "freeze_tag"):
         assert p.review_status(key) == "PROPOSED", key
+    for decision, date, keys in (("B4", "2026-11-12", ("degradation_order", "degradation_seed", "absent_definition")),  # G1-M3
+                                 ("REG-8", "2026-11-12", ("bias_field_swing_definition",)),
+                                 ("S7-M", "2026-11-12", ("noise_model", "blur_axis", "blur_method", "bias_field_order", "ghosting_axis", "ghosting_period", "ghosting_restore_halfwidth")),
+                                 ("S7", "2026-11-21", ("noise_sigma_x_brain_sd", "blur_slice_downsample_factor", "bias_field_peak_swing", "ghosting_intensity")),
+                                 ("S10a", "2026-11-12", ("degradation_aug_probability",)), ("REG-9", "2026-11-12", ("m3_swap_contrast_absent_aug_probability",)),
+                                 ("REG-10", "2026-11-12", ("degradation_combination_rule",)), ("M3-SAMPLER", "2026-11-12", ("degradation_training_seed_rule",))):
+        for key in keys:
+            assert (p.PARAMS_BY_KEY[key].decision, p.PARAMS_BY_KEY[key].approved_by, p.PARAMS_BY_KEY[key].approved_on) == (decision, "Jagadish Sunil Pednekar", date), key
+    assert p.param("ghosting_intensity") == (0.133, 0.262, 0.5) and p.param("m3_swap_contrast_absent_aug_probability") == 0.09375
+    assert (p.param("degradation_combination_rule"), p.param("degradation_training_seed_rule")) == ("exclusive", "sample_stream")
     for decision, key in (('REG-1', 'epoch_budget'), ('REG-2', 'training_seeds'), ('REG-4', 'test_access_control'), ('REG-3', 'worker_seeding'), ('REG-5a', 'run_invalidation_criteria'), ('REG-5b', 'retry_policy'), ('REG-5c', 'compute_logging'), ('REG-5d', 'artifact_retention'), ('REG-6', 'training_recipe')):  # G1-TRAIN version 2
         assert (p.PARAMS_BY_KEY[key].decision, p.PARAMS_BY_KEY[key].approved_by, p.PARAMS_BY_KEY[key].approved_on) == (decision, "Jagadish Sunil Pednekar", "2026-10-30")
     assert p.PARAMS_BY_KEY["locked_test_list"].decision == "B1a"  # hold-out lock, approved 2026-10-17, explicitly
     assert p.PARAMS_BY_KEY["lesion_wise_hd95_distance"].decision == "S8a"  # approved 2026-10-17, explicitly
-    for key in ("split_csv_commit", "external_case_count", "m3_swap_contrast_absent_aug_probability"):
+    for key in ("split_csv_commit", "external_case_count"):
         assert p.review_status(key) == "UNRESOLVED", key
     assert p.param("entropy_band_voxels") == 0  # S11 stays provisional at 0 voxels
     assert len(p.PARAMS_BY_KEY) == len(p.PARAMS), "parameter keys must be unique"

@@ -180,6 +180,9 @@ def train(config: RunConfig, *, run_dir, train_dataset: PatchDataset, val_datase
         raise TrainingError("set epochs explicitly: the epoch budget (D2) is undecided, so there is no default")
     if (train_dataset.dropout is not None) != (config.arm in ("M1", "M3")) or not train_dataset.augment:
         raise TrainingError(f"the training dataset does not match arm {config.arm} (augmentation / sequence dropout)")
+    expected = config.degradation if config.arm in ("M2", "M3") else None
+    if getattr(train_dataset, "degradation", None) != expected:
+        raise TrainingError(f"the training dataset's degradation augmentation does not match the run configuration ({config.arm})")
     hashes = _list_hashes(train_dataset, val_dataset)
     if config.purpose == "confirmatory":
         _check_confirmatory_inputs(config, train_dataset, val_dataset, model_config, hashes)

@@ -137,18 +137,20 @@ _PROPOSALS: tuple[ProtocolParam, ...] = (
     ProtocolParam("blur_axis", 2, STATUS_PROPOSED_HERE, "BraTS arrays are LPS; axis 2 = superior-inferior (thick axial slices, [26])"),
     ProtocolParam("blur_method", "masked block averaging of factor slices, linear re-interpolation to the 1 mm grid", STATUS_PROPOSED_HERE, "docs silent", "nnU-Net's low-resolution simulation (nearest down, cubic up) is the alternative"),
     ProtocolParam("bias_field_peak_swing", (0.3, 0.5, 0.8), STATUS_PROPOSED_DOCS, "draft Table I; [34]"),
-    ProtocolParam("bias_field_swing_definition", "peak-to-peak range of the field over the brain: field in [1 - s/2, 1 + s/2]", STATUS_PROPOSED_HERE, "[34] says 'peak fractional swing'", "whether [34] means peak-to-peak or +/- s is unverified"),
+    ProtocolParam("bias_field_swing_definition", "+/- s over the brain, as in [34]: field in [1 - s, 1 + s]", STATUS_PROPOSED_HERE, "[34]'s corruptions.py (commit 81ab2f2b) rescales its field to [1 - amp, 1 + amp]", "our field is a degree-3 polynomial, [34]'s is smoothed noise; the levels mean what [34]'s mean"),
     ProtocolParam("bias_field_order", 3, STATUS_PROPOSED_HERE, "docs silent", "polynomial of total degree 1-3, coefficients U(-1, 1) from the condition seed"),
     ProtocolParam("ghosting_axis", 1, STATUS_PROPOSED_HERE, "docs silent", "axis 1 = anterior-posterior, a common phase-encoding direction for axial acquisitions"),
     ProtocolParam("ghosting_period", 4, STATUS_PROPOSED_HERE, "TorchIO RandomGhosting num_ghosts default range (4, 10)", "every 4th k-space line attenuated: ghosts every N/4 voxels"),
     ProtocolParam("ghosting_restore_halfwidth", 0, STATUS_PROPOSED_HERE, "TorchIO default restores the central k-space plane", "the DC line is never attenuated, so each line keeps its mean"),
-    ProtocolParam("ghosting_intensity", (0.12, 0.23, 0.45), STATUS_PROPOSED_HERE, "ml.augment.calibration on 4 training-split cases x 4 sequences, 2026-10-17 (calibration_manifest.json sha256 87452a1c2e6a...)", "rule: per level, the median intensity whose z-space RMS change matches noise at the same level (targets 0.050 / 0.100 / 0.197); per-sequence medians range 0.38 (T1) to 0.52 (T2) at L3, so a per-sequence alternative exists"),
+    ProtocolParam("ghosting_intensity", (0.133, 0.262, 0.5), STATUS_PROPOSED_HERE, "CAL-1 session 1 under OA-60 (PB-139): per level, the median of the 80 bisection solutions (20 training cases x 4 sequences), round(x, 3), by OA-59 P3's rule", "rule: per level, the median intensity whose z-space RMS change matches noise at the same level (targets 0.050 / 0.100 / 0.197 measured); 0 of 240 unreachable, strictly increasing; one intensity per level (OA-59 P3), not per sequence; supersedes the 4-case value (0.12, 0.23, 0.45) of 2026-10-17"),
     # -- training arms (decision H) ---------------------------------------------------
     ProtocolParam("sequence_dropout_p", 0.2, STATUS_PROPOSED_HERE, "task brief candidate; draft §III-C range [0.10, 0.25]", "with independent draws, only 41% of training samples keep all four sequences"),
     ProtocolParam("sequence_dropout_unit", "per training sample (one 128^3 patch of one case), independent per modality; if all four are drawn, redraw; channel set to 0 after normalisation; never applied at validation or test", STATUS_PROPOSED_HERE, "legacy training samples one patch per case per step"),
     ProtocolParam("m3_includes_swap_and_contrast_absent_aug", True, STATUS_PROPOSED_DOCS, "RRD D-09 (proposed default)"),
-    ProtocolParam("degradation_aug_probability", "per training sample of M2 and M3, with probability 0.5 apply exactly one graded degradation (family among noise, blur, bias field and ghosting; level and sequence each uniform)", STATUS_PROPOSED_HERE, "protocol review 2026-10-17; draft §III-C: per-epoch random level and sequence", "PROVISIONAL, not approved: not to be frozen until implemented and checked against the calibration requirements. Graded families only (scope made explicit 2026-10-17, v1.7; the probability 0.5 is unchanged); M3's swap / contrast-absent augmentation has its own probability, m3_swap_contrast_absent_aug_probability. With dropout p = 0.2 and independent draws, about 20.5% x (1 - q) of M3 samples are fully clean, q being that probability; this bears on non-inferiority"),
-    ProtocolParam("m3_swap_contrast_absent_aug_probability", None, STATUS_OPEN, "RRD D-09, MR-05 (M3 includes swap and contrast-absent augmentation; no probability given)", "no value selected. 0.1 appeared in the v1.6 decision table (S10 row) as a suggestion; it was never adopted. Also unspecified: whether this draw is independent of the graded-degradation draw and of sequence dropout"),
+    ProtocolParam("degradation_aug_probability", "per training sample of M2 and M3, with probability 0.5 apply exactly one graded degradation (family among noise, blur, bias field and ghosting; level and sequence each uniform)", STATUS_PROPOSED_HERE, "protocol review 2026-10-17; draft §III-C: per-epoch random level and sequence", "Declared design value, not tuned on data (OA-54); implemented by ml.train.degradation_sampler. Graded families only (scope made explicit 2026-10-17, v1.7; the probability 0.5 is unchanged); M3's swap / contrast-absent augmentation has its own probability, m3_swap_contrast_absent_aug_probability. With dropout p = 0.2 and independent draws, about 20.5% x (1 - q) of M3 samples are fully clean, q being that probability; this bears on non-inferiority"),
+    ProtocolParam("m3_swap_contrast_absent_aug_probability", 0.09375, STATUS_PROPOSED_HERE, "REG-9 (OA-55): q = 3/32 by the equal-exposure rule (stat_m3_audit.v1 section 3); RRD D-09, MR-05", "per M3 training sample, one of swap__t2_flair, swap__t1_t1ce and contrast_absent__t1ce, uniform; how it combines with the graded draw is degradation_combination_rule; 0.1 (v1.6 suggestion) was never adopted"),
+    ProtocolParam("degradation_combination_rule", "exclusive", STATUS_PROPOSED_HERE, "REG-10 (OA-56), option C1", "per M3 training sample one categorical draw: graded with p, structural with q, none with 1 - p - q; graded on the raw sequence zero-padded to the full grid as at test time, then z-score and crop; structural on the normalised channels; sequence dropout (S4) drawn independently last"),
+    ProtocolParam("degradation_training_seed_rule", "sample_stream", STATUS_PROPOSED_HERE, "M3-SAMPLER v1 (OA-57)", "each training draw takes a fresh seed from the run's worker-seeded stream (REG-3), so a case seen in two epochs is degraded differently; case_condition (the evaluation seed, one fixed realisation per case and condition) is the rejected alternative"),
     ProtocolParam("training_seeds", (0, 1, 2), STATUS_PROPOSED_HERE, "RRD MR-09 (>= 3 seeds for M0 and M3)", "M1, M2, B1-B3 use seed 0"),
     ProtocolParam("worker_seeding", "seed + 1000 x epoch + worker_id", STATUS_PROPOSED_HERE, "RRD MR-13", "the legacy run reseeded workers identically every epoch"),
     ProtocolParam("checkpoint_selection", "final epoch of the fixed budget for every arm; no early stopping; validation used for monitoring and detector thresholds only", STATUS_PROPOSED_HERE, "docs silent", "a documented departure from the legacy recipe (best proxy-Dice epoch with early-stopping patience 10); draft §III-A carries a dated amendment; it is not the unchanged legacy recipe"),
@@ -191,6 +193,14 @@ APPROVED_DECISIONS: dict[str, tuple[str, ...]] = {
     "REG-5c": ("compute_logging",),
     "REG-5d": ("artifact_retention",),
     "REG-6": ("training_recipe",),
+    "B4": ("degradation_order", "degradation_seed", "absent_definition"),  # OA-51 (REG-7); register entry under G1-M3
+    "REG-8": ("bias_field_swing_definition",),  # OA-52, option B-a
+    "S7-M": ("noise_model", "blur_axis", "blur_method", "bias_field_order", "ghosting_axis", "ghosting_period", "ghosting_restore_halfwidth"),  # OA-53
+    "S7": ("noise_sigma_x_brain_sd", "blur_slice_downsample_factor", "bias_field_peak_swing", "ghosting_intensity"),  # S7-LEVELS v1, OA-59 P3's rule applied to CAL-1
+    "S10a": ("degradation_aug_probability",),  # OA-54
+    "REG-9": ("m3_swap_contrast_absent_aug_probability",),  # OA-55
+    "REG-10": ("degradation_combination_rule",),  # OA-56
+    "M3-SAMPLER": ("degradation_training_seed_rule",),  # OA-57
 }
 
 APPROVAL_RECORDS: dict[str, tuple[str, str]] = {  # decision ID -> (approver, date): one record per decision (AR-01-A)
@@ -215,6 +225,14 @@ APPROVAL_RECORDS: dict[str, tuple[str, str]] = {  # decision ID -> (approver, da
     "REG-5c": ("Jagadish Sunil Pednekar", "2026-10-30"),
     "REG-5d": ("Jagadish Sunil Pednekar", "2026-10-30"),
     "REG-6": ("Jagadish Sunil Pednekar", "2026-10-30"),
+    "B4": ("Jagadish Sunil Pednekar", "2026-11-12"),
+    "REG-8": ("Jagadish Sunil Pednekar", "2026-11-12"),
+    "S7-M": ("Jagadish Sunil Pednekar", "2026-11-12"),
+    "S7": ("Jagadish Sunil Pednekar", "2026-11-21"),
+    "S10a": ("Jagadish Sunil Pednekar", "2026-11-12"),
+    "REG-9": ("Jagadish Sunil Pednekar", "2026-11-12"),
+    "REG-10": ("Jagadish Sunil Pednekar", "2026-11-12"),
+    "M3-SAMPLER": ("Jagadish Sunil Pednekar", "2026-11-12"),
 }
 
 

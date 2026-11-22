@@ -140,15 +140,16 @@ def _polynomial_terms(order: int) -> list[tuple[int, int, int]]:
 
 
 def bias_field(volume: np.ndarray, swing: float, rng: np.random.Generator, order: int = 3) -> tuple[np.ndarray, int]:
-    """Smooth multiplicative field with a peak-to-peak range of exactly `swing` over the brain.
+    """Smooth multiplicative field with a swing of exactly ±`swing` over the brain ([34]'s definition).
 
     g = Σ c·x^i·y^j·z^k over terms of total degree 1..order, coordinates in
-    [−1, 1] per axis, c ~ U(−1, 1). The field is 1 + swing·(g − mid)/range, so
-    over the brain it spans [1 − swing/2, 1 + swing/2]. Requires 0 ≤ swing < 2
-    so the field stays positive and no brain voxel can change sign or vanish.
+    [−1, 1] per axis, c ~ U(−1, 1). The field is 1 + 2·swing·(g − mid)/range, so
+    over the brain it spans [1 − swing, 1 + swing], as [34]'s field does; [34]
+    draws smoothed noise instead of a polynomial. Requires 0 ≤ swing < 1 so the
+    field stays positive and no brain voxel can change sign or vanish.
     """
-    if not 0 <= swing < 2:
-        raise ValueError("swing must be in [0, 2)")
+    if not 0 <= swing < 1:
+        raise ValueError("swing must be in [0, 1)")
     v = _check_volume(volume)
     mask = brain_mask(v)
     axes = [np.linspace(-1.0, 1.0, s) for s in v.shape]
@@ -157,7 +158,7 @@ def bias_field(volume: np.ndarray, swing: float, rng: np.random.Generator, order
     for (i, j, k), c in zip(terms, rng.uniform(-1.0, 1.0, size=len(terms))):
         g += c * (axes[0] ** i)[:, None, None] * (axes[1] ** j)[None, :, None] * (axes[2] ** k)[None, None, :]
     lo, hi = float(g[mask].min()), float(g[mask].max())
-    field = np.ones_like(g) if hi - lo < 1e-12 else 1.0 + swing * (g - (lo + hi) / 2.0) / (hi - lo)
+    field = np.ones_like(g) if hi - lo < 1e-12 else 1.0 + 2.0 * swing * (g - (lo + hi) / 2.0) / (hi - lo)
     return _finalize(v * field, mask)
 
 
@@ -204,12 +205,19 @@ def _param_level(key: str, level: int):
     return values[level - 1]
 
 
-def apply_condition(volumes: Mapping[str, np.ndarray], condition_id: str, case_id: str) -> tuple[dict, dict]:
+def apply_condition(volumes: Mapping[str, np.ndarray], condition_id: str, case_id: str, *,
+                    rng: np.random.Generator | None = None) -> tuple[dict, dict]:
     """Apply one benchmark condition to a case's four raw sequences.
 
     Returns new volumes (unaffected sequences are copied unchanged) and a
     provenance record. Raises `LookupError` if any parameter the condition
     needs is still unresolved in `ml.eval.protocol`.
+
+    `rng`: by default (None), the noise and bias families draw from
+    `derive_seed(case_id, condition_id)` (DG-06, `degradation_seed`), exactly as
+    evaluation does. Training-time augmentation may pass its own generator
+    instead (`ml.train.degradation_sampler`); the record then says so, and its
+    `seed` is None. Every other family ignores `rng`.
     """
     missing = set(protocol.SEQUENCES) - set(volumes)
     if missing:
@@ -228,8 +236,11 @@ def apply_condition(volumes: Mapping[str, np.ndarray], condition_id: str, case_i
         out[a], out[b] = out[b].copy(), out[a].copy()
     else:
         target = out[cond.sequence]
-        seed = derive_seed(case_id, condition_id)
-        rng = np.random.default_rng(seed)
+        seed = derive_seed(case_id, condition_id) if rng is None else None
+        if rng is None:
+            rng = np.random.default_rng(seed)
+        else:
+            record["rng"] = "supplied"
         if cond.family == "noise":
             model = protocol.param("noise_model")
             fn = {"gaussian": gaussian_noise, "rician": rician_noise}[model]

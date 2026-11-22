@@ -89,15 +89,14 @@ def test_low_resolution_averages_along_the_slice_axis_only():
     assert np.allclose(out[:, :, 0], 1.0)  # far from the bright slice
 
 
-def test_bias_field_peak_to_peak_equals_swing():
+def test_bias_field_spans_plus_minus_swing():
     vol = _brain(shape=(30, 30, 30))
     out, _ = degrade.bias_field(vol, 0.5, np.random.default_rng(2))
     mask = vol != 0
     ratio = out[mask].astype(np.float64) / vol[mask]
-    assert ratio.max() - ratio.min() == pytest.approx(0.5, abs=1e-4)
-    assert ratio.min() >= 0.75 - 1e-4 and ratio.max() <= 1.25 + 1e-4
+    assert ratio.min() == pytest.approx(0.5, abs=1e-4) and ratio.max() == pytest.approx(1.5, abs=1e-4)
     with pytest.raises(ValueError):
-        degrade.bias_field(vol, 2.0, np.random.default_rng(0))
+        degrade.bias_field(vol, 1.0, np.random.default_rng(0))
 
 
 def test_ghosting_matches_closed_form():

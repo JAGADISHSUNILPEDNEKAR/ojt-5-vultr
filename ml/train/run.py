@@ -11,7 +11,8 @@ Before anything is read or written it refuses unless:
   root, so no other case, the locked hold-out included, is reachable through it;
 - every case folder is a real folder, or a link into one common folder, and holds exactly its five files: regular
   files, not links, with one link each (CODE-4);
-- the arm can train now: M2 and M3 wait for degradation augmentation (S10, S7, B4);
+- the arm can train now: M2 and M3 only once the register states every S10 setting, approved
+  (`DegradationAugmentation.from_protocol`; a confirmatory run also needs S7 and B4 approved);
 - for a confirmatory run: the git tree is clean, every decision the arm depends on is approved (`RunConfig`), and
   `--epochs` is the approved epoch budget;
 - a resumed run still has the input-file table it started with;
@@ -40,7 +41,7 @@ from ml.eval import caselists, protocol, subset
 from ml.train import manifest, recipe, trainer
 from ml.train.config import ConfirmatoryBlocked, RunConfig
 from ml.train.data import MODALITY_ORDER, GuardedCaseSource, PatchDataset, PreprocessedCache
-from ml.train.sampler import SequenceDropout
+from ml.train.sampler import DegradationAugmentation, SequenceDropout, UnresolvedDecision
 
 SCRIPT = "ml.train.run"
 
@@ -157,9 +158,14 @@ def main(argv=None, *, locked=None) -> int:
     try:
         train_ids, val_ids = read_drawn_lists(args.case_lists)
         check_data_root(args.data_root, [*train_ids, *val_ids])
-        if args.arm in ("M2", "M3"):
-            raise RunRefused(f"{args.arm} needs degradation augmentation, which waits for S10, S7 and B4")
-        config = RunConfig(args.arm, args.seed, args.purpose, epochs=args.epochs)
+        degradation = None
+        if args.arm in ("M2", "M3"):  # only once the register states every S10 setting, approved (L-5)
+            try:
+                degradation = DegradationAugmentation.from_protocol(args.arm)
+            except UnresolvedDecision as exc:
+                raise RunRefused(f"{args.arm} needs degradation augmentation, which waits for S10, S7 and B4: {exc}") from None
+        config = RunConfig(args.arm, args.seed, args.purpose, epochs=args.epochs,
+                           **({"degradation": degradation} if degradation is not None else {}))
         try:
             git = manifest.git_state(trainer.REPO_ROOT)
         except (OSError, subprocess.SubprocessError):
@@ -206,9 +212,9 @@ def main(argv=None, *, locked=None) -> int:
     session = manifest.session_entry(provider=args.provider, device=args.device, git=git, sources=[train_src, val_src],
                                      inputs_sha256=manifest.table_sha256(table), dependencies=config.dependencies())
 
-    dropout = SequenceDropout.from_protocol() if args.arm == "M1" else None
+    dropout = SequenceDropout.from_protocol() if args.arm in ("M1", "M3") else None  # S4: M1 and M3
     cache = (lambda src: PreprocessedCache(args.cache_dir, src)) if args.cache_dir else (lambda src: None)
-    train_ds = PatchDataset(train_src, augment=True, cache=cache(train_src), dropout=dropout, arm=args.arm)
+    train_ds = PatchDataset(train_src, augment=True, cache=cache(train_src), dropout=dropout, degradation=degradation, arm=args.arm)
     val_ds = PatchDataset(val_src, augment=False, cache=cache(val_src))
     manifest.open_session(run_dir, session)
     try:

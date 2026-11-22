@@ -164,7 +164,7 @@ def qc_figure(case_id: str, volumes: dict, seg: np.ndarray, seq: str, ghost_inte
                 swing = protocol.param("bias_field_peak_swing")[level - 1]
                 rng = np.random.default_rng(degrade.derive_seed(case_id, f"bias__{seq}__l{level}"))
                 out, _ = degrade.bias_field(clean, swing, rng, protocol.param("bias_field_order"))
-                label = f"L{level}: peak-to-peak {swing:g}"
+                label = f"L{level}: swing ±{swing:g}"
             else:
                 a = ghost_intensities[level - 1]
                 out, _ = degrade.ghosting(clean, a, protocol.param("ghosting_period"), protocol.param("ghosting_axis"), protocol.param("ghosting_restore_halfwidth"))

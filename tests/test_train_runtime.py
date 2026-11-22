@@ -140,14 +140,14 @@ def test_sequence_dropout_uses_the_approved_rate_and_never_drops_all_four():
         SequenceDropout(1.0)
 
 
-def test_degradation_augmentation_is_blocked_until_s10_is_decided():
+def test_degradation_augmentation_is_blocked_until_every_setting_is_given():
     open_ = DegradationAugmentation()
     assert open_.blockers("M0") == [] and open_.blockers("M1") == []
-    assert any("degradation_aug_probability is not approved" in b for b in open_.blockers("M2"))
+    assert any("graded degradation probability not set" in b for b in open_.blockers("M2"))  # S10 is registered (G1-M3); the setting is not
     m3 = open_.blockers("M3")
-    assert any("m3_swap_contrast_absent_aug_probability" in b for b in m3) and any("combine" in b for b in m3)
+    assert any("swap / contrast-absent probability not set" in b for b in m3) and any("combine" in b for b in m3)
     with pytest.raises(UnresolvedDecision):
-        DegradationAugmentation(graded_probability=0.5).require_resolved("M2")  # value given, decision not approved
+        DegradationAugmentation(graded_probability=0.5).require_resolved("M2")  # value given, training seed rule not given
 
 
 # -- run configuration -------------------------------------------------------------

@@ -15,7 +15,10 @@ sampling, §10 augmentation, §11 dataset and cache), with four changes:
   main process's when there are no workers.
 - **Arms.** Sequence dropout (S4, approved) is applied last, so a dropped channel
   stays exactly 0 as `sequence_dropout_unit` requires. Degradation augmentation
-  (M2, M3) is refused until S10, S7 and B4 are decided.
+  (M2, M3; `ml.train.degradation_sampler`, proposed) acts first, on the whole
+  case, from its raw crop. It is refused until `DegradationAugmentation.
+  require_resolved` passes: S10 approved, REG-10's key and a training-seed rule
+  registered. `ml.train.run` refuses M2 and M3 as before.
 - **Inputs (CODE-4 (d)).** Once a session's per-file table is verified against the
   training subset, `GuardedCaseSource.pin_reference` makes every later read check
   each file's SHA-256 against it, in `GuardedCaseSource.load` and in
@@ -37,6 +40,7 @@ from scipy import ndimage as ndi
 from ml.eval.runs import AccessDenied, check_case_access, normalize_case_id
 from ml.train import recipe
 from ml.train.runtime import _seed_worker, worker_seed
+from ml.train.degradation_sampler import DegradationSampler
 from ml.train.sampler import DegradationAugmentation, SequenceDropout
 
 MODALITY_ORDER = ("t1", "t1ce", "t2", "flair")
@@ -189,6 +193,23 @@ def preprocess(volumes: dict, seg_raw: np.ndarray | None, config: recipe.Preproc
                 seg_internal = seg_internal[crop_bbox]
     return {"image": image, "seg_internal": seg_internal, "crop_bbox": crop_bbox,
             "original_shape": raw_volumes[0].shape, "norm_stats": norm_stats}
+
+
+def raw_crop_case(volumes: dict, seg_raw: np.ndarray | None, config: recipe.PreprocessingConfig = recipe.PREPROCESSING) -> dict:
+    """`preprocess`, plus the raw (pre-z-score) crop it came from, for training-time degradation (L-4).
+
+    Everything outside the crop is background in all four sequences, so padding the raw crop back to
+    `original_shape` restores each raw volume exactly.
+    """
+    pre = preprocess(volumes, seg_raw, config)
+    bbox = pre["crop_bbox"] or tuple(slice(0, n) for n in pre["original_shape"])
+    raw_crop = np.stack([np.asarray(volumes[m], dtype=np.float32)[bbox] for m in MODALITY_ORDER], axis=0)
+    return {**pre, "crop_bbox": bbox, "raw_crop": raw_crop}
+
+
+def _normalise_raw_crop(raw_crop: np.ndarray, config: recipe.PreprocessingConfig = recipe.PREPROCESSING) -> np.ndarray:
+    """The normalised crop `preprocess` gives: the crop holds every foreground voxel, so per-channel z-scores match."""
+    return np.stack([foreground_zscore_normalize(ch, config.background_value)[0] for ch in raw_crop], axis=0)
 
 
 # -- §9.2 patch sampling -----------------------------------------------------------
@@ -358,6 +379,34 @@ class PreprocessedCache:
         os.replace(tmp, path)
         return {"image": pre["image"], "seg_internal": pre["seg_internal"]}
 
+    def get_raw_crop(self, case_id: str) -> dict:
+        """As `get`, plus the raw crop for training-time degradation (L-4).
+
+        The entry has its own file, so M0 and M1 entries are untouched. The normalised image is recomputed from the
+        raw crop by the same z-score `preprocess` uses.
+        """
+        paths = self.source.paths(case_id)
+        cid = self.source.require_authorised(case_id)
+        key = {"case_id": cid, "preprocessing": preprocessing_fingerprint(), "inputs": {s: _sha256(p) for s, p in paths.items()},
+               "content": "raw_crop"}
+        self.source.check_reference(cid, key["inputs"])
+        path = self.dir / f"{cid}_{preprocessing_fingerprint()}_rawcrop.npz"
+        if path.exists():
+            with np.load(path, allow_pickle=False) as z:
+                if json.loads(str(z["key"])) == key:
+                    bbox = tuple(slice(int(a), int(b)) for a, b in z["crop_bbox"])
+                    return {"image": _normalise_raw_crop(z["raw_crop"]), "seg_internal": z["seg_internal"], "raw_crop": z["raw_crop"],
+                            "crop_bbox": bbox, "original_shape": tuple(int(n) for n in z["original_shape"])}
+        raw = self.source.load(cid)
+        case = raw_crop_case(raw["volumes"], raw["seg_raw"])
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp.npz")
+        np.savez(tmp, raw_crop=case["raw_crop"], seg_internal=case["seg_internal"],
+                 crop_bbox=np.array([[s.start, s.stop] for s in case["crop_bbox"]], dtype=np.int64),
+                 original_shape=np.array(case["original_shape"], dtype=np.int64), key=np.array(json.dumps(key, sort_keys=True)))
+        os.replace(tmp, path)
+        return {k: case[k] for k in ("image", "seg_internal", "raw_crop", "crop_bbox", "original_shape")}
+
 
 class PatchDataset(torch.utils.data.Dataset):
     """Foreground-oversampled patches for training (augmented) or patch-level validation monitoring.
@@ -374,13 +423,16 @@ class PatchDataset(torch.utils.data.Dataset):
             raise ValueError("a patch dataset reads training or validation cases only")
         if (dropout is not None or degradation is not None) and not augment:
             raise ValueError("dropout and degradation augmentation are training-only (never at validation or test)")
-        if degradation is not None:
-            degradation.require_resolved(arm)  # raises while S10 is open
-            raise NotImplementedError("degradation augmentation waits for S10, S7 and B4 to be approved")
-        if arm in ("M2", "M3"):
-            raise NotImplementedError(f"{arm} needs degradation augmentation, which waits for S10, S7 and B4")
+        if degradation is not None and arm not in ("M2", "M3"):
+            raise ValueError("degradation augmentation is for M2 and M3 only")
+        if arm in ("M2", "M3") and augment and degradation is None:
+            raise ValueError(f"{arm} trains with degradation augmentation (S10)")
         if arm in ("M1", "M3") and augment and dropout is None:
             raise ValueError(f"{arm} trains with sequence dropout")
+        # refused while any S10 decision is open (UnresolvedDecision); nothing is defaulted
+        self.degrader = DegradationSampler.from_augmentation(degradation, arm) if degradation is not None else None
+        self.degradation = degradation
+        self.last_degradation = None  # the record of the most recent sample's degradation, for logs and tests
         self.source, self.cache, self.augment = source, cache, augment
         self.patch_size = tuple(patch_size)
         self.epoch_length = epoch_length or len(source.case_ids)
@@ -395,6 +447,11 @@ class PatchDataset(torch.utils.data.Dataset):
         return self.epoch_length
 
     def _case(self, case_id):
+        if self.degrader is not None:  # M2 and M3 degrade the raw crop (L-4)
+            if self.cache is not None:
+                return self.cache.get_raw_crop(case_id)
+            raw = self.source.load(case_id)
+            return raw_crop_case(raw["volumes"], raw["seg_raw"])
         if self.cache is not None:
             return self.cache.get(case_id)
         raw = self.source.load(case_id)
@@ -403,7 +460,10 @@ class PatchDataset(torch.utils.data.Dataset):
     def __getitem__(self, idx: int):
         case_id = self.source.case_ids[idx % len(self.source.case_ids)]
         case = self._case(case_id)
-        image, seg, _ = sample_patch(case["image"], case["seg_internal"], self.patch_size,
+        image = case["image"]
+        if self.degrader is not None:  # first, on the whole case: graded on the raw crop, structural on the channels
+            image, self.last_degradation = self.degrader(case, case_id, self.rng)
+        image, seg, _ = sample_patch(image, case["seg_internal"], self.patch_size,
                                      recipe.PATCH.foreground_oversample_fraction, self.rng)
         if self.augment:
             image, seg = self.augmenter(image, seg, self.rng)

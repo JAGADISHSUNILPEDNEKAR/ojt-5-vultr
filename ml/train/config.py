@@ -20,7 +20,7 @@ from ml.train.sampler import DegradationAugmentation
 
 ARMS = ("M0", "M1", "M2", "M3")
 PURPOSES = ("development", "confirmatory")
-PLANNED_SEEDS = {"M0": (0, 1, 2), "M1": (0,), "M2": (0,), "M3": (0, 1, 2)}  # `training_seeds` (B5, PROPOSED)
+PLANNED_SEEDS = {"M0": (0, 1, 2), "M1": (0,), "M2": (0,), "M3": (0, 1, 2)}  # `training_seeds` (B5; APPROVED as REG-2, 2026-10-30)
 
 _POLICIES = ("training_recipe", "run_invalidation_criteria", "retry_policy", "compute_logging", "artifact_retention")  # REG-6, REG-5a to 5d (CODE-2 v3)
 _COMMON = ("checkpoint_selection", "epoch_budget", "training_seeds", "worker_seeding", "validation_split",

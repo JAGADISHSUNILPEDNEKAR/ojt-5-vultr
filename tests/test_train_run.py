@@ -122,10 +122,12 @@ def test_a_confirmatory_run_must_train_for_the_approved_budget(synthetic_root, s
 
 
 @pytest.mark.parametrize("arm", ["M2", "M3"])
-def test_arms_with_degradation_augmentation_are_refused(synthetic_root, syn_locked, drawn, tmp_path, capsys, arm):
-    assert entry.main(_argv(tmp_path, synthetic_root, _lists(tmp_path), arm=arm), locked=syn_locked) == 2
-    assert "S10, S7 and B4" in capsys.readouterr().err
-    assert not (tmp_path / "run").exists()
+def test_arms_with_degradation_augmentation_are_built_from_the_register(synthetic_root, syn_locked, drawn, tmp_path, monkeypatch, capsys, arm):
+    # G1-M3 registered S10, S7 and B4: the run script no longer refuses M2 and M3 for them (fake trainer; development)
+    monkeypatch.setattr(entry.trainer, "train", fake_trainer("complete"))
+    assert entry.main(_argv(tmp_path, synthetic_root, _lists(tmp_path), arm=arm, seed="99"), locked=syn_locked) == 0
+    assert "S10, S7 and B4" not in capsys.readouterr().err
+    assert (tmp_path / "run" / "config.json").exists()
 
 
 def test_a_run_outside_a_git_checkout_is_refused(synthetic_root, syn_locked, drawn, tmp_path, monkeypatch, capsys):
