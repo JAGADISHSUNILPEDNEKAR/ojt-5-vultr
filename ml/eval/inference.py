@@ -9,6 +9,7 @@ reads files: `ml.eval.evaluate` reads cases through the access guard.
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 
 import numpy as np
@@ -20,6 +21,21 @@ from ml.train import recipe
 CC_MIN_VOXELS = 50
 GAUSSIAN_SIGMA_SCALE = 0.125
 RAW_LABELS = (0, 1, 2, 4)
+
+
+@contextlib.contextmanager
+def deterministic_inference():
+    """Deterministic cuDNN (no autotuning) for the duration of an evaluation; the previous settings are restored on exit.
+
+    Yields the flags in force, for the evaluation manifest. Inference is otherwise unchanged.
+    """
+    previous = (torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    try:
+        yield {"cudnn_deterministic": True, "cudnn_benchmark": False}
+    finally:
+        torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = previous
 
 
 def make_uniform_weight_kernel(patch_size):
@@ -117,14 +133,37 @@ def restore_prediction_to_original_space(pred_cropped: np.ndarray, original_shap
     return full
 
 
+def restore_probabilities_to_original_space(prob_map: np.ndarray, original_shape: tuple, crop_bbox) -> np.ndarray:
+    """Embed a cropped (classes, D, H, W) probability map in the original grid; outside the crop, background has probability 1."""
+    if crop_bbox is None:
+        return prob_map
+    full = np.zeros((prob_map.shape[0], *original_shape), dtype=prob_map.dtype)
+    full[0] = 1.0
+    full[(slice(None),) + tuple(crop_bbox)] = prob_map
+    return full
+
+
 def predict_case(preprocessed: dict, model, *, device, patch_size=recipe.PATCH.selected_size,
-                 overlap: float = recipe.PATCH.sliding_window_overlap) -> np.ndarray:
-    """Raw BraTS labels {0, 1, 2, 4} on the original grid, from `ml.train.data.preprocess` output."""
+                 overlap: float = recipe.PATCH.sliding_window_overlap, return_probs: bool = False):
+    """Raw BraTS labels {0, 1, 2, 4} on the original grid, from `ml.train.data.preprocess` output.
+
+    With `return_probs`, also the Gaussian-weighted softmax over internal classes {0, 1, 2, 3}, before argmax and before the
+    connected-component filter, on the original grid (for detectors computed in-session). The labels are the same either way.
+    """
     prob_map = sliding_window_infer(preprocessed["image"], model, device=device, patch_size=patch_size, overlap=overlap,
                                     weight_kernel_fn=make_gaussian_weight_kernel)
+    return labels_from_probabilities(prob_map, preprocessed, return_probs=return_probs)
+
+
+def labels_from_probabilities(prob_map: np.ndarray, preprocessed: dict, *, return_probs: bool = False):
+    """predict_case's post-processing of a cropped softmax map: argmax, the CC filter, internal 3 -> raw 4, and restoration to
+    the original grid (with the probabilities too, if asked). Shared by the identity pass and every TTA pass."""
     pred_internal = connected_component_filter(np.argmax(prob_map, axis=0).astype(np.uint8))
     pred_raw = pred_internal.copy()
     pred_raw[pred_internal == 3] = 4
     if not set(np.unique(pred_raw).tolist()) <= set(RAW_LABELS):
         raise AssertionError("prediction holds labels outside {0, 1, 2, 4} after the 3 -> 4 mapping")
-    return restore_prediction_to_original_space(pred_raw, preprocessed["original_shape"], preprocessed["crop_bbox"])
+    labels = restore_prediction_to_original_space(pred_raw, preprocessed["original_shape"], preprocessed["crop_bbox"])
+    if not return_probs:
+        return labels
+    return labels, restore_probabilities_to_original_space(prob_map, preprocessed["original_shape"], preprocessed["crop_bbox"])

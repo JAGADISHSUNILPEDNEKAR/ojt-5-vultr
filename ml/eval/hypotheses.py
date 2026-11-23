@@ -7,12 +7,14 @@ bootstrap resamples *patients*: one draw keeps all of a patient's conditions
 and arms together (patient-clustered), using the register's percentile method,
 10,000 resamples and seed 0 unless told otherwise.
 
-One convention the register does not fix is a p-value from a bootstrap test.
-H3's decision needs one (Holm over its 2 contrasts), and so do H2's per-region
-"partially supported" claims (Holm over 3). Those parts return an explicit
-`BOOTSTRAP_P_BLOCKER` instead of a number, and H3's overall decision is `None`
-(not decidable) until the convention is approved. A method is proposed, not
-approved, in docs/research/bootstrap_pvalue_proposal.md.
+H3's decision needs a bootstrap-test p-value (Holm over its 2 contrasts), and so
+do H2's per-region "partially supported" claims (Holm over 3). The method is your
+D6 (`pvalue_percentile_inversion`, `stats.bootstrap_test_pvalue`) on the same
+replicates as the CI. It is computed only when `pvalue_blocker` finds nothing:
+the three p-value keys APPROVED, B equal to `bootstrap_resamples`, n at or above
+its guard (H2 100, H3 95) and equal to the calibrated n = 250 (D11). Otherwise
+those parts carry the blocker's reason instead of a number, and H3's decision is
+`None` (not decidable). No fallback replaces a blocked p-value.
 """
 
 from __future__ import annotations
@@ -25,6 +27,24 @@ from ml.eval.metrics import REGIONS
 from ml.eval.protocol import CLEAN, GRADED_FAMILIES, PRIMARY_CONDITIONS
 
 BOOTSTRAP_P_BLOCKER = "BLOCKED: the p-value convention for a bootstrap test is not in the protocol register"
+PVALUE_KEYS = ("pvalue_percentile_inversion", "pvalue_sidedness", "inference_min_patients")
+MIN_PATIENTS = {"H2": 100, "H3": 95}  # inference_min_patients (D11) 2: implementation guards, not authorisations
+
+
+def pvalue_blocker(hypothesis: str, n: int, n_resamples: int) -> str | None:
+    """Why a bootstrap-test p-value may not be computed here, or None. D11: the floors are guards; a claim needs n = 250."""
+    for key in PVALUE_KEYS:
+        if key not in protocol.PARAMS_BY_KEY or protocol.review_status(key) != "APPROVED":
+            return f"BLOCKED: {key} is not approved"
+    if protocol.review_status("bootstrap_resamples") != "APPROVED" or n_resamples != protocol.param("bootstrap_resamples"):
+        return "BLOCKED: B is not the approved bootstrap_resamples"
+    if n < MIN_PATIENTS[hypothesis]:
+        return f"BLOCKED: n = {n} is below {hypothesis}'s implementation guard of {MIN_PATIENTS[hypothesis]} (inference_min_patients)"
+    if n != stats.CALIBRATED_N:
+        return f"BLOCKED: the realised n = {n} is not the calibrated n = {stats.CALIBRATED_N}; the gate must first be rerun at this n (inference_min_patients)"
+    if stats.CALIBRATED_N not in stats.FROZEN_INDEX_MATRICES:
+        return f"BLOCKED: the index matrix for n = {stats.CALIBRATED_N} is not frozen (T-1; RV-C D14)"
+    return None
 
 # H1 (S2): single-sequence primary conditions; swaps and contrast-absent are tier 2.
 H1_CONTRASTS = {
@@ -61,13 +81,26 @@ def _cube(per_case: pd.DataFrame, *, model_ids, region: str, conditions, value: 
 def patient_cluster_bootstrap(cube: np.ndarray, statistic, *, n_resamples: int = stats.DEFAULT_N_RESAMPLES,
                               seed: int = stats.DEFAULT_BOOTSTRAP_SEED, confidence: float = stats.DEFAULT_CONFIDENCE) -> dict:
     """Percentile CI of `statistic(cube)`, resampling patients (axis 0) with all their entries."""
-    rng = np.random.default_rng(seed)
     n = cube.shape[0]
-    boots = np.array([statistic(cube[rng.integers(0, n, size=n)]) for _ in range(n_resamples)])
+    index = stats.bootstrap_index_matrix(n, n_resamples, seed)  # the same draws, in the same order, as one row per replicate
+    digest = stats.index_matrix_sha256(index)
+    if n in stats.FROZEN_INDEX_MATRICES and digest != stats.FROZEN_INDEX_MATRICES[n]:
+        raise stats.IndexMatrixMismatch(f"the index matrix at the frozen n = {n} is not the frozen one; nothing is computed (RV-C D14)")
+    boots = np.array([statistic(cube[row]) for row in index])
     alpha = (1.0 - confidence) / 2.0
     low, high = np.quantile(boots, [alpha, 1.0 - alpha])
     return {"estimate": float(statistic(cube)), "ci_low": float(low), "ci_high": float(high), "n_patients": n,
-            "n_resamples": n_resamples, "seed": seed, "method": "percentile, patient-clustered"}
+            "n_resamples": n_resamples, "seed": seed, "method": "percentile, patient-clustered",
+            "replicates": boots, "index_sha256": digest, "numpy_version": stats.numpy_version()}
+
+
+def _bootstrap_p(boot: dict, hypothesis: str) -> dict:
+    """D6's p-value on the CI's own replicates (the estimate minus nothing: the test is of 0), or the blocker's reason."""
+    reason = pvalue_blocker(hypothesis, boot["n_patients"], boot["n_resamples"])
+    if reason:
+        return {"p_value": None, "p_status": reason, "tie_mass": None}
+    p = stats.bootstrap_test_pvalue(boot["replicates"])
+    return {"p_value": p["p_value"], "p_status": p["status"], "tie_mass": p["tie_mass"]}
 
 
 # -- H1 -------------------------------------------------------------------------------
@@ -119,11 +152,12 @@ def h2_region(per_case, region: str, *, model_new: str = "M3", model_ref: str = 
                                n_resamples=n_resamples, seed=seed)
     _, cube = _cube(per_case, model_ids=[model_ref, model_new], region=region, conditions=list(PRIMARY_CONDITIONS))
     wd = patient_cluster_bootstrap(cube, _worst_decile_gain, n_resamples=n_resamples, seed=seed)
+    p = _bootstrap_p(wd, "H2")
     return {"region": region, "model_new": model_new, "model_ref": model_ref, "n": ni["n"],
             "ni_mean_difference_points": ni["mean_difference_points"], "ni_ci_low": ni["ci_low"], "ni_ci_high": ni["ci_high"],
             "ni_conclusion": ni["conclusion"], "worst_decile_gain": wd["estimate"], "wd_ci_low": wd["ci_low"],
-            "wd_ci_high": wd["ci_high"], "wd_gain_above_zero": wd["ci_low"] > 0, "p_worst_decile": None,
-            "p_status": BOOTSTRAP_P_BLOCKER}
+            "wd_ci_high": wd["ci_high"], "wd_gain_above_zero": wd["ci_low"] > 0, "p_worst_decile": p["p_value"],
+            "p_status": p["p_status"], "tie_mass": p["tie_mass"], "index_sha256": wd["index_sha256"]}
 
 
 def h2(per_case, *, model_new: str = "M3", model_ref: str = "M0", n_resamples: int = stats.DEFAULT_N_RESAMPLES,
@@ -131,8 +165,17 @@ def h2(per_case, *, model_new: str = "M3", model_ref: str = "M0", n_resamples: i
     """H2 (S5, S9): supported only if all 3 regions are non-inferior AND all 3 worst-decile-gain CIs lie above 0."""
     rows = [h2_region(per_case, r, model_new=model_new, model_ref=model_ref, n_resamples=n_resamples, seed=seed) for r in REGIONS]
     supported = all(r["ni_conclusion"] == "non-inferior" and r["wd_gain_above_zero"] for r in rows)
+    blocked = [r["p_status"] for r in rows if r["p_worst_decile"] is None]
+    if blocked:
+        partial = blocked[0]
+    else:  # Holm over the 3 regions; a claim also needs the estimate in H2's direction (gain > 0) and its CI above 0
+        adjusted = stats.holm_adjust([r["p_worst_decile"] for r in rows])
+        partial = {r["region"]: bool(r["ni_conclusion"] == "non-inferior" and r["wd_gain_above_zero"] and r["worst_decile_gain"] > 0
+                                     and a < 0.05) for r, a in zip(rows, adjusted)}
+        for r, a in zip(rows, adjusted):
+            r["p_holm"] = float(a)
     return {"hypothesis": "H2", "supported": bool(supported), "rows": rows,
-            "per_region_partial_claims": BOOTSTRAP_P_BLOCKER, "rule": protocol.param("h2_decision_rule")}
+            "per_region_partial_claims": partial, "rule": protocol.param("h2_decision_rule")}
 
 
 # -- H3 -------------------------------------------------------------------------------
@@ -165,18 +208,26 @@ def h3_contrast(per_case, detector_scores, *, detector: str, baseline: str = "en
         planes.append(s[:, :, 0])
     cube = np.stack([risk, *planes], axis=2)
     boot = patient_cluster_bootstrap(cube, _aurc_difference, n_resamples=n_resamples, seed=seed)
+    p = _bootstrap_p(boot, "H3")
     risk_flat = risk.ravel()
     return {"detector": detector, "baseline": baseline, "model_id": model_id, "n_patients": boot["n_patients"],
             "n_conditions": len(conds), "aurc_baseline": detection.aurc(risk_flat, -planes[0].ravel()),
             "aurc_detector": detection.aurc(risk_flat, -planes[1].ravel()), "aurc_difference": boot["estimate"],
             "ci_low": boot["ci_low"], "ci_high": boot["ci_high"], "ci_excludes_zero": boot["ci_low"] > 0 or boot["ci_high"] < 0,
-            "p_value": None, "p_status": BOOTSTRAP_P_BLOCKER}
+            "p_value": p["p_value"], "p_status": p["p_status"], "tie_mass": p["tie_mass"], "index_sha256": boot["index_sha256"]}
 
 
 def h3(per_case, detector_scores, *, model_id: str = "M0", n_resamples: int = stats.DEFAULT_N_RESAMPLES,
        seed: int = stats.DEFAULT_BOOTSTRAP_SEED) -> dict:
-    """H3 (S5): estimates and CIs for both contrasts; the decision waits for the bootstrap p-value convention."""
+    """H3 (S5): supported if a detector has lower AURC than entropy (difference > 0), its CI excludes 0 and its Holm-adjusted
+    (over the 2 contrasts) p is below 0.05; None (not decidable) while a p-value is blocked. External validity is separate."""
     rows = [h3_contrast(per_case, detector_scores, detector=d, model_id=model_id, n_resamples=n_resamples, seed=seed)
             for d in ("tta_disagreement", "ensemble_disagreement")]
-    return {"hypothesis": "H3", "supported": None, "blocked_by": BOOTSTRAP_P_BLOCKER, "rows": rows,
-            "rule": protocol.param("h3_decision_rule")}
+    blocked = [r["p_status"] for r in rows if r["p_value"] is None]
+    if blocked:
+        return {"hypothesis": "H3", "supported": None, "blocked_by": blocked[0], "rows": rows, "rule": protocol.param("h3_decision_rule")}
+    adjusted = stats.holm_adjust([r["p_value"] for r in rows])
+    for r, a in zip(rows, adjusted):
+        r["p_holm"] = float(a)
+    supported = any(r["aurc_difference"] > 0 and r["ci_low"] > 0 and r["p_holm"] < 0.05 for r in rows)
+    return {"hypothesis": "H3", "supported": bool(supported), "blocked_by": None, "rows": rows, "rule": protocol.param("h3_decision_rule")}

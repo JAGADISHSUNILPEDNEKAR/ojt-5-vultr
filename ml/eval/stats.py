@@ -312,3 +312,52 @@ def describe_dice(
         "n_below": int(np.count_nonzero(arr < threshold)),
         "min": float(arr.min()),
     }
+
+
+# -- the bootstrap test p-value (pvalue_percentile_inversion, D6) ------------------------------------------------------
+
+CALIBRATED_N = 250  # inference_min_patients (D11): bootstrap-test claims need the realised n to equal the calibrated n
+# RV-C, your D14: "The frozen matrix SHA-256 and NumPy version must be recorded for each calibrated n." Empty until T-1 records
+# them under G1-EVAL-B; filled only by that act. "A hash mismatch at a frozen n must block the analysis."
+FROZEN_INDEX_MATRICES: dict[int, str] = {}
+
+
+class IndexMatrixMismatch(RuntimeError):
+    """The index matrix drawn at a frozen n is not the frozen one; the analysis stops (RV-C D14 point 3)."""
+
+
+def numpy_version() -> str:
+    return np.__version__
+
+
+def bootstrap_index_matrix(n: int, n_resamples: int = DEFAULT_N_RESAMPLES, seed: int = DEFAULT_BOOTSTRAP_SEED) -> np.ndarray:
+    """Whole-patient resampling indices, one row per replicate (B x n), from numpy default_rng(seed); row b is replicate b."""
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1 or isinstance(n_resamples, bool) or not isinstance(n_resamples, int) or n_resamples < 1:
+        raise ValueError("n and n_resamples must be positive integers")
+    return np.random.default_rng(seed).integers(0, n, size=(n_resamples, n))
+
+
+def index_matrix_sha256(index_matrix: np.ndarray) -> str:
+    """SHA-256 of the index matrix as little-endian int64, row-major, so it can be recorded and checked."""
+    import hashlib
+
+    return hashlib.sha256(np.ascontiguousarray(index_matrix, dtype="<i8").tobytes()).hexdigest()
+
+
+def bootstrap_test_pvalue(replicates) -> dict:
+    """D6: p = min(1, 2·min(P−, P+)), P− = (1 + #{θ* ≤ 0})/(B + 1), P+ = (1 + #{θ* ≥ 0})/(B + 1).
+
+    Ties count in both tails; a degenerate distribution (every replicate equal) gives p = 1; the tie mass #{θ* = 0}/B is
+    returned with every p. Nothing here chooses a direction: that is the claim's own rule.
+    """
+    t = np.asarray(replicates, dtype=float)
+    if t.ndim != 1 or t.size == 0 or not np.all(np.isfinite(t)):
+        raise ValueError("replicates must be a non-empty 1-D array of finite values")
+    b = t.size
+    ties = int(np.count_nonzero(t == 0.0))
+    p_minus = (1 + int(np.count_nonzero(t <= 0.0))) / (b + 1)
+    p_plus = (1 + int(np.count_nonzero(t >= 0.0))) / (b + 1)
+    if np.all(t == t[0]):
+        return {"p_value": 1.0, "p_minus": p_minus, "p_plus": p_plus, "tie_mass": ties / b, "n_resamples": b, "status": "degenerate"}
+    return {"p_value": min(1.0, 2.0 * min(p_minus, p_plus)), "p_minus": p_minus, "p_plus": p_plus, "tie_mass": ties / b,
+            "n_resamples": b, "status": "ok"}

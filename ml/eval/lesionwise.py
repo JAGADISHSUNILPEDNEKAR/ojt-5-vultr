@@ -76,6 +76,7 @@ _DILATION_18 = ndi.generate_binary_structure(3, 2)
 
 TAG_OK = "ok"
 TAG_NOTHING_SCORED = "no_scored_lesions_no_fp"  # zero denominator: Dice 1, HD95 0
+TAG_INFERENCE_FAILED = "inference_failed_worst"  # failed_case_policy (REG-12, P1): Dice 0, HD95 374 whatever the reference
 
 
 class LesionWiseNotReportable(RuntimeError):

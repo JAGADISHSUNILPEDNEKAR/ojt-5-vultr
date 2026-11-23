@@ -14,6 +14,7 @@ from ml.eval import lesionwise as lw
 from ml.eval import metrics as m
 from ml.eval import protocol as p
 from ml.eval import results as r
+from ml.eval import table_integrity
 
 SHAPE = (24, 24, 24)
 ONE = (1.0, 1.0, 1.0)
@@ -67,8 +68,8 @@ def test_real_rows_with_lesion_columns_pass_every_check():
 
 def test_discover_results_reads_tables_with_and_without_lesion_columns(tmp_path):
     (tmp_path / "per_case").mkdir()
-    per_case_rows().to_csv(tmp_path / "per_case" / "with.csv", index=False)
-    per_case_rows(lesions=False).assign(seed=1).to_csv(tmp_path / "per_case" / "without.csv", index=False)
+    for name, frame in (("with.csv", per_case_rows()), ("without.csv", per_case_rows(lesions=False).assign(seed=1))):
+        table_integrity.write_table_with_manifest(tmp_path / "per_case" / name, table_integrity.table_bytes(frame), {})
     found = r.discover_results(tmp_path, r.InputRegistry())
     assert len(found["per_case"]) == 2 * 4 * 3
     # mixing them leaves lesion values missing in some rows, which validation reports

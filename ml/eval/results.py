@@ -11,6 +11,12 @@ runs (none exist yet)::
     per_case/<anything>.csv    rows in PER_CASE_COLUMNS (+ optional columns)
     detectors/<anything>.csv   rows in DETECTOR_COLUMNS
 
+Each table has its manifest beside it, ``<anything>.csv.manifest.json``, whose
+``output_sha256`` is the SHA-256 of the table's bytes (written by
+`table_integrity.write_table_with_manifest`, as `ml.eval.evaluate` does). A
+table whose manifest is missing, malformed or does not match is never read:
+`discover_results` raises `table_integrity.ResultIntegrityError`.
+
 Lesion-wise metrics (S8, S8a) are optional per-case columns, LESION_COLUMNS:
 all of them or none. Their HD95 follows the official BraTS 2023 area-weighted
 convention (`lesion_hd95_convention`), a different metric from whole-region
@@ -30,7 +36,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ml.eval import lesionwise, metrics
+from ml.eval import lesionwise, metrics, table_integrity
 from ml.eval.detection import LEGACY_ONE_SIDED_TAG
 from ml.eval.protocol import (
     EVIDENCE_LABELS,
@@ -53,10 +59,11 @@ PER_CASE_COLUMNS = KEY_COLUMNS + [
 ]
 OPTIONAL_COLUMNS = ["vol_pred_ml", "vol_ref_ml", "vol_err_ml", "abs_vol_err_ml", "sensitivity", "precision"]
 LESION_COLUMNS = lesionwise.LESION_COLUMNS  # optional, but all or none
+INFERENCE_COLUMNS = ["inference_failed", "inference_attempts"]  # optional, but both or neither (failed_case_policy)
 DETECTOR_COLUMNS = ["case_id", "cohort", "model_id", "seed", "condition_id", "detector", "score", "source_file", "source_sha256"]
 
 KNOWN_DICE_TAGS = frozenset(
-    {metrics.TAG_OK, metrics.TAG_BOTH_EMPTY, metrics.TAG_REF_EMPTY, metrics.TAG_PRED_EMPTY, LEGACY_ONE_SIDED_TAG}
+    {metrics.TAG_OK, metrics.TAG_BOTH_EMPTY, metrics.TAG_REF_EMPTY, metrics.TAG_PRED_EMPTY, LEGACY_ONE_SIDED_TAG, metrics.TAG_INFERENCE_FAILED}
 )
 ONE_SIDED_TAGS = frozenset({metrics.TAG_REF_EMPTY, metrics.TAG_PRED_EMPTY, LEGACY_ONE_SIDED_TAG})
 
@@ -243,7 +250,29 @@ def validate_per_case(df: pd.DataFrame) -> pd.DataFrame:
     add("mixed metric implementations in one table", "error", int(df["metric_impl"].nunique() > 1))
     if any(c in df.columns for c in LESION_COLUMNS):  # tables without lesion-wise columns are checked as before
         _validate_lesion_columns(df, add)
+    if any(c in df.columns for c in INFERENCE_COLUMNS):  # tables without them are checked as before
+        _validate_inference_columns(df, add)
     return pd.DataFrame(issues, columns=["check", "severity", "n", "detail"])
+
+
+def _validate_inference_columns(df: pd.DataFrame, add) -> None:
+    """failed_case_policy (REG-12, P1): a failed case-condition is kept, at the worst value of every metric, after every allowed attempt."""
+    missing = [c for c in INFERENCE_COLUMNS if c not in df.columns]
+    add("inference columns complete (both or neither)", "error", len(missing), ", ".join(missing))
+    if missing:
+        return
+    failed = df["inference_failed"].map({True: True, False: False, "True": True, "False": False})
+    attempts = pd.to_numeric(df["inference_attempts"], errors="coerce")
+    add("inference_failed not boolean", "error", failed.isna())
+    add("inference_attempts not 1 or 2", "error", ~attempts.isin([1, 2]))
+    add("failed inference before the retry", "error", failed.eq(True) & ~attempts.eq(2))
+    dice = pd.to_numeric(df["dice"], errors="coerce")
+    hd = pd.to_numeric(df["hd95_mm"], errors="coerce")
+    worst = df["dice_tag"].eq(metrics.TAG_INFERENCE_FAILED) & dice.eq(0.0) & hd.eq(metrics.HD95_EMPTY_PENALTY_MM)
+    add("failed inference not scored at the worst values", "error", failed.eq(True) & ~worst)
+    add("worst-value tag on a case-condition whose inference succeeded", "error",
+        failed.eq(False) & df["dice_tag"].eq(metrics.TAG_INFERENCE_FAILED))
+    add("case-conditions scored as failed inference (kept, never dropped)", "info", failed.eq(True))
 
 
 def _validate_lesion_columns(df: pd.DataFrame, add) -> None:
@@ -265,8 +294,12 @@ def _validate_lesion_columns(df: pd.DataFrame, add) -> None:
     add("lesion_n_ref != lesion_n_detected + lesion_n_missed", "error", ref != det + mis)
     tag = df["lesion_tag"]
     nothing = tag.eq(lesionwise.TAG_NOTHING_SCORED)
-    add("unknown lesion tag", "error", ~tag.isin({lesionwise.TAG_OK, lesionwise.TAG_NOTHING_SCORED}))
-    add("lesion tag disagrees with counts (nothing scored iff no scored lesion and no FP)", "error", nothing != (ref + fp).eq(0))
+    worst = tag.eq(lesionwise.TAG_INFERENCE_FAILED)
+    add("unknown lesion tag", "error", ~tag.isin({lesionwise.TAG_OK, lesionwise.TAG_NOTHING_SCORED, lesionwise.TAG_INFERENCE_FAILED}))
+    add("lesion tag disagrees with counts (nothing scored iff no scored lesion and no FP)", "error", ~worst & (nothing != (ref + fp).eq(0)))
+    add("worst-value lesion row not at Dice 0 and HD95 374 with every reference lesion missed", "error",
+        worst & ~(ld.eq(0.0) & lh.eq(metrics.HD95_EMPTY_PENALTY_MM) & det.eq(0) & fp.eq(0) & mis.eq(ref)))
+    add("lesion-wise worst-value tag without the whole-region one", "error", worst != df["dice_tag"].eq(metrics.TAG_INFERENCE_FAILED))
     add("nothing-scored row with lesion Dice != 1 or HD95 != 0", "error", nothing & ~(ld.eq(1.0) & lh.eq(0.0)))
     add("false-positive-only row with lesion Dice != 0 or HD95 != 374", "error",
         ref.eq(0) & fp.gt(0) & ~(ld.eq(0.0) & lh.eq(metrics.HD95_EMPTY_PENALTY_MM)))
@@ -295,14 +328,33 @@ def check_matched_cases(df: pd.DataFrame, by: str = "model_id", within=("cohort"
     return pd.DataFrame(rows)
 
 
-def seed_average(df: pd.DataFrame, value: str = "dice") -> pd.DataFrame:
+def seed_average(df: pd.DataFrame, value: str = "dice", seeds=None) -> pd.DataFrame:
     """One value per case: the mean across seeds, with the seed count and SD (ST-07).
+
+    `seeds`, when given, averages over exactly those seeds and refuses any case group that lacks one of them. That is the
+    mechanism a matched-seed rule needs; which seeds a contrast uses is the register's `seed_handling` decision, not this
+    function's. Without `seeds`, every seed present is averaged, as before.
 
     Lesion-wise columns are refused unless their decisions are approved
     (`lesionwise.require_reportable`); lesion-wise HD95 keeps its convention label.
     """
     lesionwise.require_reportable(value)
     keys = [c for c in KEY_COLUMNS if c != "seed"]
+    if seeds is not None:
+        seeds = list(seeds) if not isinstance(seeds, (str, bytes)) else None
+        if seeds is None or any(isinstance(s, bool) or not isinstance(s, (int, np.integer)) for s in seeds):
+            raise ValueError("seeds must be listed explicitly as integers; nothing is averaged")
+        table_seeds = pd.to_numeric(df["seed"], errors="coerce")
+        if not (np.isfinite(table_seeds) & (table_seeds == np.floor(table_seeds))).all():
+            raise ValueError("the table holds non-integer seeds; nothing is averaged")
+        wanted = tuple(sorted({int(s) for s in seeds}))
+        if not wanted:
+            raise ValueError("seeds, when given, must name at least one seed")
+        present = df.groupby(keys, sort=True)["seed"].agg(lambda s: frozenset(int(x) for x in s))
+        lacking = present[present.map(lambda have: not set(wanted) <= have)]
+        if len(lacking):
+            raise ValueError(f"{len(lacking)} case group(s) lack one of the seeds {list(wanted)}; nothing is averaged")
+        df = df[df["seed"].astype(int).isin(wanted)]
     grouped = df.groupby(keys, sort=True)[value]
     out = grouped.agg(value="mean", n_seeds="count", seed_sd="std").reset_index().rename(columns={"value": value})
     if value == "lesion_hd95_mm":
@@ -325,8 +377,10 @@ def discover_results(root: Path, registry: InputRegistry) -> dict:
         found[f"{kind}_files"] = [registry.display(f) for f in files]
         frames = []
         for f in files:
-            registry.add(f, f"{kind} results")
-            frame = pd.read_csv(f)
+            frame, _, digest = table_integrity.read_verified_table(f)  # the manifest is verified before the table is used
+            if registry.add(f, f"{kind} results")["sha256"] != digest:
+                raise table_integrity.ResultIntegrityError(f"{registry.display(f)} changed while it was being read")
+            registry.add(table_integrity.manifest_path(f), f"{kind} results manifest")
             missing = [c for c in columns if c not in frame.columns]
             if missing:
                 raise ValueError(f"{f}: missing schema columns {missing}")

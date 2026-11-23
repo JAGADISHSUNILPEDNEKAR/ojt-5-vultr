@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score, roc_curve
 
-from ml.eval.metrics import TAG_BOTH_EMPTY, TAG_OK, TAG_PRED_EMPTY, TAG_REF_EMPTY
+from ml.eval.metrics import TAG_BOTH_EMPTY, TAG_INFERENCE_FAILED, TAG_OK, TAG_PRED_EMPTY, TAG_REF_EMPTY
 from ml.eval.stats import as_case_values
 
 # The Kaggle notebook's tag for "exactly one mask empty", direction not recorded.
@@ -39,7 +39,7 @@ def region_failed(dice: float, tag: str, threshold: float) -> bool:
     """
     if tag == TAG_BOTH_EMPTY:
         return False
-    if tag in (TAG_REF_EMPTY, TAG_PRED_EMPTY, LEGACY_ONE_SIDED_TAG):
+    if tag in (TAG_REF_EMPTY, TAG_PRED_EMPTY, LEGACY_ONE_SIDED_TAG, TAG_INFERENCE_FAILED):  # P1: failed inference is a failure
         return True
     if tag == TAG_OK:
         if not math.isfinite(dice):

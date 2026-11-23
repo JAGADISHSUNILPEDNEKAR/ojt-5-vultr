@@ -64,6 +64,7 @@ TAG_REF_EMPTY = "ref_empty_pred_nonempty"
 TAG_PRED_EMPTY = "pred_empty_ref_nonempty"
 TAG_UNDEFINED_REF_EMPTY = "undefined_ref_empty"
 TAG_UNDEFINED_PRED_EMPTY = "undefined_pred_empty"
+TAG_INFERENCE_FAILED = "inference_failed_worst"  # failed_case_policy (REG-12, P1): every metric at its worst value
 
 # 6-connectivity, the usual definition of a voxel surface.
 _SURFACE_STRUCTURE = ndi.generate_binary_structure(3, 1)
