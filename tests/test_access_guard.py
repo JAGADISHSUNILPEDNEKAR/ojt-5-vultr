@@ -106,7 +106,7 @@ def test_malformed_requests_fail_closed_even_when_disjoint(locked, log, bad):
 
 
 def test_approval_ref_alone_does_not_open_access_before_freeze(locked, log):
-    with pytest.raises(runs.AccessDenied, match="freeze is not verified: .*unresolved"):
+    with pytest.raises(runs.AccessDenied, match="freeze is not verified: the protocol is not frozen"):
         _ask(LOCKED, locked, log, approval_ref=protocol.param("freeze_tag"))
 
 

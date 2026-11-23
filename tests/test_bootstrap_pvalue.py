@@ -50,10 +50,21 @@ def _approve(monkeypatch, keys=hy.PVALUE_KEYS + ("bootstrap_resamples",), b=None
     monkeypatch.setattr(protocol, "PARAMS_BY_KEY", table)
 
 
+def _withdraw(monkeypatch, keys):
+    table = dict(protocol.PARAMS_BY_KEY)
+    for key in keys:
+        table[key] = dataclasses.replace(table[key], status=protocol.STATUS_PROPOSED_HERE)
+    monkeypatch.setattr(protocol, "PARAMS_BY_KEY", table)
+
+
 def test_the_gate_names_each_reason_in_order(monkeypatch):
-    assert hy.pvalue_blocker("H3", 250, 10_000) == "BLOCKED: pvalue_percentile_inversion is not approved"
-    _approve(monkeypatch, keys=("pvalue_percentile_inversion", "pvalue_sidedness"))
-    assert hy.pvalue_blocker("H3", 250, 10_000) == "BLOCKED: inference_min_patients is not approved"
+    # G1-EVAL-A approved the three p-value keys; B waits for G1-EVAL-B (after T-1)
+    assert hy.pvalue_blocker("H3", 250, 10_000) == "BLOCKED: B is not the approved bootstrap_resamples"
+    with monkeypatch.context() as m:
+        _withdraw(m, hy.PVALUE_KEYS)
+        assert hy.pvalue_blocker("H3", 250, 10_000) == "BLOCKED: pvalue_percentile_inversion is not approved"
+        _approve(m, keys=("pvalue_percentile_inversion", "pvalue_sidedness"))
+        assert hy.pvalue_blocker("H3", 250, 10_000) == "BLOCKED: inference_min_patients is not approved"
     _approve(monkeypatch)
     assert hy.pvalue_blocker("H3", 250, 10_000) is None
     assert hy.pvalue_blocker("H3", 250, 9_999) == "BLOCKED: B is not the approved bootstrap_resamples"
@@ -101,7 +112,8 @@ def test_each_p_value_key_is_required_on_its_own(monkeypatch):
     assert hy.PVALUE_KEYS == keys
     for missing in keys:
         with monkeypatch.context() as m:
-            _approve(m, keys=tuple(k for k in keys + ("bootstrap_resamples",) if k != missing))
+            _approve(m)
+            _withdraw(m, (missing,))
             assert hy.pvalue_blocker("H3", 250, 10_000) == f"BLOCKED: {missing} is not approved"
 
 

@@ -36,7 +36,7 @@ def test_exposure_and_evaluation_dependencies():
     assert p.exposure("M0", "absent__t1+t1ce") == p.exposure("M2", "absent__t1+t1ce") == "unseen"
     assert "dg10_sequence_subsets" in ev.dependencies(("absent__t1+t2",)) and "absent_definition" in ev.dependencies(("absent__t1+t2",))
     assert "dg10_sequence_subsets" not in ev.dependencies(("absent__t1",))
-    assert p.review_status("dg10_sequence_subsets") == "PROPOSED"  # approval only through G1-EVAL
+    assert p.review_status("dg10_sequence_subsets") == "APPROVED" and p.PARAMS_BY_KEY["dg10_sequence_subsets"].decision == "DG-10"  # G1-EVAL-A
     spec = ev.EvaluationSpec(cohort="synthetic", model_id="M0", seed=0, purpose="development", conditions=("absent__t1+t1ce",), checkpoint_sha256="x")
     assert spec.conditions == ("absent__t1+t1ce",)
     with pytest.raises(ValueError):

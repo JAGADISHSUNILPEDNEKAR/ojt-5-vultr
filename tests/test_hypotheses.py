@@ -62,7 +62,7 @@ def test_h2_needs_non_inferiority_and_a_worst_decile_gain_in_every_region():
     out = hy.h2(synthetic(m3_tail_gain=0.10), **FAST)
     assert out["supported"] is True
     assert all(r["ni_conclusion"] == "non-inferior" and r["wd_ci_low"] > 0 for r in out["rows"])
-    assert out["per_region_partial_claims"] == "BLOCKED: pvalue_percentile_inversion is not approved"  # D6 keys PROPOSED (patch 23)
+    assert out["per_region_partial_claims"] == "BLOCKED: B is not the approved bootstrap_resamples"  # B waits for G1-EVAL-B (after T-1)
     worse_clean = hy.h2(synthetic(m3_tail_gain=0.10, m3_clean_shift=-0.03), **FAST)
     assert worse_clean["supported"] is False and {r["ni_conclusion"] for r in worse_clean["rows"]} == {"inferior"}
     assert hy.h2(synthetic(m3_tail_gain=0.0), **FAST)["supported"] is False
@@ -81,7 +81,7 @@ def test_h3_estimates_both_contrasts_but_waits_for_the_bootstrap_p_value_convent
                              ("ensemble_disagreement", risk.to_numpy() + rs.normal(0, 0.02, len(risk))))
     ])
     out = hy.h3(df, scores, **FAST)
-    assert out["supported"] is None and out["blocked_by"] == "BLOCKED: pvalue_percentile_inversion is not approved"  # patch 23
+    assert out["supported"] is None and out["blocked_by"] == "BLOCKED: B is not the approved bootstrap_resamples"  # G1-EVAL-B, after T-1
     for row in out["rows"]:
         assert row["n_conditions"] == 24 and row["aurc_difference"] > 0 and row["ci_excludes_zero"]
         assert row["aurc_detector"] < row["aurc_baseline"] and row["p_value"] is None

@@ -1,5 +1,6 @@
 """Protocol registry, per-case schema, legacy loader and figure aggregation."""
 
+import dataclasses
 import math
 
 import numpy as np
@@ -19,9 +20,13 @@ def test_condition_grid_has_55_conditions_and_23_primary():
     assert families == {"noise": 12, "blur": 12, "bias": 12, "ghost": 12, "absent": 4, "contrast_absent": 1, "swap": 2}
 
 
-def test_open_parameters_block_rather_than_default():
-    # Was keyed "ghosting_parameters", then "epoch_budget" (approved as REG-1 on 2026-10-30), then
-    # "m3_swap_contrast_absent_aug_probability" (REG-9, entered under G1-M3); now an open value that stays open until its own decision.
+def test_open_parameters_block_rather_than_default(monkeypatch):
+    # Was keyed "ghosting_parameters", then "epoch_budget" (REG-1), "m3_swap_contrast_absent_aug_probability" (REG-9) and
+    # "external_case_count" (G1-EVAL-A). Nothing is open any more, so the rule is tested on a reopened copy.
+    assert p.unresolved_keys() == []
+    table = dict(p.PARAMS_BY_KEY)
+    table["external_case_count"] = dataclasses.replace(table["external_case_count"], status=p.STATUS_OPEN, value=None)
+    monkeypatch.setattr(p, "PARAMS_BY_KEY", table)
     with pytest.raises(LookupError, match="open"):
         p.param("external_case_count")
     assert p.param("failure_threshold") == 0.5
@@ -32,7 +37,7 @@ def test_open_parameters_block_rather_than_default():
 
 def test_approvals_match_the_recorded_human_decision_and_nothing_is_frozen():
     # Replaces the pre-2026-10-17 "nothing is approved" test: approvals now come
-    # only from APPROVED_DECISIONS (decisions of 2026-10-17 and 2026-10-30), and nothing is frozen.
+    # only from APPROVED_DECISIONS (decisions dated from 2026-10-17 on, each with its own record), and nothing is frozen.
     approved_keys = {k for keys in p.APPROVED_DECISIONS.values() for k in keys}
     assert set(p.APPROVAL_RECORDS) == set(p.APPROVED_DECISIONS)  # one approver and date per decision (AR-01-A)
     assert {x.key for x in p.PARAMS if x.status == p.STATUS_APPROVED} == approved_keys
@@ -44,10 +49,34 @@ def test_approvals_match_the_recorded_human_decision_and_nothing_is_frozen():
             assert not (x.approved_by or x.approved_on or x.decision), f"{x.key} carries an approval record but is not approved"
     assert {x.review_status for x in p.PARAMS} <= {"APPROVED", "PROPOSED", "UNRESOLVED"}
     # decisions the reviewer explicitly kept provisional or unresolved
-    for key in ("entropy_band_voxels", "entropy_signal", "tta_passes", "tta_transforms",
-                "case_list_retention", "external_cohort",
-                "freeze_tag"):
+    for key in ("bootstrap_resamples", "bootstrap_method_and_seed"):  # G1-EVAL-B, after T-1
         assert p.review_status(key) == "PROPOSED", key
+    assert sorted(x.key for x in p.PARAMS if x.review_status != "APPROVED") == ["bootstrap_method_and_seed", "bootstrap_resamples"]
+    g1_eval_a = {"B2": ("regions", "label_conventions", "dice_empty_rule", "unit_of_analysis", "not_reported"),
+                 "B3-A": ("wilcoxon_zero_method", "hl_ci", "worst_decile_definition", "detector_threshold_fit_split"),
+                 "E-p": ("pvalue_percentile_inversion", "pvalue_sidedness", "inference_min_patients"),
+                 "B6-A": ("failed_case_policy", "systemic_failure_stop_rule", "qualitative_example_rule"),
+                 "B1-FT": ("freeze_tag",), "D3b-CL": ("case_list_retention",),
+                 "S3": ("tta_passes", "tta_transforms", "tta_disagreement", "tta_volume_signal", "ensemble_size", "evaluation_budget_rule"),
+                 "S11": ("entropy_band_voxels", "entropy_signal"), "DG-10": ("dg10_sequence_subsets",),
+                 "D3a": ("split_csv_commit", "external_case_count", "external_cohort")}  # G1-EVAL-A: 28 keys and one new
+    assert sum(map(len, g1_eval_a.values())) == 29
+    for decision, keys in g1_eval_a.items():
+        for key in keys:
+            assert (p.PARAMS_BY_KEY[key].decision, p.PARAMS_BY_KEY[key].approved_by, p.PARAMS_BY_KEY[key].approved_on) == (decision, "Jagadish Sunil Pednekar", "2026-11-22"), key
+    assert p.param("worst_decile_definition").startswith("mean Dice of the k = ceil(n/10) worst (lowest) case-level values, defined for n >= 1")  # your RV-B
+    assert p.param("tta_disagreement").endswith("detector score = maximum over ET and TC") and p.param("tta_passes") == 8
+    assert p.param("evaluation_budget_rule").startswith("TTA runs on the H3 scored model only (M0 seed 0)")
+    sh = p.PARAMS_BY_KEY["seed_handling"]  # SH-1 (EVAL-1 Q9-a), approved 2026-11-08
+    assert (sh.decision, sh.approved_by, sh.approved_on) == ("SH-1", "Jagadish Sunil Pednekar", "2026-11-08")
+    assert sh.value == "A seed is valid for an arm only if that arm has a COMPLETED, non-invalidated confirmatory checkpoint for that seed under REG-5a and REG-5b; a successfully completed retry with the same seed and configuration restores that seed's validity, and the failed attempt itself is never analysed. Per-case values are averaged across seeds only over the valid seeds both arms of a contrast have; for a contrast between arms with different sets of valid seeds (M3 − M1, or any contrast after a seed is invalidated), every reported statistic of that contrast — the paired test, the Hodges-Lehmann estimate and its CI, the worst-decile and fraction-below values, and H2's statistics — uses only the shared valid seeds (seed 0 for M3 − M1). If two arms have no valid shared seeds, the affected confirmatory contrast is not estimable; unmatched seeds are not substituted, seeds are not selected using observed performance, no adaptive fallback is introduced, and no unmatched-seed sensitivity comparison is reported in place of that non-estimable confirmatory contrast. A version using all of each arm's valid seeds may be reported only as a labelled sensitivity analysis, and never so as to substitute for or obscure the confirmatory result. Seed SD is reported separately, per arm."
+    s9 = p.PARAMS_BY_KEY["non_inferiority_estimator"]  # S9-C1 (EVAL-1 Q9-b) adds a note only: S9 itself is unchanged
+    assert s9.value == "difference = M3 - M0 in Dice points per patient (seed-averaged); non-inferior only if the lower bound of the 95% percentile-bootstrap CI of the mean difference is > -1.0, per region; a CI crossing -1.0 is inconclusive"
+    assert (s9.decision, s9.approved_by, s9.approved_on) == ("S9", "Jagadish Sunil Pednekar", "2026-10-17")
+    assert s9.note == "S9-C1 (clarification of S9, 2026-11-22): \"seed-averaged\" means averaged over the valid seeds both arms share, as seed_handling (SH-1) defines; if M0 and M3 share no valid seed, S9's comparison is not estimable and no unmatched-seed comparison is reported in its place; S9's value, estimator, margin (-1.0), bootstrap stream (stats.bootstrap_ci) and implementation (stats.non_inferiority) are unchanged"
+    assert (p.param("non_inferiority_margin_points"), p.PARAMS_BY_KEY["non_inferiority_margin_points"].decision) == (-1.0, "S9")
+    prereg = (__import__("pathlib").Path(p.__file__).resolve().parents[2] / "docs" / "research" / "prereg_v1.md").read_text()
+    assert [l for l in prereg.splitlines() if l.startswith("| **SH-1** Seed handling (§10.6) | **APPROVED** |") and "`seed_handling`" in l]  # SH-1's own §16 row
     for decision, date, keys in (("B4", "2026-11-12", ("degradation_order", "degradation_seed", "absent_definition")),  # G1-M3
                                  ("REG-8", "2026-11-12", ("bias_field_swing_definition",)),
                                  ("S7-M", "2026-11-12", ("noise_model", "blur_axis", "blur_method", "bias_field_order", "ghosting_axis", "ghosting_period", "ghosting_restore_halfwidth")),
@@ -62,9 +91,8 @@ def test_approvals_match_the_recorded_human_decision_and_nothing_is_frozen():
         assert (p.PARAMS_BY_KEY[key].decision, p.PARAMS_BY_KEY[key].approved_by, p.PARAMS_BY_KEY[key].approved_on) == (decision, "Jagadish Sunil Pednekar", "2026-10-30")
     assert p.PARAMS_BY_KEY["locked_test_list"].decision == "B1a"  # hold-out lock, approved 2026-10-17, explicitly
     assert p.PARAMS_BY_KEY["lesion_wise_hd95_distance"].decision == "S8a"  # approved 2026-10-17, explicitly
-    for key in ("split_csv_commit", "external_case_count"):
-        assert p.review_status(key) == "UNRESOLVED", key
-    assert p.param("entropy_band_voxels") == 0  # S11 stays provisional at 0 voxels
+    assert p.unresolved_keys() == []  # split_csv_commit and external_case_count were the last; settled under G1-EVAL-A (Q8c)
+    assert p.param("entropy_band_voxels") == 0  # S11: band 0 (G1-EVAL-A)
     assert len(p.PARAMS_BY_KEY) == len(p.PARAMS), "parameter keys must be unique"
 
 

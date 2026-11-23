@@ -80,7 +80,7 @@ def test_the_implemented_texts_are_the_registers_and_the_rule_is_a_confirmatory_
                                                          'every other error stops the run and is never scored')
     assert protocol.param("systemic_failure_stop_rule").startswith("Errors. Every error in an evaluation run is classified, checked in the order C5, C3, C2, C4, C1, C6")
     assert "systemic_failure_stop_rule" in ev.EVALUATION_DEPENDENCIES
-    assert protocol.review_status("systemic_failure_stop_rule") == "PROPOSED"  # approval only through G1-EVAL
+    assert protocol.review_status("systemic_failure_stop_rule") == "APPROVED" and protocol.PARAMS_BY_KEY["systemic_failure_stop_rule"].decision == "B6-A"  # G1-EVAL-A
 
 
 def test_t5_stops_an_evaluation_and_seals_it(tmp_path, monkeypatch):

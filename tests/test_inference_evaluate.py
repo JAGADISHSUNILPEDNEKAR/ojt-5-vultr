@@ -100,13 +100,19 @@ def test_development_evaluation_end_to_end(synthetic_root, syn_locked, tmp_path)
     assert "BraTS2021" not in json.dumps(manifest) and "BraTS2021" not in log.read_text()
 
 
-def test_confirmatory_evaluation_and_holdout_access_are_refused(synthetic_root, syn_locked, tmp_path):
+def test_confirmatory_evaluation_and_holdout_access_are_refused(synthetic_root, syn_locked, tmp_path, monkeypatch):
     log = tmp_path / "access.jsonl"
     src = d.GuardedCaseSource(synthetic_root, SYN_VAL, mode="validation", purpose="t", log_path=log, locked=syn_locked)
     with pytest.raises(ev.ConfirmatoryEvaluationBlocked, match="not frozen"):
         ev.evaluate(src, BrainIsEnhancing(), _spec(purpose="confirmatory"), out_csv=tmp_path / "x.csv", patch_size=PATCH)
     blockers = ev.confirmatory_blockers(_spec(purpose="confirmatory"))
-    assert "regions is PROPOSED" in blockers and "dice_empty_rule is PROPOSED" in blockers and "noise_sigma_x_brain_sd is PROPOSED" not in blockers
+    assert blockers == ["the protocol is not frozen"]  # G1-EVAL-A approved every evaluation dependency; the freeze still blocks
+    with monkeypatch.context() as m:  # a withdrawn dependency is named
+        import dataclasses
+        table = dict(ev.protocol.PARAMS_BY_KEY)
+        table["regions"] = dataclasses.replace(table["regions"], status=ev.protocol.STATUS_PROPOSED_HERE)
+        m.setattr(ev.protocol, "PARAMS_BY_KEY", table)
+        assert ev.confirmatory_blockers(_spec(purpose="confirmatory")) == ["regions is PROPOSED", "the protocol is not frozen"]
     with pytest.raises(runs.AccessDenied):  # hold-out cases: refused before anything is read
         d.GuardedCaseSource(tmp_path / "nowhere", SYN_LOCKED[:2], mode="validation", purpose="t", log_path=log, locked=syn_locked)
     with pytest.raises(runs.AccessDenied):  # even a confirmatory source, without a verified freeze

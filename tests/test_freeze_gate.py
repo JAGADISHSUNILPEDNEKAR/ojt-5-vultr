@@ -232,7 +232,11 @@ def test_every_refusal_is_logged_without_case_ids(frozen, tmp_path):
     assert "brats2021" not in log.read_text().lower()
 
 
-def test_the_real_protocol_cannot_be_frozen_yet():
-    assert runs._protocol_state_error() is not None
-    with pytest.raises(runs.FreezeError, match="unresolved"):
+def test_the_real_protocol_cannot_be_frozen_yet(monkeypatch):
+    assert runs._protocol_state_error() == "the protocol is not frozen"  # nothing is open since G1-EVAL-A, and nothing is frozen
+    with pytest.raises(runs.FreezeError, match="the protocol is not frozen"):
         runs.build_freeze_manifest()
+    reopened = tuple(dataclasses.replace(x, status=protocol.STATUS_OPEN, value=None) if x.key == "external_case_count" else x
+                     for x in protocol.PARAMS)
+    monkeypatch.setattr(protocol, "PARAMS", reopened)
+    assert runs._protocol_state_error() == "1 protocol parameter(s) are unresolved"
