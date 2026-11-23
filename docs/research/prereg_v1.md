@@ -1,14 +1,37 @@
 # Study Protocol v1 — PROPOSAL FOR REVIEW (not preregistered)
 
-> **Status: PROPOSAL.** This document is not a pre-registration. Nothing is frozen and no `prereg-frozen` git tag exists. On 2026-10-17 the reviewer, Jagadish Sunil Pednekar, **APPROVED** decisions S1, S2, S4, S5, S6, S8, S9, S12, S13 and the seeds (D1), and later the same day S8a (per-lesion HD95 distance) and B1a (the drawn hold-out's lock). Every other decision stays **PROPOSED** (a candidate awaiting approval) or **UNRESOLVED** (no value yet; anything that depends on it is blocked). Do not cite this file as a pre-registration until every decision is approved, the protocol is frozen and a human has created the tag.
+> **Status: PROPOSAL.** This document is not a pre-registration. Nothing is frozen and no `prereg-frozen` git tag exists. Jagadish Sunil Pednekar has approved, each as an owner act with its own date: S1, S2, S4, S5, S6, S8, S9, S12, S13, the seeds (D1), S8a and B1a (2026-10-17); the REG decisions (2026-10-30); SH-1 (2026-11-08); the M3 training decisions (2026-11-12) and the S7 severity levels (2026-11-21); and the evaluation values (G1-EVAL-A, 2026-11-22). 100 of the 102 register parameters are **APPROVED**. The two bootstrap keys, `bootstrap_resamples` and `bootstrap_method_and_seed`, stay **PROPOSED** (a candidate awaiting approval) until T-1 (G1-EVAL-B). No parameter is **UNRESOLVED**. Do not cite this file as a pre-registration until every decision is approved, the protocol is frozen and a human has created the tag.
 
 | | |
 |---|---|
 | Paper | *Silent Failures from Degraded MRI Sequences in 3D U-Net Brain Tumor Segmentation: Sensitivity, Robust Training, and Case-Level Detection* |
-| Version | v1.19 proposal, 2026-11-22 (v1.1–v1.5 proposals; v1.6 records the reviewer's approvals of 2026-10-17; v1.7 is a consistency cleanup and v1.8 adds a decision proposal, neither with new approvals; v1.9 records the explicit approval of S8a and its implementation; v1.10 records that S8's reporting condition was satisfied; v1.11 records the ID-only draw of the confirmatory lists and the switch of the locked list; v1.12 records the approval of the hold-out lock (B1a) and the first pipeline modules; v1.13 adds pipeline steps 1–3 and the bootstrap p-value proposal, without status changes; changes listed below) |
+| Version | v1.20 proposal, 2026-11-22 (v1.1–v1.5 proposals; v1.6 records the reviewer's approvals of 2026-10-17; v1.7 is a consistency cleanup and v1.8 adds a decision proposal, neither with new approvals; v1.9 records the explicit approval of S8a and its implementation; v1.10 records that S8's reporting condition was satisfied; v1.11 records the ID-only draw of the confirmatory lists and the switch of the locked list; v1.12 records the approval of the hold-out lock (B1a) and the first pipeline modules; v1.13 adds pipeline steps 1–3 and the bootstrap p-value proposal, without status changes; changes listed below) |
 | Machine-readable twin | `ml/eval/protocol.py`: every parameter, with value, status and source. `tests/test_prereg_sync.py` fails if §15 of this file and that module disagree. |
 | Basis | `draft.md`, `RRD.md` (cited in other documents as `RRD_Research.md`), `implementation.md`, `medical_research.md` (cited as `PRD_Research.md`), `research_papers/README.md`, and the code under `ml/` |
 | What freezing will mean | (1) each decision in §5 and §15 is marked approved by a named reviewer, with a date; (2) `ml/eval/protocol.py` statuses are changed to `approved`, then `frozen`; (3) a human creates the git tag; (4) the test-access log starts. Until then, no locked-test evaluation may run; `ml.eval.runs.check_case_access` refuses it (§11). |
+
+### Changes in v1.20 (documentation reconciliation, 2026-11-22; no status or value change)
+
+- **What it does:** text that predates the later approvals is brought into line with the register, which is unchanged (its SHA-256 is the same before and after). Patch 19 had this purpose on C6; it is redone on the current text (DD-25).
+- **Status statements updated:**
+  - the status line;
+  - §4.3;
+  - §5 C, D, F, G and I;
+  - §5 L;
+  - §6.1 and §6.3, and the main-risk row;
+  - §3's external-cohort row;
+  - §14 rows 8 and 17;
+  - §16's introduction and closing sentence.
+- **Text that contradicted approved values, corrected to them:**
+  - §5 F states RV-B's definition;
+  - §5 I's disagreement takes the maximum over ET and TC, its volume signal the population SD, and its pass count follows `evaluation_budget_rule`;
+  - §9.5 states the brain-mask fallback and the ensemble's maximum;
+  - §12.2 and §12.3 state `failed_case_policy` and `systemic_failure_stop_rule`;
+  - §13 replaces test-set softmax retention with Q5's in-session summaries.
+- **Scope and the locked list:**
+  - §7.4 states EVAL-1 Q2's scope (clean and the 23 primary conditions on all 250; exploratory levels on the grid subset) and DG-10;
+  - §11 names the locked list's current path and hash (`case_lists/confirmatory_holdout.csv`, `e0954279…`) and the gate's current message.
+- **Historical change entries are left as they were.**
 
 ### Changes in v1.19 (the evaluation values, G1-EVAL-A; seed handling, SH-1; S9 clarification, S9-C1; 2026-11-22)
 
@@ -262,7 +285,7 @@ These limitations stay attached to every legacy number in every table, figure an
 | Development pool | BraTS 2021 Task 1 training release, **1,251** cases, 240×240×155 at 1.0 mm, orientation LPS (Kaggle dataset fingerprint, SHA-256 `38dfd50e…5c30`) | PROPOSED |
 | Absent labels in the pool | NCR 43, ED 1, ET 33 cases | measured (fingerprint) |
 | Label convention | raw BraTS 2021 {0, 1, 2, 4}; WT = {1, 2, 4}, TC = {1, 4}, ET = {4}. Internal network IDs and BraTS 2023+ masks (ET = 3, including BraTS-Africa) must be mapped explicitly; any other label is rejected (§8.1) | PROPOSED |
-| External cohort | BraTS-Africa: 146 subjects (95 adult gliomas + 51 other CNS tumours), all 1.5 T, SRI24 at 1 mm, skull-stripped (dataset paper, Radiology: AI 2025). On TCIA, the BraTS 2023 processed images and segmentations are CC BY 4.0 (1.6 GB, Aspera); the unprocessed images are under NIH controlled access. **Not downloaded.** The labelled glioma count and ET label integer still need verifying. The 6 local SSA cases (1 with a mask) are RAS-oriented, not LPS, and were already viewed. See `confirmatory_cohort_proposal.md`. | UNRESOLVED (count, access) |
+| External cohort | BraTS-Africa: 146 subjects (95 adult gliomas + 51 other CNS tumours), all 1.5 T, SRI24 at 1 mm, skull-stripped (dataset paper, Radiology: AI 2025). On TCIA, the BraTS 2023 processed images and segmentations are CC BY 4.0 (1.6 GB, Aspera); the unprocessed images are under NIH controlled access. **Not downloaded.** The labelled glioma count and ET label integer still need verifying. The 6 local SSA cases (1 with a mask) are RAS-oriented, not LPS, and were already viewed. See `confirmatory_cohort_proposal.md`. | count rule **APPROVED** (`external_case_count`, G1-EVAL-A); access still needs its own data-use act |
 | Overlap hazards | UCSF-PDGM not used as external data; UPenn-GBM (403 of the 1,251 BraTS 2021 cases, per [28]) only after de-duplication (RRD DR-06) | PROPOSED |
 
 ---
@@ -301,10 +324,10 @@ Drawing the grid subset reads the hold-out reference masks (ET presence, WT volu
 
 | Question | Proposal | Status |
 |---|---|---|
-| What is committed now | Algorithms, seeds, counts and SHA-256 hashes (as above). No case IDs, no per-case results, no images. | PROPOSED |
-| Split CSVs in git (RRD RP-04) | Not until a data-use review allows it. RP-04 (commit split CSVs) and DR-08 (record licence terms first) conflict; the hashes plus a regenerable algorithm satisfy RP-04's purpose meanwhile. | UNRESOLVED |
+| What is committed now | Algorithms, seeds, counts and SHA-256 hashes (as above). No case IDs, no per-case results, no images. | **APPROVED** (`case_list_retention`, G1-EVAL-A) |
+| Split CSVs in git (RRD RP-04) | Not until a data-use review allows it. RP-04 (commit split CSVs) and DR-08 (record licence terms first) conflict; the hashes plus a regenerable algorithm satisfy RP-04's purpose meanwhile, a recorded deviation from RP-04 and EV-06. | **APPROVED**: not committed (`split_csv_commit`, G1-EVAL-A) |
 | Review needed | Read and record (RRD DR-08, EG-02): the BraTS 2021 data-use terms (the challenge's Synapse / RSNA-ASNR-MICCAI terms), BraTS-Africa's data-use agreement, and whether listing case IDs counts as redistribution. The person who accepted the terms should do this; the result goes in a licence table in the repository. | UNRESOLVED |
-| Per-case CSVs | Kept outside git with hashes in run manifests; released only if the terms allow, keyed by case ID. | PROPOSED |
+| Per-case CSVs | Kept outside git with hashes in run manifests; released only if the terms allow, keyed by case ID. | **APPROVED** (`artifact_retention`, REG-5d) |
 
 ### 4.4 Confirmatory cohort — APPROVED (Jagadish Sunil Pednekar, 2026-10-17; S13)
 
@@ -361,7 +384,7 @@ Each decision lists the proposal, why, the alternatives, what depends on it, and
 - **Alternatives not proposed.** Per-region AURC for ET and TC separately avoids the aggregation choice but creates two primary metrics, so multiplicity. 1 − mean(WT, TC, ET) is [33]'s class average, but WT is not part of the failure definition.
 - **Consequence.** This is H3's primary metric. It must be approved before any detector output exists.
 
-### C. Bootstrap — PROPOSED
+### C. Bootstrap — PROPOSED (`bootstrap_resamples`, `bootstrap_method_and_seed`: G1-EVAL-B, after T-1); the p-value convention APPROVED (G1-EVAL-A, E-p)
 
 - Unit = patient. Resampling is with replacement over patient indices, never voxels or slices.
 - 10,000 resamples, percentile 95% CI, `numpy.random.default_rng(seed=0)`.
@@ -371,7 +394,7 @@ Each decision lists the proposal, why, the alternatives, what depends on it, and
 - Undefined values are refused (`ValueError`), never dropped inside a statistic.
 - Degenerate AUROC resamples (one class only) are counted and excluded from the interval, and the count is reported.
 
-### D. Wilcoxon signed-rank and Hodges–Lehmann — PROPOSED
+### D. Wilcoxon signed-rank and Hodges–Lehmann — APPROVED (Jagadish Sunil Pednekar, 2026-11-22; G1-EVAL-A, B3-A)
 
 - Two-sided paired Wilcoxon on per-patient differences (`scipy.stats.wilcoxon`, `method="auto"`). Zero differences are discarded (`zero_method="wilcox"`); n, the zero count and the n actually used are reported. If every difference is zero, p is undefined (NaN with a status), not 1.0.
 - Inside a Holm family an undefined p enters as 1 (no evidence of a difference), so the family size never shrinks.
@@ -385,16 +408,16 @@ Each decision lists the proposal, why, the alternatives, what depends on it, and
 - A CI that crosses −1.0 is **inconclusive**, not non-inferior. A CI entirely below −1.0 shows **inferiority**. `stats.non_inferiority` returns this three-way conclusion and refuses a positive margin.
 - The docs fix the margin but not the estimator. The mean is proposed here; the alternative is the HL estimate with its bootstrap CI.
 
-### F. Worst decile — PROPOSED
+### F. Worst decile — APPROVED (Jagadish Sunil Pednekar, 2026-11-22; G1-EVAL-A, B3-A, in your RV-B wording)
 
 - Mean Dice of the worst ⌈n/10⌉ patients: 25 of 250, 10 of the 100-case subset. Its CI comes from the patient bootstrap.
-- Missing or invalid scores are not allowed. Failed inference is scored, not dropped (§12.2), so every patient has a value.
+- The registered definition (RV-B): the mean Dice of the k = ⌈n/10⌉ worst case-level values, for n ≥ 1; an input with n = 0 is refused and gives no estimate (no zero substitution, no NaN). Undefined values are not allowed, and failed inference is never dropped (§12.2): under `systemic_failure_stop_rule` an error stops the run rather than being scored.
 
-### G. Corruption parameters — mixed (see §7)
+### G. Corruption parameters — APPROVED (G1-M3: 2026-11-12; the S7 levels: 2026-11-21; see §7)
 
-Noise model, blur, bias-field definition, ghosting and the seed policy are **PROPOSED**, with definitions, tests and a calibration study in §7. Degradation augmentation during M2/M3 training (S10) has two separate probabilities:
-- **graded families** (noise, blur, bias field, ghosting; M2 and M3): **PROPOSED**, provisional and not approved. Per sample, with probability 0.5 apply exactly one, with family, level and sequence uniform (`degradation_aug_probability`);
-- **M3's swap / contrast-absent augmentation:** **UNRESOLVED**, no value (`m3_swap_contrast_absent_aug_probability`). How the draws combine with each other and with sequence dropout is also unspecified.
+Noise model, blur, bias-field definition, ghosting and the seed policy are **APPROVED** (S7-M, REG-8 and B4, 2026-11-12; the levels S7, 2026-11-21), with definitions, tests and the calibration study in §7. Degradation augmentation during M2/M3 training (S10) has two separate probabilities:
+- **graded families** (noise, blur, bias field, ghosting; M2 and M3): **APPROVED** (S10a, 2026-11-12). Per sample, with probability 0.5 apply exactly one, with family, level and sequence uniform (`degradation_aug_probability`);
+- **M3's swap / contrast-absent augmentation:** **APPROVED** (REG-9, 2026-11-12): `m3_swap_contrast_absent_aug_probability` = 0.09375. The draws are exclusive (`degradation_combination_rule`, REG-10), and their seeds follow `degradation_training_seed_rule` (M3-SAMPLER).
 
 ### H. Sequence dropout — APPROVED (Jagadish Sunil Pednekar, 2026-10-17; S4)
 
@@ -403,7 +426,7 @@ Noise model, blur, bias-field definition, ghosting and the seed policy are **PRO
 - **Consequence.** With p = 0.2 only 0.8⁴ / (1 − 0.2⁴) = **41.0%** of training samples keep all four sequences, and 59% lose at least one. With p = 0.1 the figure is 65.6%. [28] dropped only FLAIR, at r = 0.35 or 0.5, and found no clean-data cost. Our design drops every sequence, so the clean non-inferiority margin (E) is at more risk than in [28].
 - **Evidence for approval.** A reviewer's choice between p = 0.2 and a lower p (the draft allows 0.10–0.25). A validation-split pre-check (implementation.md Week 3) can flag an obviously unworkable choice, but it must not be used to tune p after looking at test data.
 
-### I. Test-time augmentation — PROPOSED
+### I. Test-time augmentation — APPROVED (Jagadish Sunil Pednekar, 2026-11-22; G1-EVAL-A, S3)
 
 - **Passes (8).** {identity, sagittal flip} × {none, gamma 0.8, gamma 1.25, intensity shift +0.1}.
   - Only sagittal (left–right, array axis 0) flips are used, because training never saw anterior–posterior or superior–inferior flips.
@@ -414,10 +437,10 @@ Noise model, blur, bias-field definition, ghosting and the seed policy are **PRO
   - Training drew a separate random gamma per channel and per patch. Using one fixed value per volume stays inside the training range but is not identical to it; this mismatch is stated.
 - **Inverse.** Flipped passes have their softmax flipped back along axis 0. Intensity transforms need no inverse. Spatial alignment and label meaning are unchanged.
 - **Use.** Segmentation metrics come from the **identity pass only**, which is the production pipeline: fp32, same sliding window, CC filter. TTA passes feed the detectors only; their mean softmax is not used as a segmentation.
-- **Disagreement.** For each pass: argmax, then the production CC filter, then raw labels, then regions. Score = 1 − mean pairwise Dice over the 28 pairs, per region (both empty = 1; one empty = 0), averaged over ET and TC. If B (min) is approved, the matching aggregation is the max over ET and TC disagreement (§16, S3).
-- **Volume signal.** Coefficient of variation of predicted TC volume across the 8 passes (0 when all are empty). Raw variance scales with tumour size ([31]).
+- **Disagreement.** For each pass: argmax, then the production CC filter, then raw labels, then regions. Score = 1 − mean pairwise Dice over all pass pairs (28 for 8 passes, 6 for 4), per region (both empty = 1; one empty = 0). The detector score is the **maximum** over ET and TC, which matches B's min risk (S1).
+- **Volume signal.** Coefficient of variation (population SD / mean) of predicted TC volume across the passes (0 when all are empty); secondary. Raw variance scales with tumour size ([31]).
 - **Justification and its limits.** Eight is the top of the draft's 4–8 range. Two spatial × four intensity passes probe both kinds of nuisance, and 28 pairs stabilise the mean. No evidence shows 8 beats 4 for this model; it is a design choice.
-- **Cost: TO MEASURE.** Cost is 8 single-pass inferences per case-condition. The only timing on record is one legacy case on a T4 (6.4 s, notebook §19). That is not a basis for budgeting new runs, so no GPU-hour figure is given. The timing pilot (§16, E1) measures single-pass time. If the budget cannot cover 8 passes, the fallback is the 4-pass design {identity, flip} × {none, gamma 0.8}, decided on validation timing only and before any test access.
+- **Cost: TO MEASURE.** Cost is 8 single-pass inferences per case-condition. The only timing on record is one legacy case on a T4 (6.4 s, notebook §19). That is not a basis for budgeting new runs, so no GPU-hour figure is given. The timing pilot (§16, E1) measures single-pass time. The pass count is fixed once, at E2, by `evaluation_budget_rule` (EVAL-1 Q4): 8 passes, or the 4-pass design {identity, flip} × {none, gamma 0.8}, decided on validation timing only and before any hold-out access.
 
 ### J. Lesion-wise metrics — APPROVED at definition level (Jagadish Sunil Pednekar, 2026-10-17; S8); per-lesion HD95 distance APPROVED (S8a); implemented and compared independently with the official code (v1.9); reporting condition satisfied on synthetic volumes (v1.10)
 
@@ -542,7 +565,7 @@ Proposed in v1.8 and approved explicitly on 2026-10-17. The proposal text below 
 
 ### L. Licensing and split retention
 
-See §4.3: hashes and algorithms PROPOSED, split CSV commit UNRESOLVED.
+See §4.3: hashes and algorithms recorded (`case_list_retention`) and split CSVs not committed (`split_csv_commit`), both **APPROVED** under G1-EVAL-A (2026-11-22).
 
 ---
 
@@ -552,10 +575,10 @@ See §4.3: hashes and algorithms PROPOSED, split CSV commit UNRESOLVED.
 
 | Arm | Definition | Seeds | Status |
 |---|---|---|---|
-| M0 | Legacy recipe retrained on the 850-case training split, validation on the 151 | 0, 1, 2 | PROPOSED |
-| M1 | M0 + sequence dropout (H) | 0 | PROPOSED |
-| M2 | M0 + degradation augmentation (noise, blur, bias, ghosting) | 0 | PROPOSED (augmentation probability provisional, S10) |
-| M3 | M0 + dropout + degradation augmentation, including swap and contrast-absent augmentation (RRD D-09) | 0, 1, 2 | PROPOSED (graded probability provisional; swap / contrast-absent probability UNRESOLVED; S10) |
+| M0 | Legacy recipe retrained on the 850-case training split, validation on the 151 | 0, 1, 2 | base recipe **APPROVED** (REG-6); seeds **APPROVED** (REG-2) |
+| M1 | M0 + sequence dropout (H) | 0 | base recipe **APPROVED** (REG-6); sequence dropout **APPROVED** (S4); seed **APPROVED** (REG-2) |
+| M2 | M0 + degradation augmentation (noise, blur, bias, ghosting) | 0 | base recipe and seed **APPROVED** (REG-6, REG-2); augmentation probability **APPROVED** (S10a); whether M2 is trained follows EVAL-1 Q7, after TP-M3 |
+| M3 | M0 + dropout + degradation augmentation, including swap and contrast-absent augmentation (RRD D-09) | 0, 1, 2 | base recipe and seeds **APPROVED** (REG-6, REG-2); sequence dropout and the inclusion of swap and contrast-absent augmentation **APPROVED** (S4); their probabilities, combination and seeds **APPROVED** (S10a, REG-9, REG-10, M3-SAMPLER, 2026-11-12); levels **APPROVED** (S7, 2026-11-21) |
 | B1 | nnU-Net 3d_fullres, same split, declared budget | 0 | PROPOSED |
 | B2 / B3 | region-based M0; Swin UNETR (optional) | 0 | PROPOSED |
 
@@ -569,10 +592,10 @@ The architecture (18,774,756 parameters), loss, optimiser, patch sampler and bas
 
 | Item | Proposal | Status |
 |---|---|---|
-| Training seeds | 0, 1, 2 for M0 and M3; 0 for the others | PROPOSED |
-| Worker seeding | seed + 1000 × epoch + worker_id (fixes MR-13) | PROPOSED |
+| Training seeds | 0, 1, 2 for M0 and M3; 0 for the others | **APPROVED** (REG-2) |
+| Worker seeding | seed + 1000 × epoch + worker_id (fixes MR-13) | **APPROVED** (REG-3) |
 | Checkpoint selection | **final epoch** of a fixed budget for every arm; no early stopping. A documented departure from the legacy recipe (best proxy-Dice epoch with early-stopping patience 10, recorded in `medical_research.md` §2, `RRD.md` §3 and the legacy `config.json`). The earlier conflict is resolved by dated amendments: `draft.md` §III-A, which held the recipe fixed, and RRD MR-12, which assumed early stopping on validation (both amended 2026-10-17, original text kept). Comparison in §6.4. | **APPROVED** (S6) |
-| Epoch budget | the same for all arms, set from a measured epoch time (RRD CP-02) | UNRESOLVED |
+| Epoch budget | the same for all arms, set from a measured epoch time (RRD CP-02): 30 epochs | **APPROVED** (REG-1) |
 | Resume | save and restore model, optimiser, scheduler, scaler, every RNG (torch, CUDA, numpy, python, worker) and the epoch; log every resume with time, checkpoint SHA and step | PROPOSED |
 
 ### 6.4 Checkpoint selection: early stopping vs final epoch
@@ -586,7 +609,7 @@ The architecture (18,774,756 parameters), loss, optimiser, patch sampler and bas
 | Arm comparability | Each arm stops or peaks at its own epoch. Selection on *clean* validation Dice favours clean accuracy in the robust arms, which interacts with the non-inferiority test. | Identical training exposure and compute for every arm and seed. |
 | Compute | Proxy validation every epoch is cheap (151 patches), plus checkpoint writes. It saves compute only if it stops early, which it never did in the legacy 30-epoch run. Expect no saving. | Same training cost. Per-epoch validation is optional (monitoring only). The budget is predictable. |
 | Comparability with the existing design | Matches the legacy recipe, the original RRD MR-12 wording (amended 2026-10-17) and `draft.md`'s "recipe held fixed". | A recipe change: it must be logged and stated in the paper. The legacy checkpoint is not a confirmatory comparator, so this affects the narrative, not any planned test. |
-| Main risk | Selection noise; validation double use. | A budget too short under-trains every arm alike. The epoch budget (UNRESOLVED) must come from the timing pilot and a validation curve, never from test data. |
+| Main risk | Selection noise; validation double use. | A budget too short under-trains every arm alike. The epoch budget (now REG-1, **APPROVED**: 30 epochs) must come from the timing pilot and a validation curve, never from test data. |
 
 **Status: APPROVED (Jagadish Sunil Pednekar, 2026-10-17; S6): final epoch, every arm including B1.** This is a documented departure from the legacy patience-10 recipe, not the unchanged legacy recipe; `draft.md` §III-A and RRD MR-12 carry the dated amendments. Keeping the legacy rule was the alternative considered.
 
@@ -648,7 +671,7 @@ Ghosting intensities that reach those targets: median 0.120 (range 0.075–0.179
 
 ### 7.4 Conditions
 
-The 55 conditions, their IDs, levels, parameters and primary flags are `ml.eval.protocol.CONDITIONS`. The grid runs on the 100-case subset; clean and absent conditions also run on all 250 (RRD DG-02).
+The 55 conditions, their IDs, levels, parameters and primary flags are `ml.eval.protocol.CONDITIONS`. Clean and the 23 primary conditions run on all 250 hold-out patients for every evaluated arm; the 32 exploratory conditions run on the 100-case grid subset (S13). H1, H2 (a) and (b) (worst decile k = 25), H3 and the tier-2 tests use the 250 patients (EVAL-1 Q2, adopted in DD-12; this amends RRD DG-02's plan, in which only clean and absent ran on all 250). DG-10's 10 sequence subsets run for M0 seed 0 and M3 seed 0 on all 250, exploratory and untested (`dg10_sequence_subsets`).
 
 ---
 
@@ -683,7 +706,7 @@ The 55 conditions, their IDs, levels, parameters and primary flags are `ml.eval.
    - Undefined Dice is never silently set to 0; the rule works from the edge-case tags.
 3. **Continuous risk.** §5 B. The AURC definition and ordering are in `ml.eval.detection`.
 4. **AUROC eligibility.** It is withheld (reported as "insufficient positives, n = k") when there are fewer than 10 positives (FD-07 / D-10). Positive and negative counts are always reported. The 10-positive rule comes from RRD D-10, written before any per-case result was inspected. The legacy checkpoint's 24 / 250 clean failures at t = 0.5 come from the test cases (§2 item 8). They are exploratory, probably optimistic, and informed no parameter.
-5. **Detectors.** Softmax entropy (inside the predicted WT; band width 0 voxels PROPOSED as provisional (S11), a departure from the draft's "plus a boundary band"; pre-registered as an expected weak baseline: [31], [33], [35]); TTA disagreement and TC-volume CV (§5 I); 3-seed ensemble disagreement (1 − mean pairwise Dice over 3 pairs, ET/TC mean). All are oriented so that higher means more likely to fail. Three members is below the 5 in [32] and [33]; this is a stated compute constraint.
+5. **Detectors.** Softmax entropy (inside the predicted WT; band width 0 voxels, and the brain mask when the predicted WT is empty (S11, **APPROVED** under G1-EVAL-A), a departure from the draft's "plus a boundary band"; pre-registered as an expected weak baseline: [31], [33], [35]); TTA disagreement and TC-volume CV (§5 I); 3-seed ensemble disagreement (1 − mean pairwise Dice over 3 pairs; maximum over ET and TC, as for TTA; S3). All are oriented so that higher means more likely to fail. Three members is below the 5 in [32] and [33]; this is a stated compute constraint.
 6. **Detection condition subset (FD-06).** Clean, absent × 4, level 3 × 16, contrast absent and the 2 swaps: 24 conditions.
 7. **Thresholds.** Operating thresholds are fitted on validation only. `require_validation_split` raises for any other split.
 8. **External.** The same detectors on BraTS-Africa clean scans. Results are reported with CIs and are not over-interpreted (RRD ST-10).
@@ -714,7 +737,7 @@ The 55 conditions, their IDs, levels, parameters and primary flags are `ml.eval.
 
 - **Before freezing,** no inference, metric or detector computation on the locked 250-case test set for any model in this study.
 - **The guard** (`ml.eval.runs.check_case_access`, tested in `tests/test_access_guard.py`) decides on the **case IDs** a caller is about to read, never on a cohort name:
-  1. **Locked list.** Loaded from `$PAPER_LOCKED_TEST_LIST`, else `$PAPER_RESULTS_ROOT/val_cases.csv`. It is accepted only if it is a one-column `case_id` CSV with exactly 250 unique IDs whose canonical SHA-256 is `c8396c22…` (§4.1). It is re-verified at every call, so a hand-built list cannot pass.
+  1. **Locked list.** Loaded from `$PAPER_LOCKED_TEST_LIST`, else `$PAPER_RESULTS_ROOT/case_lists/confirmatory_holdout.csv`. It is accepted only if it is a one-column `case_id` CSV with exactly 250 unique IDs whose canonical SHA-256 is `e0954279…` (§4.2; `runs.LOCKED_TEST_SHA256`). It is re-verified at every call, so a hand-built list cannot pass.
   2. **Normalisation.** Each requested entry is normalised. Any entry containing a BraTS 2021 ID (a path, a filename, any letter case) maps to `BraTS2021_NNNNN`.
   3. **Malformed requests are refused, even if disjoint:** duplicates after normalisation, empty or non-string entries, a single string instead of a list, bare numbers, or two IDs in one entry.
   4. **Decision.** No overlap with the locked list: allowed at any time (training and validation). **Any overlap** — the full list in any order, a subset, a superset, under any label — is refused unless the **freeze gate** (`verify_freeze`, tested in `tests/test_freeze_gate.py`) passes. The caller can assert none of its conditions, and every check fails closed:
@@ -726,7 +749,7 @@ The 55 conditions, their IDs, levels, parameters and primary flags are `ml.eval.
      - this document at the tag carries exactly the current register;
      - the locked list in use, `runs.LOCKED_TEST_N` / `LOCKED_TEST_SHA256`, the `locked_test_list` parameter and the manifest all agree.
 
-     `python -m ml.eval.runs --check-freeze` reports the gate's status. Today it reports "8 protocol parameter(s) are unresolved".
+     `python -m ml.eval.runs --check-freeze` reports the gate's status. Today it reports "the protocol is not frozen": no parameter is open, and none is frozen.
   5. **Fails closed.** No list configured, an unreadable, malformed or mismatched list, a missing purpose, or an unwritable log all mean refusal, including for training IDs.
   6. **Logging.** Every decision (allowed or refused) is appended to a JSON-lines log: time, decision, reason, purpose, the caller's label (recorded only), script, git HEAD, counts requested and overlapping, the request's and locked list's SHA-256, and the approval reference. No case IDs and no image data are logged.
 - **Limits.**
@@ -744,8 +767,8 @@ The 55 conditions, their IDs, levels, parameters and primary flags are `ml.eval.
 ## 12. Runs: status, exclusion, retry, invalidation
 
 1. **Status** (`ml.eval.runs.RunStatus`). PLANNED → RUNNING → COMPLETED or FAILED; any of these → INVALIDATED, with a reason. Nothing is deleted; invalidated runs are reported.
-2. **Failed case (inference).** Retry once with identical inputs. If it fails again, score the case as an empty prediction (Dice and HD95 per §8.2) and flag it. Cases are never dropped.
-3. **Failed run.** May be repeated once with the same seed and config, under a new run_id that cites the failed one. Both are reported.
+2. **Failed case (inference).** `failed_case_policy` and `systemic_failure_stop_rule` (B6-A, **APPROVED**): only a C4 out-of-memory error is retried, once, with identical inputs; every other error stops the run, and no error is scored. A scored failure would take each metric's worst value (REG-12 P1); it cannot occur under the registered C4. Cases are never dropped.
+3. **Failed run.** May be repeated once with the same seed and config, under a new run_id that cites the failed one. Both are reported. A stopped evaluation is sealed and repeated at most once, whole; it is never resumed (`systemic_failure_stop_rule`).
 4. **INVALIDATED if any of:**
    - non-finite loss;
    - a config or case-list hash differs from the approved manifest;
@@ -763,7 +786,7 @@ The 55 conditions, their IDs, levels, parameters and primary flags are `ml.eval.
   - every reported checkpoint and every final checkpoint;
   - configs and logs;
   - per-case CSVs and detector outputs;
-  - test-set softmax outputs needed for entropy and calibration.
+  - no test-set softmax: entropy and calibration are reduced in-session to per-case-condition detector scores and per-patient calibration bin statistics, which are kept (EVAL-1 Q5).
 - **Committed to git:** code, configs, hashes and aggregate tables. Per-case data only if the terms allow (§4.3).
 
 ---
@@ -779,7 +802,7 @@ The 55 conditions, their IDs, levels, parameters and primary flags are `ml.eval.
 | 5 | `medical_research.md` §12.3 vs `implementation.md` | Blur: two factors (×2, ×4) for three levels | ×2 / ×3 / ×4 (the later document) |
 | 6 | `draft.md` §III-C | M1 "following [28]" with p ∈ [0.10, 0.25] for every sequence | [28] dropped FLAIR only, at r = 0.35 / 0.5. Stated as a design difference (§5 H) |
 | 7 | `draft.md` §III-E vs `research_papers/README.md` item 10 | Boundary-band entropy is the documented detector; the literature says it is weak and size-confounded | Kept as a pre-registered weak baseline; band width 0 PROPOSED as provisional (S11; draft §III-E amendment note) |
-| 8 | `RRD.md` RP-04 vs DR-08 | Commit split CSVs vs record licence terms first | Hashes and a regenerable algorithm now; CSVs UNRESOLVED (§4.3) |
+| 8 | `RRD.md` RP-04 vs DR-08 | Commit split CSVs vs record licence terms first | Hashes and a regenerable algorithm; CSVs not committed (`split_csv_commit`, **APPROVED**, §4.3) |
 | 9 | `draft.md` §II-B, `medical_research.md` §6.2 | [34] "disagreement rose 25–33%" | +23% (bias) and +31% (blur), per the [34] note; fix in the draft |
 | 10 | `README.md` heading "Held-Out Validation" | Describes the 250 as held out for the legacy checkpoint | RRD RP-13 is still open; rename before submission |
 | 11 | File names | Docs cite `PRD_Research.md` and `RRD_Research.md`, but the files are `medical_research.md` and `RRD.md` | Noted here; no rename proposed |
@@ -788,7 +811,7 @@ The 55 conditions, their IDs, levels, parameters and primary flags are `ml.eval.
 | 14 | `draft.md` §IV-A, `RRD.md` DR-02 | The legacy 250 are called a "locked test set touched by no … decision", but their per-case results were inspected | They are not independently confirmatory; the cohort decision was APPROVED on 2026-10-17 (S13, §4.4) |
 | 15 | Pipeline assumption (no reorientation, LPS) vs BraTS-Africa | Local BraTS-Africa files are RAS | Reorient to LPS before inference; verify on headers before any evaluation |
 | 16 | `RRD.md` MR-12 vs S6 | MR-12 required checkpoint selection and early stopping on validation; S6 takes the final epoch, with no early stopping | MR-12 amended 2026-10-17, original text kept; the legacy patience-10 recipe is historical context (§6.4) |
-| 17 | §16 S10 row (v1.6) vs the register | The row gave M3's swap / contrast-absent probability as 0.1; the register called it unspecified | Separate key `m3_swap_contrast_absent_aug_probability`, UNRESOLVED; 0.1 recorded as a suggestion never adopted (v1.7) |
+| 17 | §16 S10 row (v1.6) vs the register | The row gave M3's swap / contrast-absent probability as 0.1; the register called it unspecified | Separate key `m3_swap_contrast_absent_aug_probability`, now **APPROVED** at 0.09375 (REG-9, 2026-11-12); 0.1 recorded as a suggestion never adopted (v1.7) |
 | 18 | S8 ("official definition") vs S12 (unweighted distance) | Neither said which distance applies to per-lesion HD95; they give different values (§5 J.1) | Proposed in v1.8; **resolved** 2026-10-17: S8a APPROVED (official distance for lesion-wise HD95 only, S12 for whole-region) |
 
 ---
@@ -908,11 +931,11 @@ Generated from `ml/eval/protocol.py`. **APPROVED** = approved by the named revie
 
 ## 16. Decision table
 
-Rows marked **APPROVED** were approved by Jagadish Sunil Pednekar: on 2026-10-17, and the REG decisions on 2026-10-30, each as its own owner act. Nothing is FROZEN. Any row not marked APPROVED stays a proposal. Register keys from §15 are in backticks, and every one of the 94 parameters appears in exactly one group (a test checks this). The 4 UNRESOLVED keys are listed under S10 (one), D2 (one) and D3a (two).
+Rows marked **APPROVED** were approved by Jagadish Sunil Pednekar, each as its own owner act, on the date its row or §15 shows: 2026-10-17; the REG decisions, 2026-10-30; SH-1, 2026-11-08; the M3 decisions, 2026-11-12 and 2026-11-21; and G1-EVAL-A, 2026-11-22. Nothing is FROZEN. Any row not marked APPROVED stays a proposal. Register keys from §15 are in backticks, and every one of the 102 parameters appears in exactly one group (a test checks this). No key is UNRESOLVED; the two bootstrap keys (B3) remain PROPOSED until T-1.
 
 ### 16.1 Decided, or ready for decision
 
-The evidence available now is sufficient. Approved rows record the approver. S10 (one part UNRESOLVED), S11 and D3b remain proposals.
+The evidence available now is sufficient. Approved rows record the approver. Only B3's two bootstrap keys remain proposals (G1-EVAL-B, after T-1).
 
 | ID | Status | Recommended value or definition | Evidence and rationale | Main alternative (trade-off) | Dependencies | Approved by / date |
 |---|---|---|---|---|---|---|
