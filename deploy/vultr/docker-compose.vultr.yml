@@ -1,0 +1,69 @@
+# Single-VM production overlay for Vultr (or any Docker host with a public IP).
+#
+#   docker compose -f docker-compose.yml -f deploy/vultr/docker-compose.vultr.yml up -d --build
+#
+# Reads SITE_HOST, POSTGRES_PASSWORD and AUTH_SECRET from the repo-root .env
+# (see deploy/vultr/env.example). Caddy is the only service with public ports;
+# it terminates HTTPS with an automatic Let's Encrypt certificate and sends
+# /api/* straight to the API (bypassing the frontend nginx, whose 1 MB default
+# body limit would reject MRI uploads) and everything else to the frontend.
+# Paths below are relative to the repo root (the first -f file's directory).
+
+x-prod-env: &prod-env
+  ENVIRONMENT: production
+  INFERENCE_DEVICE: cpu
+  CLASSIFIER_DEVICE: cpu
+  WHO_GRADE_DEVICE: cpu
+  DATABASE_URL: "postgresql+psycopg://mts:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/mts"
+  AUTH_SECRET: "${AUTH_SECRET:?set AUTH_SECRET in .env}"
+  # console is refused in production; there is no SMTP relay configured.
+  EMAIL_PROVIDER: disabled
+  # Measured on vhp-4c-8gb: one 8-patch sliding window takes ~134 s on CPU.
+  # Larger crops need more patches, so allow well beyond the 600 s default.
+  JOB_TIMEOUT_SECONDS: "1800"
+
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+
+  backend:
+    ports: !reset []
+    environment:
+      <<: *prod-env
+      CORS_ORIGINS: "https://${SITE_HOST:?set SITE_HOST in .env}"
+      FRONTEND_ORIGIN: "https://${SITE_HOST:?set SITE_HOST in .env}"
+
+  worker:
+    environment:
+      <<: *prod-env
+    # Measured peak for one 128^3 patch pass is ~3.25 GB on top of ~0.5 GB of
+    # loaded models; the base file's 4G limit leaves too little headroom.
+    deploy:
+      resources:
+        limits:
+          memory: 6G
+
+  frontend:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_HOST: "${SITE_HOST:?set SITE_HOST in .env}"
+    volumes:
+      - ./deploy/vultr/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - backend
+      - frontend
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:
