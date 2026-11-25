@@ -1,0 +1,20 @@
+{$SITE_HOST} {
+	encode zstd gzip
+
+	handle /api/* {
+		# MAX_UPLOAD_SIZE_MB is 500; leave headroom for multipart overhead.
+		request_body {
+			max_size 600MB
+		}
+		reverse_proxy backend:8000 {
+			transport http {
+				read_timeout 15m
+				write_timeout 15m
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy frontend:80
+	}
+}
